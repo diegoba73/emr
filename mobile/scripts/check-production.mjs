@@ -1,4 +1,4 @@
-// Read-only prerequisite before generating an APK connected to real appointments.
+// Read-only prerequisite before generating a production AAB/APK connected to real appointments.
 import {readFile} from 'node:fs/promises';
 import {get} from 'node:https';
 
@@ -40,4 +40,4 @@ for(const clinic of clinics){
  }
 }
 if(!clinics.length){failed=true;console.error('No hay clínicas configuradas.');}
-if(failed){console.error('No generar el APK conectado a producción hasta corregir estos puntos.');process.exitCode=1;}
+if(failed){console.error('No generar el AAB/APK conectado a producción hasta corregir estos puntos.');process.exitCode=1;}

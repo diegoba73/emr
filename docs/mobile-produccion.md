@@ -34,17 +34,46 @@ bash scripts/deploy_mobile_server.sh
 
 Conservar la rama del server y los compose locales. Incluir `-f docker-compose.mobile.server.yml` en operaciones Compose del stack clínico.
 
-## 3. Comprobar y construir el APK
+## 3. Comprobar API antes de construir
 
 Desde Ubuntu:
 
 ```bash
 cd /home/diego/proyectos/emr/mobile
 npm run check:production
-npx eas-cli@latest build --profile production --platform android
 ```
 
 `check:production` valida HTTPS, código ICPL y 401 en `/me/` sin sesión.
+
+### 3a. Google Play (AAB — obligatorio para la tienda)
+
+El perfil EAS `production` genera **`.aab`** con `distribution: store` (no se instala por QR).
+
+```bash
+npx eas-cli@latest login
+npx eas-cli@latest build --profile production --platform android
+```
+
+- Versión visible: `mobile/app.json` → `expo.version` (**1.1.0**).
+- `versionCode` lo incrementa EAS (`autoIncrement` + `appVersionSource: remote`).
+- Primera subida: en Play Console crear la app con package `net.sytes.emr.synesismovil`, completar ficha, política de privacidad, cuestionario de contenido y Data safety.
+- Luego descargar el `.aab` desde el dashboard de Expo **o** enviar con:
+
+```bash
+# Track interno + draft (eas.json submit.production). Pedirá service account JSON de Play.
+npx eas-cli@latest submit --profile production --platform android --latest
+```
+
+Recomendación: publicar primero en **prueba interna**, validar login/reserva/PDF, después promover a producción en Play Console.
+
+### 3b. APK por QR (sideload — sin Play Store)
+
+El perfil `preview` sigue generando **APK** interno para el QR de instalación:
+
+```bash
+npx eas-cli@latest build --profile preview --platform android
+```
+
 Usar la clave de firma EAS existente. Descargar el APK del build (no emulador).
 
 ## 4. Publicar APK + QR (pacientes)
@@ -105,6 +134,18 @@ Cartel sugerido: «Android → escanear → permitir instalar → abrir SYNESIS 
 Abrir SYNESIS móvil → **ICPL** → usuario paciente/médico de producción.
 Acordar reservas de prueba: tocan la base real.
 
-## 6. Pendientes posteriores
+## 6. Checklist mínimo Play Console (antes de revisión)
 
-FCM/APNs; Play Store; iPhone (TestFlight/App Store); QR in-app para vincular clínica (distinto del QR de instalación).
+| Ítem | Nota |
+|------|------|
+| Package | `net.sytes.emr.synesismovil` (no cambiar tras la 1.ª publicación) |
+| Artefacto | `.aab` del perfil `production` |
+| Política de privacidad | URL pública obligatoria (login + datos de salud/turnos) |
+| Data safety | Declarar datos de cuenta, turnos/resultados y si hay compartición |
+| Capturas | Teléfono; mínimo las que pide la consola |
+| Push FCM | Opcional para el primer release; hoy push puede quedar deshabilitado en backend |
+| Firma | Dejar que EAS gestione el keystore (o Play App Signing) |
+
+## 7. Pendientes posteriores
+
+FCM/APNs en producción; iPhone (TestFlight/App Store); QR in-app para vincular clínica (distinto del QR de instalación).

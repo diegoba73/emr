@@ -15,11 +15,10 @@ Nombre visible: **SYNESIS movil**. Fuente React Native / Expo Router en `src/app
 
 ## Estado y pendientes externos
 
-Código y migraciones preparados localmente; no publicado ni desplegado en producción.
-La exportación de JavaScript para ambas plataformas no es un APK/AAB/IPA firmado ni una prueba en celulares.
-Los íconos son provisionales del proyecto Expo; reemplazarlos antes de publicar.
-Faltan cuentas de Google Play, Apple Developer y proyecto Expo/EAS; credenciales FCM/APNs; política de privacidad, ficha de tiendas y prueba real de instalación/notificaciones.
-Los identificadores `net.sytes.emr.synesismovil` son provisionales: confirmar titular e identificadores antes de la primera publicación.
+Backend móvil y API pública ICPL en producción. Versión de app: **1.1.0**.
+- **Google Play:** perfil EAS `production` → `.aab` (`distribution: store`). Ver `docs/mobile-produccion.md` §3a.
+- **APK por QR:** perfil EAS `preview`. Ver `docs/mobile-produccion.md` §3b / §4.
+- Pendientes: política de privacidad pública + ficha Play; FCM/APNs; Apple Developer / TestFlight; revisar íconos definitivos si hace falta.
 
 ## Preparar desarrollo
 
@@ -100,8 +99,9 @@ Luego de crear las cuentas bajo la titularidad del responsable de la app:
    `npx eas-cli@latest build --profile development --platform android` y su equivalente `--platform ios`.
 5. Instalar en teléfonos de prueba y ejecutar `npx expo start --dev-client`.
 6. Probar acceso, reserva concurrente, cancelación, reprogramación, permisos denegados, sesión vencida y avisos con app abierta/cerrada. Comprobar que abrir una notificación exige la sesión correcta.
-7. Después de validar: `npx eas-cli@latest build --profile production --platform all`.
-8. Revisar las fichas, privacidad, capturas y requisitos de las tiendas antes de enviar builds con EAS Submit. Esta documentación no publica automáticamente.
+7. Android Play Store: `npm run check:production` y luego `npx eas-cli@latest build --profile production --platform android` (genera `.aab`).
+8. Subir con Play Console o `npx eas-cli@latest submit --profile production --platform android --latest` (track interno/draft). Completar ficha, privacidad y Data safety antes de pedir revisión. Esta documentación no publica automáticamente.
+9. APK sideload/QR: `npx eas-cli@latest build --profile preview --platform android`.
 
 Documentación oficial:
 - [Expo SDK 57](https://docs.expo.dev/versions/v57.0.0/)
