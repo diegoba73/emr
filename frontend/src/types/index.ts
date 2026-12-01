@@ -132,6 +132,13 @@ export interface Medico extends BaseModel {
   email?: string | null;
   activo: boolean;
   nombre_completo?: string;
+  /** True si el médico tiene firma digital cargada (asociada al médico). */
+  tiene_firma?: boolean;
+  /** Solo escritura (upload); lectura usa firma_download_url. */
+  firma?: File | string | null;
+  firma_nombre?: string | null;
+  firma_size?: number | null;
+  firma_download_url?: string | null;
 }
 
 /** Directorio de profesionales no médicos (nutrición, kinesiología, etc.). */

@@ -1,10 +1,12 @@
 import {
+  ABREVIATURAS_FRASE_SIN_DESARROLLO,
   TEXTO_INFORME_FINAL_SIN_DESARROLLO,
   cultivoNegativoElegibleParaInformeFinal,
+  resolverFraseInformeFinalSinDesarrollo,
   textoInformeFinalSinDesarrollo,
   todasLecturasSinDesarrollo,
 } from './limsMicroCultivoNegativo';
-import type { LecturaCultivo } from '../types/lims';
+import type { FraseRapidaMicrobiologia, LecturaCultivo } from '../types/lims';
 
 function lec(crecimiento: string, id = 1, recuento = ''): LecturaCultivo {
   return {
@@ -16,9 +18,20 @@ function lec(crecimiento: string, id = 1, recuento = ''): LecturaCultivo {
   } as LecturaCultivo;
 }
 
+function frase(
+  partial: Partial<FraseRapidaMicrobiologia> & Pick<FraseRapidaMicrobiologia, 'abreviatura' | 'texto'>
+): FraseRapidaMicrobiologia {
+  return {
+    id: 1,
+    activo: true,
+    ...partial,
+  };
+}
+
 describe('limsMicroCultivoNegativo', () => {
   it('texto base menciona ausencia de desarrollo', () => {
     expect(TEXTO_INFORME_FINAL_SIN_DESARROLLO).toMatch(/desarrollo bacteriano/i);
+    expect(ABREVIATURAS_FRASE_SIN_DESARROLLO[0]).toBe('SIN_DESARROLLO');
   });
 
   it('elegible con SIN_DESARROLLO y sin aislados', () => {
@@ -61,12 +74,47 @@ describe('limsMicroCultivoNegativo', () => {
     expect(todasLecturasSinDesarrollo([lec('SIN_DESARROLLO'), lec('ESCASO', 2)])).toBe(false);
   });
 
-  it('texto de conclusión no incluye recuento', () => {
+  it('sin frases usa fallback hardcodeado', () => {
     expect(textoInformeFinalSinDesarrollo([lec('SIN_DESARROLLO', 1, '<10³ UFC/ml')])).toBe(
       TEXTO_INFORME_FINAL_SIN_DESARROLLO
     );
-    expect(textoInformeFinalSinDesarrollo([lec('SIN_DESARROLLO')])).toBe(
+    expect(textoInformeFinalSinDesarrollo([lec('SIN_DESARROLLO')], [])).toBe(
       TEXTO_INFORME_FINAL_SIN_DESARROLLO
+    );
+  });
+
+  it('usa frase por abreviatura canónica SIN_DESARROLLO', () => {
+    const rows = [
+      frase({
+        id: 9,
+        abreviatura: 'SIN_DESARROLLO',
+        texto: 'Cultivo negativo: sin desarrollo de gérmenes patógenos.',
+      }),
+      frase({ id: 2, abreviatura: 'OTRA', texto: 'Otra frase' }),
+    ];
+    expect(resolverFraseInformeFinalSinDesarrollo(rows)?.abreviatura).toBe('SIN_DESARROLLO');
+    expect(textoInformeFinalSinDesarrollo([], rows)).toBe(
+      'Cultivo negativo: sin desarrollo de gérmenes patógenos.'
+    );
+  });
+
+  it('omite frases inactivas y resuelve por texto si no hay abreviatura canónica', () => {
+    const rows = [
+      frase({
+        id: 1,
+        abreviatura: 'SIN_DESARROLLO',
+        texto: 'Inactiva',
+        activo: false,
+      }),
+      frase({
+        id: 3,
+        abreviatura: 'NEG_URO',
+        texto: 'No se obtuvo desarrollo bacteriano a las 48 hs.',
+      }),
+    ];
+    expect(resolverFraseInformeFinalSinDesarrollo(rows)?.abreviatura).toBe('NEG_URO');
+    expect(textoInformeFinalSinDesarrollo([], rows)).toBe(
+      'No se obtuvo desarrollo bacteriano a las 48 hs.'
     );
   });
 });

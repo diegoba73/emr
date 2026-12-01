@@ -4,9 +4,10 @@ ViewSets para la app medicos.
 from datetime import date
 
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import filters, viewsets
+from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -59,11 +60,49 @@ class MedicoViewSet(viewsets.ModelViewSet):
     queryset = Medico.objects.select_related("especialidad", "user").all()
     serializer_class = MedicoSerializer
     permission_classes = [CanWriteMedico]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["especialidad"]
     search_fields = ["nombre", "apellido", "matricula"]
     ordering_fields = ["apellido", "nombre", "matricula", "fecha_registro"]
     ordering = ["apellido", "nombre"]
+
+    @action(
+        detail=True,
+        methods=["post", "delete"],
+        url_path="firma",
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def firma(self, request, pk=None):
+        """Subir o quitar la firma (ImageField → MEDIA_ROOT, mismo storage que ArchivoMedico)."""
+        medico = self.get_object()
+        if request.method == "DELETE":
+            if medico.firma:
+                medico.firma.delete(save=False)
+                medico.firma = None
+                medico.save(update_fields=["firma", "ultima_actualizacion"])
+            serializer = self.get_serializer(medico)
+            return Response(serializer.data)
+
+        archivo = request.FILES.get("firma") or request.FILES.get("file")
+        if not archivo:
+            raise ValidationError({"firma": "Debe enviar un archivo de imagen en el campo «firma»."})
+        # Persistencia vía serializer + ImageField (default FileSystemStorage / MEDIA_ROOT).
+        serializer = self.get_serializer(medico, data={"firma": archivo}, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get"], url_path="firma/download")
+    def firma_download(self, request, pk=None):
+        """Descarga autenticada de la firma (sin exponer /media/), patrón C6.2."""
+        from api.views import _clinical_file_download_response
+
+        medico = self.get_object()
+        return _clinical_file_download_response(
+            medico.firma,
+            default_filename="firma",
+        )
 
     @action(detail=True, methods=["get"])
     def slots(self, request, pk=None):

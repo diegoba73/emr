@@ -8,6 +8,8 @@ from django.utils import timezone
 
 from usuarios.sedes import SEDE_CHOICES
 
+from .validators import validar_extension_firma, validar_tamanio_firma
+
 # Modelo para las Especialidades Médicas
 class Especialidad(models.Model):
     nombre = models.CharField(max_length=100, unique=True, verbose_name="Nombre de la Especialidad")
@@ -90,6 +92,16 @@ class Medico(models.Model):
     # Campos adicionales para futura integración con IA (ej. áreas de interés, datos de rendimiento)
     areas_interes_ia = models.TextField(blank=True, null=True, verbose_name="Áreas de Interés para IA (Ej. Patologías específicas)")
     # Podríamos añadir campos para un "perfil de rendimiento" o "experiencia en diagnósticos" si los datos están disponibles
+
+    # Firma/sello digital reutilizable en documentos/consultas del médico (no del paciente).
+    firma = models.ImageField(
+        upload_to='medicos/firmas/%Y/%m/',
+        blank=True,
+        null=True,
+        verbose_name='Firma digital',
+        help_text='Imagen de firma/sello del médico (jpg, png o webp, máx. 2 MB).',
+        validators=[validar_tamanio_firma, validar_extension_firma],
+    )
 
     fecha_registro = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Registro")
     ultima_actualizacion = models.DateTimeField(auto_now=True, verbose_name="Última Actualización")

@@ -26,7 +26,7 @@ from laboratorio.resena_pedido import ContextoResena, construir_resena_reglas
 from laboratorio.models import PanelExamen, SolicitudExamen, TipoExamen, TipoMuestra
 from laboratorio.models_microbiologia import EstudioMicrobiologia, TipoCultivoMicrobiologia
 from medicos.models import Especialidad, Medico
-from pacientes.models import Paciente
+from pacientes.models import ObraSocial, Paciente
 
 User = get_user_model()
 
@@ -66,9 +66,12 @@ class TestImpresionOrdenes(TestCase):
             username=f"med_imp_{suf}", email=f"med-imp-{suf}@t.com",
             password="x", rol="medico", is_staff=True,
         )
+        obra_social, _ = ObraSocial.objects.get_or_create(
+            codigo="OSDE", defaults={"nombre": "OSDE", "activo": True}
+        )
         self.paciente = Paciente.objects.create(
             dni=f"6{suf[:7]}", nombre="Juan", apellido="Pérez",
-            obra_social="OSDE", numero_afiliado="123/45",
+            obra_social=obra_social, numero_afiliado="123/45",
         )
         self.paciente2 = Paciente.objects.create(
             dni=f"5{suf[:7]}", nombre="Ana", apellido="López",
@@ -536,3 +539,28 @@ class TestImpresionOrdenes(TestCase):
         )
         self.assertEqual(n, 1)
         self.assertTrue(pdf.startswith(b"%PDF"))
+
+    def test_pedido_incluye_firma_digital_del_medico(self):
+        """Si el médico tiene firma cargada, el pedido la resuelve y el PDF se genera."""
+        from io import BytesIO
+
+        from django.core.files.base import ContentFile
+        from PIL import Image
+
+        buf = BytesIO()
+        Image.new("RGB", (240, 80), (255, 255, 255)).save(buf, format="PNG")
+        self.medico.firma.save(
+            f"firma_test_{uuid.uuid4().hex[:6]}.png",
+            ContentFile(buf.getvalue()),
+            save=True,
+        )
+        ped = construir_pedido_clinico(self.sol)
+        self.assertTrue(ped.datos.firma_path)
+        self.assertTrue(ped.datos.firma_path.endswith(".png"))
+
+        pdf, n = generar_pedidos_papel_pdf_bytes(
+            parsear_items(self._items(("LAB_CLINICO", self.sol.pk)))
+        )
+        self.assertEqual(n, 1)
+        self.assertTrue(pdf.startswith(b"%PDF"))
+        self.assertGreater(len(pdf), 1500)

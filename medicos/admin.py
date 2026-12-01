@@ -53,6 +53,7 @@ class MedicoAdmin(admin.ModelAdmin):
                 'duracion_slot_min',
                 'email',
                 'telefono',
+                'firma',
             )
         }),
         ('Información Adicional', {

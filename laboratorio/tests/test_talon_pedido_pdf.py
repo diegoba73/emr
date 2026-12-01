@@ -13,7 +13,7 @@ from auditoria.models import AuditEvent
 from laboratorio.models import ResultadoExamen, SolicitudExamen, TipoExamen, TipoMuestra
 from laboratorio.muestra_estado import crear_muestra
 from medicos.models import Especialidad, Medico
-from pacientes.models import Paciente
+from pacientes.models import ObraSocial, Paciente
 
 User = get_user_model()
 
@@ -133,7 +133,10 @@ class TestTalonPedidoClinicoApi(TestCase):
     def test_talon_incluye_obra_social(self):
         from laboratorio.talon_pedido_pdf import construir_talon_solicitud
 
-        self.paciente.obra_social = "OSDE"
+        obra_social, _ = ObraSocial.objects.get_or_create(
+            codigo="OSDE", defaults={"nombre": "OSDE", "activo": True}
+        )
+        self.paciente.obra_social = obra_social
         self.paciente.numero_afiliado = "99/1"
         self.paciente.save(update_fields=["obra_social", "numero_afiliado"])
         data = construir_talon_solicitud(self.sol)

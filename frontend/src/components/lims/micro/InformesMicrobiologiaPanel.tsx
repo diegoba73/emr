@@ -37,6 +37,7 @@ import EnviarInformeMicroDialog from '../EnviarInformeMicroDialog';
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../../../utils/apiError';
 import {
   cultivoNegativoElegibleParaInformeFinal,
+  resolverFraseInformeFinalSinDesarrollo,
   textoInformeFinalSinDesarrollo,
 } from '../../../utils/limsMicroCultivoNegativo';
 import { InformeMicrobiologiaEstadoBadge } from './MicroBadges';
@@ -123,6 +124,18 @@ const InformesMicrobiologiaPanel: React.FC<InformesMicrobiologiaPanelProps> = ({
     [faltaFinal, lecturas, aislados]
   );
 
+  /** Frase de catálogo (o selección del autocomplete) para el CTA sin desarrollo. */
+  const textoSinDesarrollo = useMemo(() => {
+    const desdeSel = (fraseSel?.texto || '').trim();
+    if (desdeSel) return desdeSel;
+    return textoInformeFinalSinDesarrollo(lecturas, frases);
+  }, [fraseSel, lecturas, frases]);
+
+  const fraseSinDesarrolloCatalogo = useMemo(
+    () => resolverFraseInformeFinalSinDesarrollo(frases),
+    [frases]
+  );
+
   const crear = async (tipo: 'PRELIMINAR' | 'FINAL') => {
     try {
       await createInformeMicrobiologia({
@@ -145,7 +158,7 @@ const InformesMicrobiologiaPanel: React.FC<InformesMicrobiologiaPanelProps> = ({
       await createInformeMicrobiologia({
         estudio_id: estudio.id,
         tipo: 'FINAL',
-        texto: textoInformeFinalSinDesarrollo(lecturas),
+        texto: textoSinDesarrollo,
       });
       toast.success('Informe FINAL (sin desarrollo) en borrador');
       onRefresh();
@@ -276,8 +289,13 @@ const InformesMicrobiologiaPanel: React.FC<InformesMicrobiologiaPanelProps> = ({
           }
         >
           Lectura <strong>sin desarrollo</strong>: podés emitir el informe final sin aislados ni
-          antibiograma («No se obtuvo desarrollo bacteriano»). Usá el botón o creá un FINAL con el
-          texto que prefieras.
+          antibiograma («{textoSinDesarrollo}»
+          {fraseSel
+            ? ` · frase ${fraseSel.abreviatura}`
+            : fraseSinDesarrolloCatalogo
+              ? ` · frase ${fraseSinDesarrolloCatalogo.abreviatura}`
+              : ' · texto por defecto'}
+          ). Usá el botón o creá un FINAL con el texto que prefieras.
         </Alert>
       )}
       {canOperate && faltaFinal && !caminoNegativo && (

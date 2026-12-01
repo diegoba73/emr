@@ -530,6 +530,40 @@ export const updateMedico = async (id: number, medicoData: Partial<Medico>): Pro
   }
 };
 
+/** Sube o reemplaza la firma digital del médico (multipart, campo «firma»). */
+export const uploadFirmaMedico = async (id: number, file: File): Promise<Medico> => {
+  const formData = new FormData();
+  formData.append('firma', file);
+  try {
+    const response = await api.post(`/medicos/${id}/firma/`, formData);
+    return response.data;
+  } catch (error) {
+    throw error;
+  }
+};
+
+/** Quita la firma digital del médico. */
+export const deleteFirmaMedico = async (id: number): Promise<Medico> => {
+  try {
+    const response = await api.delete(`/medicos/${id}/firma/`);
+    return response.data;
+  } catch (error) {
+    throw error;
+  }
+};
+
+/** Descarga autenticada de la firma (blob para preview o uso en documentos). */
+export const downloadFirmaMedico = async (id: number): Promise<Blob> => {
+  try {
+    const response = await api.get(`/medicos/${id}/firma/download/`, {
+      responseType: 'blob',
+    });
+    return response.data;
+  } catch (error) {
+    throw error;
+  }
+};
+
 export const deleteMedico = async (id: number): Promise<void> => {
   try {
     await api.delete(`/medicos/${id}/`);

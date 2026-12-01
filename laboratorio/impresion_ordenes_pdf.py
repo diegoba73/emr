@@ -10,6 +10,7 @@ Impresión desde la bandeja de órdenes LIMS (no muta estado).
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from io import BytesIO
@@ -194,6 +195,8 @@ class DatosPedidoPapel:
     antecedentes: str = ""
     # Solo se completa para atención de guardia (obra social / elevación).
     atencion: str = ""
+    # Ruta local de firma digital del médico (si tiene ImageField cargado).
+    firma_path: str | None = None
 
 
 @dataclass
@@ -354,10 +357,28 @@ def _atencion_para_impresion(obj) -> str:
     return ""
 
 
+def _firma_path_medico(medico) -> str | None:
+    """Ruta de archivo de firma digital del médico, si existe en disco."""
+    if medico is None:
+        return None
+    firma = getattr(medico, "firma", None)
+    if not firma:
+        return None
+    try:
+        name = getattr(firma, "name", None) or ""
+        if not name:
+            return None
+        path = firma.path
+    except Exception:
+        return None
+    return path if os.path.isfile(path) else None
+
+
 def _datos_cabecera(obj, *, medico_externo: str = "") -> DatosPedidoPapel:
     paciente = getattr(obj, "paciente", None)
+    medico_obj = getattr(obj, "medico_interno", None)
     nombre, dni = _fmt_paciente(paciente)
-    medico = _fmt_medico(getattr(obj, "medico_interno", None), medico_externo)
+    medico = _fmt_medico(medico_obj, medico_externo)
     from laboratorio.obra_social import obra_social_efectiva
 
     os_txt, afil_txt = obra_social_efectiva(obj)
@@ -373,6 +394,7 @@ def _datos_cabecera(obj, *, medico_externo: str = "") -> DatosPedidoPapel:
         edad=getattr(paciente, "edad", None) if paciente is not None else None,
         antecedentes=(getattr(paciente, "antecedentes_personales", None) or "").strip(),
         atencion=_atencion_para_impresion(obj),
+        firma_path=_firma_path_medico(medico_obj),
     )
 
 
@@ -721,13 +743,67 @@ def _columna_items(
             _cruz(c, box_x, bottom, box_w, row_h)
 
 
-def _pie_firma(c: rl_canvas.Canvas, top_mm: float, medico: str, fecha: str) -> None:
+# Firma digital en pedidos: +50 % vs tamaño inicial (42×16 mm).
+FIRMA_PEDIDO_MAX_W = 63 * mm
+FIRMA_PEDIDO_MAX_H = 24 * mm
+FIRMA_ADJ_MAX_W = 90 * mm
+FIRMA_ADJ_MAX_H = 21 * mm
+
+
+def _dibujar_firma_medico(
+    c: rl_canvas.Canvas,
+    *,
+    path: str,
+    cx: float,
+    bottom: float,
+    max_w: float,
+    max_h: float,
+) -> None:
+    """Dibuja la firma digital centrada horizontalmente; (cx, bottom) = centro-x / base."""
+    try:
+        reader = ImageReader(path)
+        iw, ih = reader.getSize()
+    except Exception:
+        return
+    if iw <= 0 or ih <= 0:
+        return
+    scale = min(max_w / float(iw), max_h / float(ih))
+    w, h = float(iw) * scale, float(ih) * scale
+    x = cx - w / 2.0
+    c.drawImage(
+        reader,
+        x,
+        bottom,
+        width=w,
+        height=h,
+        mask="auto",
+        preserveAspectRatio=True,
+    )
+
+
+def _pie_firma(
+    c: rl_canvas.Canvas,
+    top_mm: float,
+    medico: str,
+    fecha: str,
+    firma_path: str | None = None,
+) -> None:
     y = _y(top_mm)
     firma_cx = MARGEN_X + 38 * mm
+    if firma_path:
+        # Imagen sobre el nombre; deja aire hasta Observaciones (menos renglones).
+        _dibujar_firma_medico(
+            c,
+            path=firma_path,
+            cx=firma_cx,
+            bottom=y + 8 * mm,
+            max_w=FIRMA_PEDIDO_MAX_W,
+            max_h=FIRMA_PEDIDO_MAX_H,
+        )
     if medico:
         c.setFillColor(COLOR_DATO)
         c.setFont(FONT_B, 9.5)
-        c.drawCentredString(firma_cx, y + 6 * mm, _ajustar_texto(c, medico, FONT_B, 9.5, 80 * mm))
+        c.drawCentredString(firma_cx, y + 5.5 * mm, _ajustar_texto(c, medico, FONT_B, 9.5, 80 * mm))
     c.setFillColor(COLOR_TEXTO)
     c.setFont(FONT, 11.5)
     c.drawCentredString(firma_cx, y, "Firma/Sello")
@@ -762,9 +838,10 @@ def _dibujar_pedido_clinico(c: rl_canvas.Canvas, ped: PedidoClinicoPapel) -> Non
     _campo(c, MARGEN_X, 51, "Diagnóstico:", d.diagnostico, dx_max)
     _dibujar_atencion_si_guardia(c, d, x=col2, top_mm=51, max_x=DERECHA_X)
 
-    # Zonas fijas (mm desde arriba): lista → observaciones → firma.
+    # Zonas fijas (mm desde arriba): lista → observaciones (2 renglones) → firma.
+    # Menos renglones punteados = aire para firma digital más grande sin taparlos.
     firma_top = 268.0
-    obs_top = firma_top - 42.0
+    obs_top = firma_top - 48.0
     titulo_top = 58.0
     lista_top = 66.0
 
@@ -804,19 +881,19 @@ def _dibujar_pedido_clinico(c: rl_canvas.Canvas, ped: PedidoClinicoPapel) -> Non
     c.setFillColor(COLOR_TEXTO)
     c.setFont(FONT, 11.5)
     c.drawString(MARGEN_X, _y(obs_top), "Observaciones:")
-    lineas_obs = [obs_top + 7 + i * 6.5 for i in range(4)]
+    lineas_obs = [obs_top + 7 + i * 6.5 for i in range(2)]
     if d.observaciones:
         c.setFillColor(COLOR_DATO)
         c.setFont(FONT_B, 10)
         for i, txt in enumerate(
-            _partir_lineas(c, d.observaciones, FONT_B, 10, DERECHA_X - MARGEN_X)[:4]
+            _partir_lineas(c, d.observaciones, FONT_B, 10, DERECHA_X - MARGEN_X)[:2]
         ):
             c.drawString(MARGEN_X, _y(lineas_obs[i]) + 1.2 * mm, txt)
         c.setFillColor(COLOR_TEXTO)
     for y_mm in lineas_obs:
         _linea_punteada(c, MARGEN_X, DERECHA_X, _y(y_mm))
 
-    _pie_firma(c, firma_top, d.medico, d.fecha)
+    _pie_firma(c, firma_top, d.medico, d.fecha, d.firma_path)
 
 
 def _dibujar_pedido_micro(c: rl_canvas.Canvas, ped: PedidoMicroPapel) -> None:
@@ -883,15 +960,19 @@ def _dibujar_pedido_micro(c: rl_canvas.Canvas, ped: PedidoMicroPapel) -> None:
     c.setFillColor(COLOR_TEXTO)
     c.setFont(FONT, 11.5)
     c.drawString(MARGEN_X, _y(y_obs), "Observaciones:")
+    # Solo 2 renglones: deja aire para la firma digital más grande.
+    lineas_obs_micro = [y_obs + 7 + i * 6.5 for i in range(2)]
     if d.observaciones:
         c.setFillColor(COLOR_DATO)
         c.setFont(FONT_B, 10)
         lineas = _partir_lineas(c, d.observaciones, FONT_B, 10, DERECHA_X - MARGEN_X)
-        for i, txt in enumerate(lineas[:4]):
-            c.drawString(MARGEN_X, _y(y_obs + 6 + i * 5), txt)
+        for i, txt in enumerate(lineas[:2]):
+            c.drawString(MARGEN_X, _y(lineas_obs_micro[i]) + 1.2 * mm, txt)
         c.setFillColor(COLOR_TEXTO)
+    for y_mm in lineas_obs_micro:
+        _linea_punteada(c, MARGEN_X, DERECHA_X, _y(y_mm))
 
-    _pie_firma(c, y_obs + 40, d.medico, d.fecha)
+    _pie_firma(c, y_obs + 48, d.medico, d.fecha, d.firma_path)
 
 
 PEDIDOS_POR_HOJA = 2
@@ -1167,15 +1248,39 @@ def _campo_adj(c: rl_canvas.Canvas, top_mm: float, etiqueta: str, valor: str, *,
         c.setFillColor(COLOR_TEXTO)
 
 
-def _firma_y_sello_adj(c: rl_canvas.Canvas, top_mm: float) -> None:
+def _firma_y_sello_adj(
+    c: rl_canvas.Canvas,
+    top_mm: float,
+    firma_path: str | None = None,
+    medico: str = "",
+) -> None:
     y = _y(top_mm)
     etiqueta = "Firma y sello:"
     c.setFillColor(COLOR_TEXTO)
     c.setFont(FONT, FS_ADJ)
     c.drawString(ADJ_X, y, etiqueta)
     x0 = ADJ_X + c.stringWidth(etiqueta, FONT, FS_ADJ) + 2 * mm
-    c.setLineWidth(0.8)
-    c.line(x0, y - 1, x0 + 85 * mm, y - 1)
+    if firma_path:
+        _dibujar_firma_medico(
+            c,
+            path=firma_path,
+            cx=x0 + 45 * mm,
+            bottom=y + 4 * mm,
+            max_w=FIRMA_ADJ_MAX_W,
+            max_h=FIRMA_ADJ_MAX_H,
+        )
+    else:
+        c.setLineWidth(0.8)
+        c.line(x0, y - 1, x0 + 85 * mm, y - 1)
+    if medico:
+        c.setFillColor(COLOR_DATO)
+        c.setFont(FONT_B, FS_ADJ_DATO)
+        c.drawString(
+            ADJ_X,
+            y - 5 * mm,
+            _ajustar_texto(c, medico, FONT_B, FS_ADJ_DATO, ADJ_DERECHA - ADJ_X),
+        )
+        c.setFillColor(COLOR_TEXTO)
 
 
 def _fecha_adj(c: rl_canvas.Canvas, top_mm: float, fecha: str) -> None:
@@ -1192,7 +1297,7 @@ def _dibujar_probnp_solicitud(c: rl_canvas.Canvas, d: DatosPedidoPapel) -> None:
         _campo_adj(c, 129, "Atención:", d.atencion)
     c.setFont(FONT_B, 19)
     c.drawCentredString(PAGE_W / 2, _y(142), "SOLICITO proBNP")
-    _firma_y_sello_adj(c, 182)
+    _firma_y_sello_adj(c, 182, d.firma_path, d.medico)
     _fecha_adj(c, 199, d.fecha)
     _campo_adj(c, 226, "Dx:", d.diagnostico)
 
@@ -1256,7 +1361,7 @@ def _dibujar_probnp_justificacion(
     for i in range(3):
         _linea_punteada(c, ADJ_X, ADJ_DERECHA, _y(top_mano_mm + i * 9.0))
 
-    _firma_y_sello_adj(c, 228)
+    _firma_y_sello_adj(c, 228, d.firma_path, d.medico)
     _fecha_adj(c, 245, d.fecha)
     _campo_adj(c, 262, "Dx:", d.diagnostico)
 
@@ -1287,7 +1392,8 @@ def _dibujar_resena(c: rl_canvas.Canvas, ped: PedidoClinicoPapel, texto: str) ->
 
     top_texto = 92.0
     leading = 7.2
-    max_lineas = 22
+    # Deja aire inferior para firma digital del médico (+50 % de alto).
+    max_lineas = 18
     c.setFillColor(COLOR_TEXTO)
     c.setFont(FONT_B, 11.5)
     c.drawString(MARGEN_X, _y(top_texto - 6), "Reseña:")
@@ -1299,14 +1405,16 @@ def _dibujar_resena(c: rl_canvas.Canvas, ped: PedidoClinicoPapel, texto: str) ->
             c.drawString(MARGEN_X, _y(top_texto + 2 + i * leading), txt)
         c.setFillColor(COLOR_TEXTO)
     else:
-        for i in range(12):
+        for i in range(10):
             _linea_punteada(c, MARGEN_X, DERECHA_X, _y(top_texto + 4 + i * 9))
 
-    _pie_firma(c, 268, "", d.fecha)
-    c.setLineWidth(0.8)
-    c.setStrokeColor(colors.black)
-    firma_cx = MARGEN_X + 38 * mm
-    c.line(firma_cx - 32 * mm, _y(268) + 5 * mm, firma_cx + 32 * mm, _y(268) + 5 * mm)
+    # Reseña firmada por el médico solicitante (nombre + imagen si hay firma).
+    _pie_firma(c, 268, d.medico, d.fecha, d.firma_path)
+    if not d.firma_path:
+        c.setLineWidth(0.8)
+        c.setStrokeColor(colors.black)
+        firma_cx = MARGEN_X + 38 * mm
+        c.line(firma_cx - 32 * mm, _y(268) + 5 * mm, firma_cx + 32 * mm, _y(268) + 5 * mm)
 
 
 def _armar_slots(

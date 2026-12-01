@@ -61,6 +61,7 @@ class MedicoLightSerializer(serializers.ModelSerializer):
     nombre_completo = serializers.ReadOnlyField()
     email = serializers.SerializerMethodField()
     telefono = serializers.SerializerMethodField()
+    tiene_firma = serializers.SerializerMethodField()
 
     class Meta:
         model = Medico
@@ -77,6 +78,7 @@ class MedicoLightSerializer(serializers.ModelSerializer):
             'email',
             'telefono',
             'sedes',
+            'tiene_firma',
         ]
         read_only_fields = fields
 
@@ -85,6 +87,9 @@ class MedicoLightSerializer(serializers.ModelSerializer):
 
     def get_telefono(self, obj):
         return obj.telefono_display()
+
+    def get_tiene_firma(self, obj):
+        return bool(obj.firma)
 
 
 class MedicoSerializer(serializers.ModelSerializer):
@@ -104,6 +109,12 @@ class MedicoSerializer(serializers.ModelSerializer):
     nombre_completo = serializers.ReadOnlyField()
     email = serializers.EmailField(required=False, allow_blank=True, allow_null=True)
     telefono = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    # Upload write-only; lectura vía download autenticado (C6.2).
+    firma = serializers.ImageField(write_only=True, required=False, allow_null=True)
+    tiene_firma = serializers.SerializerMethodField()
+    firma_nombre = serializers.SerializerMethodField()
+    firma_size = serializers.SerializerMethodField()
+    firma_download_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Medico
@@ -122,6 +133,11 @@ class MedicoSerializer(serializers.ModelSerializer):
             'email',
             'telefono',
             'sedes',
+            'firma',
+            'tiene_firma',
+            'firma_nombre',
+            'firma_size',
+            'firma_download_url',
             'fecha_registro',
             'ultima_actualizacion',
         ]
@@ -129,9 +145,50 @@ class MedicoSerializer(serializers.ModelSerializer):
             'id',
             'especialidad',
             'nombre_completo',
+            'tiene_firma',
+            'firma_nombre',
+            'firma_size',
+            'firma_download_url',
             'fecha_registro',
             'ultima_actualizacion',
         )
+
+    def get_tiene_firma(self, obj):
+        return bool(obj.firma)
+
+    def get_firma_nombre(self, obj):
+        if not obj.firma:
+            return None
+        return os.path.basename(obj.firma.name)
+
+    def get_firma_size(self, obj):
+        try:
+            return obj.firma.size if obj.firma else None
+        except (OSError, ValueError):
+            return None
+
+    def get_firma_download_url(self, obj):
+        request = self.context.get('request')
+        if not request or not obj.pk or not obj.firma:
+            return None
+        return request.build_absolute_uri(f'/api/medicos/{obj.pk}/firma/download/')
+
+    def validate_firma(self, value):
+        """Misma idea que ArchivoMedico.validate_archivo: validar antes de persistir."""
+        if not value:
+            return value
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        from medicos.validators import validar_extension_firma, validar_tamanio_firma
+
+        try:
+            validar_tamanio_firma(value)
+            validar_extension_firma(value)
+        except DjangoValidationError as exc:
+            messages = getattr(exc, 'messages', None)
+            if messages:
+                raise serializers.ValidationError(messages) from exc
+            raise serializers.ValidationError(str(exc)) from exc
+        return value
 
     @staticmethod
     def _clean_name(value):
@@ -146,6 +203,15 @@ class MedicoSerializer(serializers.ModelSerializer):
             return None
         value = str(value).strip()
         return value or None
+
+    @staticmethod
+    def _reemplazar_firma(instance, nueva_firma):
+        """Borra el archivo anterior en MEDIA_ROOT (mismo patrón FileField clínico)."""
+        if not instance.firma:
+            return
+        if nueva_firma is not None and instance.firma.name and getattr(nueva_firma, 'name', None) == instance.firma.name:
+            return
+        instance.firma.delete(save=False)
 
     def validate_duracion_slot_min(self, value):
         if value not in Medico.DURACIONES_SLOT_PERMITIDAS:
@@ -199,6 +265,7 @@ class MedicoSerializer(serializers.ModelSerializer):
         telefono_set = 'telefono' in validated_data
         email = validated_data.get('email')
         telefono = validated_data.get('telefono')
+        # ImageField + default storage → MEDIA_ROOT/medicos/firmas/%Y/%m/ (como otros uploads).
         instance = super().create(validated_data)
         self._sync_user_contact(
             instance, email, telefono, email_set=email_set, telefono_set=telefono_set
@@ -218,6 +285,8 @@ class MedicoSerializer(serializers.ModelSerializer):
             validated_data['telefono'] = self._clean_contact(validated_data.get('telefono'))
         email = validated_data.get('email')
         telefono = validated_data.get('telefono')
+        if 'firma' in validated_data:
+            self._reemplazar_firma(instance, validated_data.get('firma'))
         instance = super().update(instance, validated_data)
         self._sync_user_contact(
             instance, email, telefono, email_set=email_set, telefono_set=telefono_set

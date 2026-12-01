@@ -1,10 +1,25 @@
-import type { AisladoMicrobiologico, LecturaCultivo } from '../types/lims';
+import type {
+  AisladoMicrobiologico,
+  FraseRapidaMicrobiologia,
+  LecturaCultivo,
+} from '../types/lims';
 
 const LAX_SIGNIFICANCIA = new Set(['CONTAMINANTE', 'FLORA_HABITUAL']);
 
-/** Texto base para informe final de cultivo sin desarrollo. */
+/** Fallback si no hay frase rápida activa para el camino negativo. */
 export const TEXTO_INFORME_FINAL_SIN_DESARROLLO =
   'No se obtuvo desarrollo bacteriano.';
+
+/**
+ * Abreviaturas canónicas del catálogo de frases rápidas para el CTA
+ * «Crear informe final (sin desarrollo)». Preferir `SIN_DESARROLLO`.
+ */
+export const ABREVIATURAS_FRASE_SIN_DESARROLLO = [
+  'SIN_DESARROLLO',
+  'SINDESARROLLO',
+  'SINDES',
+  'SD',
+] as const;
 
 /** Opciones típicas de recuento en urocultivo (UFC/ml). */
 export const RECUENTO_BACTERIANO_OPCIONES = [
@@ -38,7 +53,51 @@ export function todasLecturasSinDesarrollo(lecturas: LecturaCultivo[]): boolean 
   return lecturas.length > 0 && lecturas.every((l) => l.crecimiento === 'SIN_DESARROLLO');
 }
 
-/** Texto de informe negativo (el recuento va solo en lecturas de cultivo). */
-export function textoInformeFinalSinDesarrollo(_lecturas?: LecturaCultivo[]): string {
-  return TEXTO_INFORME_FINAL_SIN_DESARROLLO;
+function abreviaturaNormalizada(abrev?: string | null): string {
+  return (abrev || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+/**
+ * Elige la frase rápida activa para informe final sin desarrollo.
+ * Orden: abreviatura canónica → abreviatura que contenga SINDESARROL →
+ * texto con «sin desarrollo» / «no se obtuvo desarrollo».
+ */
+export function resolverFraseInformeFinalSinDesarrollo(
+  frases?: FraseRapidaMicrobiologia[] | null
+): FraseRapidaMicrobiologia | null {
+  const activas = (frases || []).filter(
+    (f) => f.activo !== false && Boolean((f.texto || '').trim())
+  );
+  if (activas.length === 0) return null;
+
+  for (const abrev of ABREVIATURAS_FRASE_SIN_DESARROLLO) {
+    const hit = activas.find(
+      (f) => (f.abreviatura || '').trim().toUpperCase() === abrev
+    );
+    if (hit) return hit;
+  }
+
+  const fuzzyAbrev = activas.find((f) => {
+    const a = abreviaturaNormalizada(f.abreviatura);
+    return a.includes('SINDESARROL') || a === 'SINDES';
+  });
+  if (fuzzyAbrev) return fuzzyAbrev;
+
+  const byTexto = activas.find((f) =>
+    /sin\s+desarrollo|no\s+se\s+obtuvo\s+desarrollo/i.test(f.texto || '')
+  );
+  return byTexto || null;
+}
+
+/**
+ * Texto de informe negativo: frase rápida configurada si existe;
+ * si no, fallback hardcodeado. El recuento va solo en lecturas de cultivo.
+ */
+export function textoInformeFinalSinDesarrollo(
+  _lecturas?: LecturaCultivo[],
+  frases?: FraseRapidaMicrobiologia[] | null
+): string {
+  const frase = resolverFraseInformeFinalSinDesarrollo(frases);
+  const texto = (frase?.texto || '').trim();
+  return texto || TEXTO_INFORME_FINAL_SIN_DESARROLLO;
 }

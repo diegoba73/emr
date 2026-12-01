@@ -43,6 +43,9 @@ import {
   updateMedico,
   deleteMedico,
   getEspecialidades,
+  uploadFirmaMedico,
+  deleteFirmaMedico,
+  downloadFirmaMedico,
 } from '../services/apiService';
 
 const Medicos: React.FC = () => {
@@ -65,6 +68,10 @@ const Medicos: React.FC = () => {
     telefono: '',
     email: '',
   });
+  const [firmaFile, setFirmaFile] = useState<File | null>(null);
+  const [firmaPreviewUrl, setFirmaPreviewUrl] = useState<string | null>(null);
+  const [tieneFirmaActual, setTieneFirmaActual] = useState(false);
+  const [quitarFirma, setQuitarFirma] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -145,7 +152,17 @@ const Medicos: React.FC = () => {
     return parts.length ? parts.join(' · ') : ax.message || 'Error al guardar el médico';
   };
 
-  const handleOpenDialog = (medico?: Medico) => {
+  const revokeFirmaPreview = () => {
+    setFirmaPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  };
+
+  const handleOpenDialog = async (medico?: Medico) => {
+    revokeFirmaPreview();
+    setFirmaFile(null);
+    setQuitarFirma(false);
     if (medico) {
       setEditingMedico(medico);
       setFormData({
@@ -158,8 +175,19 @@ const Medicos: React.FC = () => {
         telefono: medico.telefono || '',
         email: medico.email || '',
       });
+      const hasFirma = Boolean(medico.tiene_firma);
+      setTieneFirmaActual(hasFirma);
+      if (hasFirma) {
+        try {
+          const blob = await downloadFirmaMedico(medico.id);
+          setFirmaPreviewUrl(URL.createObjectURL(blob));
+        } catch {
+          // Preview opcional; el médico puede seguir editando.
+        }
+      }
     } else {
       setEditingMedico(null);
+      setTieneFirmaActual(false);
       setFormData({
         nombre: '',
         apellido: '',
@@ -178,7 +206,31 @@ const Medicos: React.FC = () => {
   const handleCloseDialog = () => {
     setShowDialog(false);
     setEditingMedico(null);
+    setFirmaFile(null);
+    setQuitarFirma(false);
+    setTieneFirmaActual(false);
+    revokeFirmaPreview();
     setError('');
+  };
+
+  const handleFirmaChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    revokeFirmaPreview();
+    setQuitarFirma(false);
+    setFirmaFile(file);
+    if (file) {
+      setFirmaPreviewUrl(URL.createObjectURL(file));
+    } else if (tieneFirmaActual && editingMedico) {
+      downloadFirmaMedico(editingMedico.id)
+        .then((blob) => setFirmaPreviewUrl(URL.createObjectURL(blob)))
+        .catch(() => undefined);
+    }
+  };
+
+  const handleQuitarFirma = () => {
+    setFirmaFile(null);
+    setQuitarFirma(true);
+    revokeFirmaPreview();
   };
 
   const handleSave = async () => {
@@ -200,10 +252,19 @@ const Medicos: React.FC = () => {
           : null,
       };
 
+      let medicoId: number;
       if (editingMedico) {
         await updateMedico(editingMedico.id, data);
+        medicoId = editingMedico.id;
       } else {
-        await createMedico(data);
+        const created = await createMedico(data);
+        medicoId = created.id;
+      }
+
+      if (firmaFile) {
+        await uploadFirmaMedico(medicoId, firmaFile);
+      } else if (quitarFirma && editingMedico) {
+        await deleteFirmaMedico(medicoId);
       }
 
       await loadData();
@@ -291,13 +352,14 @@ const Medicos: React.FC = () => {
               <TableCell><strong>Ámbito</strong></TableCell>
               <TableCell><strong>Teléfono</strong></TableCell>
               <TableCell><strong>Email</strong></TableCell>
+              <TableCell><strong>Firma</strong></TableCell>
               <TableCell><strong>Acciones</strong></TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {paginatedMedicos.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} align="center" sx={{ py: 4 }}>
+                <TableCell colSpan={9} align="center" sx={{ py: 4 }}>
                   <Typography color="text.secondary">
                     {searchTerm ? 'No se encontraron médicos' : 'No hay médicos registrados'}
                   </Typography>
@@ -334,6 +396,14 @@ const Medicos: React.FC = () => {
                   </TableCell>
                   <TableCell>{medico.telefono || '-'}</TableCell>
                   <TableCell>{medico.email || '-'}</TableCell>
+                  <TableCell>
+                    <Chip
+                      label={medico.tiene_firma ? 'Sí' : 'No'}
+                      size="small"
+                      color={medico.tiene_firma ? 'success' : 'default'}
+                      variant={medico.tiene_firma ? 'filled' : 'outlined'}
+                    />
+                  </TableCell>
                   <TableCell>
                     {canCreate && (
                       <IconButton
@@ -462,6 +532,62 @@ const Medicos: React.FC = () => {
               fullWidth
               type="email"
             />
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                Firma digital
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                Queda asociada al médico y se reutiliza en sus consultas/documentos.
+                Formatos: JPG, PNG o WEBP (máx. 2 MB).
+              </Typography>
+              <Button variant="outlined" component="label" disabled={saving}>
+                {firmaFile || tieneFirmaActual ? 'Cambiar firma' : 'Subir firma'}
+                <input
+                  type="file"
+                  hidden
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                  onChange={handleFirmaChange}
+                />
+              </Button>
+              {(tieneFirmaActual || firmaFile) && !quitarFirma && (
+                <Button
+                  color="error"
+                  sx={{ ml: 1 }}
+                  onClick={handleQuitarFirma}
+                  disabled={saving}
+                >
+                  Quitar firma
+                </Button>
+              )}
+              {firmaFile && (
+                <Typography variant="caption" display="block" sx={{ mt: 1 }}>
+                  Archivo seleccionado: {firmaFile.name}
+                </Typography>
+              )}
+              {quitarFirma && (
+                <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 1 }}>
+                  La firma se eliminará al guardar.
+                </Typography>
+              )}
+              {firmaPreviewUrl && (
+                <Box
+                  component="img"
+                  src={firmaPreviewUrl}
+                  alt="Vista previa de firma"
+                  sx={{
+                    mt: 1.5,
+                    maxHeight: 120,
+                    maxWidth: '100%',
+                    objectFit: 'contain',
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    borderRadius: 1,
+                    p: 1,
+                    bgcolor: 'background.default',
+                  }}
+                />
+              )}
+            </Box>
           </Box>
         </DialogContent>
         <DialogActions>

@@ -133,14 +133,23 @@ function CargaColGroup({ ticket }: { ticket: boolean }) {
 
 /**
  * Claves de foco para navegación con Enter en la grilla de carga.
- * Tras el hemograma: «Sugerir conclusión» y luego el próximo panel (no observaciones),
- * para seguir cargando resultados. Observaciones queda al final del recorrido.
+ * Tras el hemograma: «Sugerir conclusión» y luego el próximo panel.
+ * El textarea de conclusión/observaciones NO entra en el recorrido: tras el
+ * último valor editable el foco va a Guardar (focusNextField).
+ * FiO2 puede repetirse en UI (EAB art + ven); en Enter se deduplica la clave
+ * para no volver al primer FiO2 al salir del panel arterial.
  */
 export function buildCargaFocusOrder(
   grupos: ReturnType<typeof groupResultadosPorPanel>,
   tiposExamenMap: Map<number, LimsTipoExamen>
 ): string[] {
   const keys: string[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (key: string) => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    keys.push(key);
+  };
   for (const grupo of grupos) {
     for (const r of grupo.resultados) {
       const te = tiposExamenMap.get(r.tipo_examen);
@@ -148,16 +157,15 @@ export function buildCargaFocusOrder(
         continue;
       }
       if (usesTicketEntry(te, r.tipo_examen_codigo)) {
-        keys.push(`sysmex-${r.id}`);
+        pushUnique(`sysmex-${r.id}`);
       } else {
-        keys.push(`valor-${r.id}`);
+        pushUnique(`valor-${r.id}`);
       }
     }
     if (grupo.codigo === PANEL_HEMOGRAMA) {
-      keys.push('sugerir-conclusion');
+      pushUnique('sugerir-conclusion');
     }
   }
-  keys.push('observaciones');
   return keys;
 }
 
@@ -1463,11 +1471,12 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
                       onKeyDown={(ev) => {
                         if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing) {
                           ev.preventDefault();
-                          focusNextField('observaciones');
+                          // Conclusión queda fuera del recorrido Enter de resultados.
+                          guardarBtnRef.current?.focus();
                         }
                       }}
                       placeholder="Ej.: Anemia normocítica normocrómica, con trombocitopenia leve y anisocitosis."
-                      helperText="Enter → fin del recorrido / guardar · Shift+Enter → nueva línea. La sugerencia es borrador; revisá y guardá."
+                      helperText="Enter → Guardar · Shift+Enter → nueva línea. La sugerencia es borrador; revisá y guardá."
                       inputProps={{ 'data-carga-focus': 'observaciones' }}
                     />
                   </Box>
@@ -1487,11 +1496,11 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
               onKeyDown={(ev) => {
                 if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing) {
                   ev.preventDefault();
-                  focusNextField('observaciones');
+                  guardarBtnRef.current?.focus();
                 }
               }}
               placeholder="Notas generales del informe (aplican a toda la orden)"
-              helperText="Enter → guardar · Shift+Enter → nueva línea"
+              helperText="Enter → Guardar · Shift+Enter → nueva línea"
               inputProps={{ 'data-carga-focus': 'observaciones' }}
               sx={{ mb: 2 }}
             />
