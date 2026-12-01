@@ -19,7 +19,10 @@ test('muestra la pantalla de login en /login', async () => {
   );
 
   await waitFor(() => {
-    expect(screen.getByText(/Synesis EMR/i)).toBeInTheDocument();
+    expect(screen.getByText(/iniciar sesión/i)).toBeInTheDocument();
   });
+  expect(
+    screen.getByLabelText(/instituciones: pueblo de luis y cehta/i)
+  ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /ingresar/i })).toBeInTheDocument();
 });
