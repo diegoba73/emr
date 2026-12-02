@@ -140,7 +140,7 @@ Acordar reservas de prueba: tocan la base real.
 |------|------|
 | Package | `net.sytes.emr.synesismovil` (no cambiar tras la 1.ª publicación) |
 | Artefacto | `.aab` del perfil `production` |
-| Política de privacidad | URL pública obligatoria (login + datos de salud/turnos) |
+| Política de privacidad | URL: `https://emr.icpueblodeluis.com.ar:8080/politica-privacidad` (HTML en `/srv/emr/public`, sin rebuild FE; ver `scripts/publish_politica_privacidad.sh`) |
 | Data safety | Declarar datos de cuenta, turnos/resultados y si hay compartición |
 | Capturas | Teléfono; mínimo las que pide la consola |
 | Push FCM | Tras `google-services.json` + credencial FCM V1 en EAS + rebuild AAB; backend `MOBILE_PUSH_ENABLED` solo con OK explícito |
