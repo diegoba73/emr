@@ -16,9 +16,9 @@ PSL_DATA_DELETION_URL,,https://emr.icpueblodeluis.com.ar:8080/eliminar-cuenta,MA
 PSL_DATA_COLLECTION_COMPLIES_FAMILY_POLICY,,,OPTIONAL,"Responde esta pregunta solo si indicaste que el grupo etario al que se orienta tu app incluye niños o si aceptaste participar del programa Diseñado para familias. Si cumples con alguna de las condiciones anteriores, debes respetar la Política de Familias de Google Play (https://support.google.com/googleplay/android-developer/answer/9893335). ¿Quieres que los usuarios conozcan este compromiso en la sección de Seguridad de los datos de tu ficha de Play Store?"
 PSL_INDEPENDENTLY_VALIDATED,,,OPTIONAL,"¿Tu app completó con éxito una revisión de seguridad independiente de acuerdo con el framework de la Evaluación de Seguridad para Aplicaciones Móviles (MASA)? Solo si la revisión está en regla, responde ""sí""."
 PSL_UPI_BADGE_OPT_IN,,,OPTIONAL,¿Quieres mostrar esta insignia en la ficha de Play Store?
-PSL_HAS_OUTSIDE_APP_ACCOUNTS,,true,OPTIONAL,¿Los usuarios pueden acceder a tu app con cuentas creadas fuera de ella?
+PSL_HAS_OUTSIDE_APP_ACCOUNTS,,,OPTIONAL,¿Los usuarios pueden acceder a tu app con cuentas creadas fuera de ella?
 PSL_OUTSIDE_APP_ACCOUNT_TYPES,PSL_LOGIN_WITH_OUTSIDE_APP_ID,,MULTIPLE_CHOICE,"¿Cómo se crean estas cuentas?/Identificación fuera de la app (p. ej., vinculación de SIM, suscripción a un servicio)"
-PSL_OUTSIDE_APP_ACCOUNT_TYPES,PSL_LOGIN_THROUGH_EMPLOYMENT_OR_ENTERPRISE_ACCOUNT,true,MULTIPLE_CHOICE,¿Cómo se crean estas cuentas?/A través de cuentas de trabajo o empresariales
+PSL_OUTSIDE_APP_ACCOUNT_TYPES,PSL_LOGIN_THROUGH_EMPLOYMENT_OR_ENTERPRISE_ACCOUNT,,MULTIPLE_CHOICE,¿Cómo se crean estas cuentas?/A través de cuentas de trabajo o empresariales
 PSL_OUTSIDE_APP_ACCOUNT_TYPES,PSL_OUTSIDE_APP_ACCOUNT_TYPE_OTHER,,MULTIPLE_CHOICE,¿Cómo se crean estas cuentas?/Otro
 PSL_OUTSIDE_APP_ACCOUNT_TYPE_SPECIFY,,,MAYBE_REQUIRED,Describe cómo se crean estas cuentas
 PSL_DATA_TYPES_PERSONAL,PSL_NAME,true,MULTIPLE_CHOICE,Información personal/Nombre
