@@ -81,7 +81,7 @@ const CODIGOS_HEPARINA_COMPARTEN_EAB = new Set([
   'CAIISE',
   'CAIE',
 ]);
-/** Paquete automático EAB (iono/HTO) + lactato: se informan desde jeringa art/ven. */
+/** Paquete EAB (iono/CA_ION/HTO/GLU) + lactato: se informan desde jeringa art/ven. */
 const CODIGOS_CARGABLES_EN_JERINGA_EAB = new Set([
   ...Array.from(CODIGOS_HEPARINA_COMPARTEN_EAB),
   'NA',
@@ -89,6 +89,7 @@ const CODIGOS_CARGABLES_EN_JERINGA_EAB = new Set([
   'CL',
   'CA_ION',
   'HTO',
+  'GLU',
 ]);
 const JERINGA_EAB = new Set(['SANGRE_HEPARINA_ART', 'SANGRE_HEPARINA_VEN']);
 const MUESTRAS_HEPARINA_SANGRE = new Set([

@@ -48,7 +48,8 @@ export const SOLICITUD_ANALISIS_PAPEL_ROWS: PapelFormRow[] = [
   { left: e('AMIL'), right: e('GRUPO') },
   { left: e('LIP'), right: p('PAN_EAB_ART') },
   { left: e('GGT'), right: p('PAN_EAB_VEN') },
-  { left: e('LDH'), right: e('LACT') },
+  { left: e('LDH'), right: p('PAN_EAB_Q_ART') },
+  { left: e('LACT'), right: p('PAN_EAB_Q_VEN') },
 ];
 
 /** Códigos de orina del formulario papel (material Orina; no van en grilla Sangre). */

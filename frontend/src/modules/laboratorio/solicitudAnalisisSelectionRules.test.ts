@@ -2,16 +2,21 @@ import {
   CAIE_INCLUYE_CODIGOS,
   CARTUCHO_CARDIACO_CODIGOS,
   EAB_INCLUYE_CODIGOS,
+  EAB_QUIROFANO_INCLUYE_CODIGOS,
   EAB_SIN_HEMO_INCLUYE_CODIGOS,
   EXAMENES_CUBIERTOS_POR_PANEL,
+  COAG_INCLUYE_CODIGOS,
   COAG_SIN_HEMO_INCLUYE_CODIGOS,
   EXAMENES_SOLICITABLES_AUNQUE_CUBIERTOS_POR_GRILLA,
   PANEL_COAGULOGRAMA,
   PANEL_HEMOGRAMA,
+  PANELES_EAB_QUIROFANO,
   RAC_INCLUYE_CODIGOS,
   RAR_INCLUYE_CODIGOS,
   esCodigoCartuchoCardiaco,
   esPanelEab,
+  esPanelEabDisparaIonoLact,
+  esPanelEabQuirofano,
 } from './solicitudAnalisisSelectionRules';
 import { papelCodigosSet, SOLICITUD_ANALISIS_PAPEL_ROWS } from './solicitudAnalisisPapelLayout';
 
@@ -22,11 +27,23 @@ describe('solicitudAnalisisSelectionRules', () => {
     expect(esCodigoCartuchoCardiaco('GLU')).toBe(false);
   });
 
-  it('incluye prácticas al pedir EAB', () => {
+  it('incluye prácticas al pedir EAB estándar y quirófano', () => {
     expect(esPanelEab('PAN_EAB_ART')).toBe(true);
-    expect(EAB_INCLUYE_CODIGOS.paneles).toContain('PAN_IONO');
-    expect(EAB_INCLUYE_CODIGOS.examenes).toEqual(expect.arrayContaining(['LACT', 'CA_ION']));
-    expect(EAB_SIN_HEMO_INCLUYE_CODIGOS).toEqual(['HTO']);
+    expect(esPanelEab('PAN_EAB_Q_ART')).toBe(false);
+    expect(esPanelEabQuirofano('PAN_EAB_Q_ART')).toBe(true);
+    expect(esPanelEabDisparaIonoLact('PAN_EAB_ART')).toBe(true);
+    expect(esPanelEabDisparaIonoLact('PAN_EAB_Q_VEN')).toBe(true);
+    expect(PANELES_EAB_QUIROFANO.has('PAN_EAB_Q_VEN')).toBe(true);
+    expect(EAB_INCLUYE_CODIGOS.paneles).toEqual(['PAN_IONO']);
+    expect(EAB_INCLUYE_CODIGOS.examenes).toEqual(['LACT', 'CA_ION']);
+    expect(EAB_QUIROFANO_INCLUYE_CODIGOS.paneles).toEqual(['PAN_IONO']);
+    expect(EAB_QUIROFANO_INCLUYE_CODIGOS.examenes).toEqual([
+      'LACT',
+      'CA_ION',
+      'GLU',
+      'HTO',
+    ]);
+    expect(EAB_SIN_HEMO_INCLUYE_CODIGOS).toEqual([]);
   });
 
   it('CAIE suelto incluye CA y PROT_T para Zeisler', () => {
@@ -42,10 +59,12 @@ describe('solicitudAnalisisSelectionRules', () => {
     expect(RAR_INCLUYE_CODIGOS).toEqual(['ALDOS', 'ARPLA']);
   });
 
-  it('coagulograma sin hemograma incluye plaquetas', () => {
+  it('coagulograma incluye hemograma (panel completo)', () => {
     expect(PANEL_COAGULOGRAMA).toBe('PAN_COAG');
     expect(PANEL_HEMOGRAMA).toBe('PAN_HEMO');
-    expect(COAG_SIN_HEMO_INCLUYE_CODIGOS).toEqual(['PLAQ']);
+    expect(COAG_INCLUYE_CODIGOS.paneles).toEqual(['PAN_HEMO']);
+    expect(COAG_INCLUYE_CODIGOS.examenes).toEqual([]);
+    expect(COAG_SIN_HEMO_INCLUYE_CODIGOS).toEqual([]);
     expect(EXAMENES_CUBIERTOS_POR_PANEL.PLAQ).toBe('PAN_HEMO');
   });
 
@@ -81,12 +100,16 @@ describe('solicitudAnalisisPapelLayout — ítems nuevos', () => {
     ) as string[];
     expect(left.indexOf('CL')).toBeGreaterThan(left.indexOf('PAN_IONO'));
     expect(left.indexOf('INR')).toBeGreaterThan(left.indexOf('PAN_COAG'));
-    expect(left[left.length - 1]).toBe('LDH');
     expect(right.slice(0, 5)).toEqual(['CPK', 'CPK_MB', 'MIOG', 'TROP_I', 'TROP_US']);
     expect(right.indexOf('VDRL')).toBeLessThan(right.indexOf('HBVAGS'));
     expect(right.indexOf('HBVAGS')).toBeLessThan(right.indexOf('HCVG'));
     expect(right.indexOf('HCVG')).toBeLessThan(right.indexOf('HIVAC'));
-    expect(right[right.length - 1]).toBe('LACT');
+    expect(right).toEqual(
+      expect.arrayContaining(['PAN_EAB_ART', 'PAN_EAB_VEN', 'PAN_EAB_Q_ART', 'PAN_EAB_Q_VEN'])
+    );
+    expect(right[right.length - 1]).toBe('PAN_EAB_Q_VEN');
+    expect(left[left.length - 1]).toBe('LACT');
+    expect(left).toContain('LDH');
     expect(codes.has('HCGB')).toBe(false);
     expect(codes.has('SANOC')).toBe(false);
     expect(codes.has('ASTO')).toBe(false);

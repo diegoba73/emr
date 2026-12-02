@@ -314,6 +314,18 @@ COMPONENTES_EAB_ART: list[str] = [
 COMPONENTES_EAB_VEN: list[str] = [
     "FIO2", "PH_VEN", "PO2_VEN", "PCO2_VEN", "SAT_O2_VEN", "HCO3_VEN", "BE_VEN",
 ]
+# EAB quirófano: gas + iono (Na/K/Cl) + Ca iónico + lactato + HTO + glucosa.
+# El EAB estándar (PAN_EAB_ART/VEN) solo tiene el gas; iono/lactato/CA_ION
+# se agregan por reglas de pedido (UI + acompañamiento), no como componentes.
+COMPONENTES_EAB_QUIROFANO_EXTRA: list[str] = [
+    "NA", "K", "CL", "CA_ION", "LACT", "HTO", "GLU",
+]
+COMPONENTES_EAB_Q_ART: list[str] = list(COMPONENTES_EAB_ART) + list(
+    COMPONENTES_EAB_QUIROFANO_EXTRA
+)
+COMPONENTES_EAB_Q_VEN: list[str] = list(COMPONENTES_EAB_VEN) + list(
+    COMPONENTES_EAB_QUIROFANO_EXTRA
+)
 
 COMPONENTES_ENA: list[str] = [
     "ENA_RO52",
@@ -463,6 +475,16 @@ PANELES: list[PanelDef] = [
         "componentes": list(COMPONENTES_EAB_VEN),
     },
     {
+        "codigo": "PAN_EAB_Q_ART",
+        "nombre": "EAB arterial quirófano",
+        "componentes": list(COMPONENTES_EAB_Q_ART),
+    },
+    {
+        "codigo": "PAN_EAB_Q_VEN",
+        "nombre": "EAB venoso quirófano",
+        "componentes": list(COMPONENTES_EAB_Q_VEN),
+    },
+    {
         "codigo": "PAN_ENA",
         "nombre": "ENA - Antígenos nucleares extraíbles Ac.IgG",
         "componentes": list(COMPONENTES_ENA),
@@ -509,9 +531,9 @@ ORDEN_FORMULARIO_PAPEL: list[str] = [
     "GGT", "VITD",
     "LDH", "PAN_EAB_ART",
     "HBVAGS", "PAN_EAB_VEN",
-    "HCVG", "LACT",
-    "HIVAC",
-    "VDRL",
+    "HCVG", "PAN_EAB_Q_ART",
+    "HIVAC", "PAN_EAB_Q_VEN",
+    "VDRL", "LACT",
     "GRUPO",
 ]
 

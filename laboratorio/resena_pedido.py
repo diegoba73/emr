@@ -24,6 +24,7 @@ CODIGOS_SIN_RESENA: frozenset[str] = frozenset({
     "PAN_CA_U24", "PAN_MG_U24", "PAN_P_U24", "PAN_AU_U24", "PAN_UREA_U24",
     "PAN_CREA_U24",
     "PAN_EAB_ART", "PAN_EAB_VEN",
+    "PAN_EAB_Q_ART", "PAN_EAB_Q_VEN",
     "LACT",
 })
 # Nota: DDIM (Dímero D) NO está en el listado básico: la obra social suele

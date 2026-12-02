@@ -237,7 +237,7 @@ describe('limsCargaMuestra', () => {
     ).toEqual([1]);
   });
 
-  it('GLU en suero no acepta jeringa EAB arterial', () => {
+  it('GLU de paquete EAB quirófano acepta jeringa arterial', () => {
     const proc = [
       {
         ...muestra(1, 10, 'RECIBIDA'),
@@ -247,7 +247,7 @@ describe('limsCargaMuestra', () => {
     ] as MuestraTransaccional[];
     expect(
       muestrasCompatiblesParaTipo(proc, 99, 50, 'SUERO', 'GLU').map((m) => m.id)
-    ).toEqual([]);
+    ).toEqual([1]);
   });
 
   it('dual CREA_U acepta bidón ORINA_24_H aunque el catálogo diga ORINA', () => {

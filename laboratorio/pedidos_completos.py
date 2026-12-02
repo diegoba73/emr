@@ -136,21 +136,9 @@ def _resolver_tipos_para_material(
                     tipos.add(te.id)
                     codigos.add(code)
 
-        from laboratorio.acompanamiento_pedido import codigos_acompanamiento_pedido
+        from laboratorio.acompanamiento_pedido import expandir_acompanamientos_en_sets
 
-        panel_codigos = {
-            (c or "").strip().upper()
-            for c in PanelExamen.objects.filter(pk__in=paneles_ok).values_list(
-                "codigo", flat=True
-            )
-        }
-        for code in codigos_acompanamiento_pedido(
-            codigos_examen=codigos, codigos_panel=panel_codigos
-        ):
-            te = TipoExamen.objects.filter(codigo=code, activo=True).first()
-            if te:
-                tipos.add(te.id)
-                codigos.add(code)
+        expandir_acompanamientos_en_sets(tipos=tipos, paneles_ok=paneles_ok)
 
     return tipos, paneles_ok, errores
 
@@ -253,21 +241,9 @@ def _resolver_tipos_materiales_permitidos(
                     tipos.add(te.id)
                     codigos.add(code)
 
-        from laboratorio.acompanamiento_pedido import codigos_acompanamiento_pedido
+        from laboratorio.acompanamiento_pedido import expandir_acompanamientos_en_sets
 
-        panel_codigos = {
-            (c or "").strip().upper()
-            for c in PanelExamen.objects.filter(pk__in=paneles_ok).values_list(
-                "codigo", flat=True
-            )
-        }
-        for code in codigos_acompanamiento_pedido(
-            codigos_examen=codigos, codigos_panel=panel_codigos
-        ):
-            te = TipoExamen.objects.filter(codigo=code, activo=True).first()
-            if te:
-                tipos.add(te.id)
-                codigos.add(code)
+        expandir_acompanamientos_en_sets(tipos=tipos, paneles_ok=paneles_ok)
 
     return tipos, paneles_ok, errores
 

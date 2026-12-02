@@ -716,6 +716,22 @@ class TestResolverTubosOrden(TestCase):
         ph.save(update_fields=["tipo_muestra_requerida", "tipo_contenedor"])
         return ph
 
+    def _eab_ven_ph(self, tm_ven):
+        ph, _ = TipoExamen.objects.update_or_create(
+            codigo="PH_VEN",
+            defaults={
+                "nombre": "pH (venoso)",
+                "tipo_muestra_requerida": tm_ven,
+                "tipo_contenedor": self.hep,
+                "precio": 1,
+                "activo": True,
+            },
+        )
+        ph.tipo_muestra_requerida = tm_ven
+        ph.tipo_contenedor = self.hep
+        ph.save(update_fields=["tipo_muestra_requerida", "tipo_contenedor"])
+        return ph
+
     def _examen_suero(self, codigo, nombre, tm_sue):
         te, _ = TipoExamen.objects.update_or_create(
             codigo=codigo,
@@ -911,6 +927,82 @@ class TestResolverTubosOrden(TestCase):
         mats = {g.tipo_muestra_id for g in grupos}
         assert mats == {tm_art.pk, tm_sue.pk, tm_edta.pk, tm_cit.pk}
         assert sum(g.cantidad for g in grupos) == 4
+
+    def test_eab_art_y_ven_con_paquete_dos_heparinas_sin_suero_ni_edta(self):
+        """Art + ven + iono + LACT + HTO + GLU → solo 2 jeringas heparina."""
+        tm_art = TipoMuestra.objects.create(
+            codigo=f"QA{self.suf}", nombre="Sangre heparina arterial", activo=True
+        )
+        tm_ven = TipoMuestra.objects.create(
+            codigo=f"QV{self.suf}", nombre="Sangre heparina venosa", activo=True
+        )
+        tm_hep = TipoMuestra.objects.create(
+            codigo=f"QH{self.suf}", nombre="Sangre heparina", activo=True
+        )
+        tm_sue = TipoMuestra.objects.create(
+            codigo=f"QS{self.suf}", nombre="Suero", activo=True
+        )
+        tm_edta = TipoMuestra.objects.create(
+            codigo=f"QE{self.suf}", nombre="Sangre EDTA", activo=True
+        )
+        lact, _ = TipoExamen.objects.update_or_create(
+            codigo="LACT",
+            defaults={
+                "nombre": "Lactato",
+                "tipo_muestra_requerida": tm_hep,
+                "tipo_contenedor": self.hep,
+                "precio": 1,
+                "activo": True,
+            },
+        )
+        lact.tipo_muestra_requerida = tm_hep
+        lact.tipo_contenedor = self.hep
+        lact.save(update_fields=["tipo_muestra_requerida", "tipo_contenedor"])
+        comps = [
+            self._eab_art_ph(tm_art),
+            self._eab_ven_ph(tm_ven),
+            lact,
+            self._examen_suero("NA", "Sodio", tm_sue),
+            self._examen_suero("K", "Potasio", tm_sue),
+            self._examen_suero("CL", "Cloro", tm_sue),
+            self._examen_suero("CA_ION", "Calcio ionico", tm_sue),
+            self._examen_suero("GLU", "Glucemia", tm_sue),
+            self._examen_edta("HTO", "Hematocrito", tm_edta),
+        ]
+        sol = self._solicitud(*comps)
+        grupos = resolver_tubos_para_solicitud(sol)
+        assert len(grupos) == 2
+        mats = {g.tipo_muestra_id for g in grupos}
+        assert mats == {tm_art.pk, tm_ven.pk}
+        assert all(g.cantidad == 1 for g in grupos)
+        assert all(g.tipo_contenedor_id == self.hep.pk for g in grupos)
+        assert len(expandir_items_crear_muestras(sol, grupos)) == 2
+
+    def test_eab_con_iono_y_creatinina_iono_no_fuerza_suero_extra(self):
+        """Con EAB el iono va en jeringa; creatinina sí abre un suero (uno solo)."""
+        tm_art = TipoMuestra.objects.create(
+            codigo=f"QI{self.suf}", nombre="Sangre heparina arterial", activo=True
+        )
+        tm_sue = TipoMuestra.objects.create(
+            codigo=f"QJ{self.suf}", nombre="Suero", activo=True
+        )
+        comps = [
+            self._eab_art_ph(tm_art),
+            self._examen_suero("NA", "Sodio", tm_sue),
+            self._examen_suero("K", "Potasio", tm_sue),
+            self._examen_suero("CL", "Cloro", tm_sue),
+            self._examen_suero("CA_ION", "Calcio ionico", tm_sue),
+            self._examen_suero("CREATI", "Creatininemia", tm_sue),
+        ]
+        sol = self._solicitud(*comps)
+        grupos = resolver_tubos_para_solicitud(sol)
+        assert len(grupos) == 2
+        mats = {g.tipo_muestra_id for g in grupos}
+        assert mats == {tm_art.pk, tm_sue.pk}
+        # Un solo suero (creatinina); iono no duplica.
+        sue_grupos = [g for g in grupos if g.tipo_muestra_id == tm_sue.pk]
+        assert len(sue_grupos) == 1
+        assert sue_grupos[0].cantidad == 1
 
 
 @pytest.mark.django_db

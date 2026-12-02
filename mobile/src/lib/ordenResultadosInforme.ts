@@ -72,7 +72,8 @@ export const ORDEN_FORMULARIO_PAPEL: string[] = [
   'PAN_IONO', 'PAN_IONO_U', 'CL', 'PAN_PROT24', 'CA_ION', 'PROT_U_AZ', 'PAN_LIP', 'PAN_MALB24',
   'PAN_HEP', 'PAN_MALB_AZ', 'PROT_T', 'PAN_ELP', 'ALB', 'LPA', 'PAN_COAG', 'PSA', 'INR', 'TSH',
   'VSG', 'T3', 'PCR_US', 'T4', 'AMIL', 'T4L', 'LIP', 'B12', 'GGT', 'VITD', 'LDH', 'PAN_EAB_ART',
-  'HBVAGS', 'PAN_EAB_VEN', 'HCVG', 'LACT', 'HIVAC', 'VDRL', 'GRUPO',
+  'HBVAGS', 'PAN_EAB_VEN', 'HCVG', 'PAN_EAB_Q_ART', 'HIVAC', 'PAN_EAB_Q_VEN', 'VDRL', 'LACT',
+  'GRUPO',
 ];
 
 /** Orden de presentación clínica (informe / resultados), alineado al web. */
@@ -107,6 +108,22 @@ const PERFILES_POR_CODIGO: ReadonlyArray<{
     codigo: 'PAN_EAB_VEN',
     nombre: 'EAB venoso',
     examenes: ['PH_VEN', 'PO2_VEN', 'PCO2_VEN', 'SAT_O2_VEN', 'HCO3_VEN', 'BE_VEN'],
+  },
+  {
+    codigo: 'PAN_EAB_Q_ART',
+    nombre: 'EAB arterial quirófano',
+    examenes: [
+      'PH_ART', 'PO2_ART', 'PCO2_ART', 'SAT_O2_ART', 'HCO3_ART', 'BE_ART',
+      'NA', 'K', 'CL', 'CA_ION', 'LACT', 'HTO', 'GLU',
+    ],
+  },
+  {
+    codigo: 'PAN_EAB_Q_VEN',
+    nombre: 'EAB venoso quirófano',
+    examenes: [
+      'PH_VEN', 'PO2_VEN', 'PCO2_VEN', 'SAT_O2_VEN', 'HCO3_VEN', 'BE_VEN',
+      'NA', 'K', 'CL', 'CA_ION', 'LACT', 'HTO', 'GLU',
+    ],
   },
   {
     codigo: 'PAN_IONO',

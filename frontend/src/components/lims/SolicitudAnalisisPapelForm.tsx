@@ -24,9 +24,9 @@ import {
 import {
   CARTUCHO_CARDIACO_CODIGOS,
   CAIE_INCLUYE_CODIGOS,
-  COAG_SIN_HEMO_INCLUYE_CODIGOS,
+  COAG_INCLUYE_CODIGOS,
   EAB_INCLUYE_CODIGOS,
-  EAB_SIN_HEMO_INCLUYE_CODIGOS,
+  EAB_QUIROFANO_INCLUYE_CODIGOS,
   EXAMENES_CUBIERTOS_POR_PANEL,
   PANEL_COAGULOGRAMA,
   PANEL_HEMOGRAMA,
@@ -34,6 +34,7 @@ import {
   RAR_INCLUYE_CODIGOS,
   esCodigoCartuchoCardiaco,
   esPanelEab,
+  esPanelEabQuirofano,
 } from '../../modules/laboratorio/solicitudAnalisisSelectionRules';
 
 export interface SolicitudAnalisisPapelFormProps {
@@ -403,8 +404,19 @@ export function useSolicitudAnalisisSelection(
         const next = new Set(prev);
         if (selecting) {
           next.add(id);
-          if (esPanelEab(codigo)) {
-            for (const panCodigo of EAB_INCLUYE_CODIGOS.paneles) {
+          // EAB estándar → ionograma. Quirófano → ionograma (misma base).
+          if (esPanelEab(codigo) || esPanelEabQuirofano(codigo)) {
+            const panelesExtra = esPanelEabQuirofano(codigo)
+              ? EAB_QUIROFANO_INCLUYE_CODIGOS.paneles
+              : EAB_INCLUYE_CODIGOS.paneles;
+            for (const panCodigo of panelesExtra) {
+              const panId = panelIdByCodigo.get(panCodigo);
+              if (panId != null) next.add(panId);
+            }
+          }
+          // Coagulograma → hemograma (misma mecánica que EAB → ionograma).
+          if ((codigo || '').toUpperCase() === PANEL_COAGULOGRAMA) {
+            for (const panCodigo of COAG_INCLUYE_CODIGOS.paneles) {
               const panId = panelIdByCodigo.get(panCodigo);
               if (panId != null) next.add(panId);
             }
@@ -414,25 +426,25 @@ export function useSolicitudAnalisisSelection(
         }
         return next;
       });
-      if (selecting && esPanelEab(codigo)) {
-        const hemoId = panelIdByCodigo.get(PANEL_HEMOGRAMA);
-        const tieneHemo = hemoId != null && selectedPanelesIds.has(hemoId);
-        setSelectedExamenesIds((prev) => {
-          let next = addExamenesByCodigo(prev, EAB_INCLUYE_CODIGOS.examenes);
-          if (!tieneHemo) {
-            next = addExamenesByCodigo(next, EAB_SIN_HEMO_INCLUYE_CODIGOS);
-          }
-          return next;
-        });
+      if (selecting && esPanelEabQuirofano(codigo)) {
+        // Quirófano: lactato + CA_ION + glucosa + hematocrito.
+        setSelectedExamenesIds((prev) =>
+          addExamenesByCodigo(prev, EAB_QUIROFANO_INCLUYE_CODIGOS.examenes)
+        );
+      } else if (selecting && esPanelEab(codigo)) {
+        // Estándar: lactato + CA_ION (iono ya se agregó como panel arriba).
+        setSelectedExamenesIds((prev) =>
+          addExamenesByCodigo(prev, EAB_INCLUYE_CODIGOS.examenes)
+        );
       }
-      if (selecting && (codigo || '').toUpperCase() === PANEL_COAGULOGRAMA) {
-        const hemoId = panelIdByCodigo.get(PANEL_HEMOGRAMA);
-        const tieneHemo = hemoId != null && selectedPanelesIds.has(hemoId);
-        if (!tieneHemo) {
-          setSelectedExamenesIds((prev) =>
-            addExamenesByCodigo(prev, COAG_SIN_HEMO_INCLUYE_CODIGOS)
-          );
-        }
+      if (
+        selecting &&
+        (codigo || '').toUpperCase() === PANEL_COAGULOGRAMA &&
+        COAG_INCLUYE_CODIGOS.examenes.length > 0
+      ) {
+        setSelectedExamenesIds((prev) =>
+          addExamenesByCodigo(prev, COAG_INCLUYE_CODIGOS.examenes)
+        );
       }
     },
     [

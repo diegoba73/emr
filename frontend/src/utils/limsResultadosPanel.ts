@@ -41,6 +41,22 @@ export const PERFILES_POR_CODIGO: ReadonlyArray<{
     examenes: ['FIO2', 'PH_VEN', 'PO2_VEN', 'PCO2_VEN', 'SAT_O2_VEN', 'HCO3_VEN', 'BE_VEN'],
   },
   {
+    codigo: 'PAN_EAB_Q_ART',
+    nombre: 'EAB arterial quirófano',
+    examenes: [
+      'FIO2', 'PH_ART', 'PO2_ART', 'PCO2_ART', 'SAT_O2_ART', 'HCO3_ART', 'BE_ART',
+      'NA', 'K', 'CL', 'CA_ION', 'LACT', 'HTO', 'GLU',
+    ],
+  },
+  {
+    codigo: 'PAN_EAB_Q_VEN',
+    nombre: 'EAB venoso quirófano',
+    examenes: [
+      'FIO2', 'PH_VEN', 'PO2_VEN', 'PCO2_VEN', 'SAT_O2_VEN', 'HCO3_VEN', 'BE_VEN',
+      'NA', 'K', 'CL', 'CA_ION', 'LACT', 'HTO', 'GLU',
+    ],
+  },
+  {
     codigo: 'PAN_IONO',
     nombre: 'Ionograma plasmático',
     examenes: ['NA', 'K', 'CL', 'CA_ION'],

@@ -576,7 +576,7 @@ const Medicos: React.FC = () => {
                   alt="Vista previa de firma"
                   sx={{
                     mt: 1.5,
-                    maxHeight: 120,
+                    maxHeight: 180,
                     maxWidth: '100%',
                     objectFit: 'contain',
                     border: '1px solid',

@@ -19,6 +19,7 @@ import {
 } from '@mui/material';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
+import ShowChartIcon from '@mui/icons-material/ShowChart';
 import toast from 'react-hot-toast';
 import type {
   LimsTipoExamen,
@@ -44,6 +45,7 @@ import {
 } from '../../utils/limsOrdenInforme';
 import ResultadoRangoInfo from './ResultadoRangoInfo';
 import ResultadosOrdenLista from './ResultadosOrdenLista';
+import TendenciaAnalitoDialog from './TendenciaAnalitoDialog';
 import AnalisisLongitudinalPanel from './AnalisisLongitudinalPanel';
 import { useHistorialAnalitos } from './useHistorialAnalitos';
 import {
@@ -96,6 +98,11 @@ import {
   formatPctElp,
   porcentajeFraccionElp,
 } from '../../utils/proteinograma';
+import {
+  esFueraDeValoresReferencia,
+  evaluarAvisoHistorialCarga,
+  refsEfectivasParaCarga,
+} from '../../utils/valoresReferencia';
 
 export interface CargaResultadosLimsProps {
   orden: SolicitudExamenLims;
@@ -199,13 +206,6 @@ function focusCargaField(key: string): boolean {
   return true;
 }
 
-function formatFechaHistorialCorta(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
-  return d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' });
-}
-
 const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   orden,
   muestras,
@@ -241,6 +241,21 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   const tiposHistorialKey = Array.from(new Set(resultados.map((r) => r.tipo_examen))).sort((a, b) => a - b).join(',');
   const { previosPorTipo, loading: loadingHistorial, error: errorHistorial, actualizar: actualizarHistorial } =
     useHistorialAnalitos(orden.id, tiposHistorialKey);
+  const [tendencia, setTendencia] = useState<{
+    tipoExamenId: number;
+    tipoExamenNombre: string;
+    tipoExamenCodigo?: string | null;
+    valorDisplay: string;
+    valorNumerico?: string | number | null;
+    unidad?: string | null;
+    rangoMin?: string | number | null;
+    rangoMax?: string | number | null;
+    fecha?: string | null;
+  } | null>(null);
+  /** Amarillo / aviso historial: solo tras Enter o blur (no mientras se tipea). */
+  const [alertaRefUi, setAlertaRefUi] = useState<
+    Record<number, { fuera: boolean; historialAviso: string | null; historialEtiqueta: string | null }>
+  >({});
 
   const esHemograma = useMemo(
     () =>
@@ -334,15 +349,6 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     [focusOrder]
   );
 
-  const handleEnterNext = useCallback(
-    (currentKey: string) => (ev: React.KeyboardEvent) => {
-      if (ev.key !== 'Enter' || ev.shiftKey || ev.nativeEvent.isComposing) return;
-      ev.preventDefault();
-      focusNextField(currentKey);
-    },
-    [focusNextField]
-  );
-
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -368,6 +374,16 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     });
     Array.from(indicesManualRef.current).forEach((id) => {
       if (!liveIds.has(id)) indicesManualRef.current.delete(id);
+    });
+    setAlertaRefUi((prev) => {
+      let changed = false;
+      const next: typeof prev = {};
+      for (const [k, v] of Object.entries(prev)) {
+        const id = Number(k);
+        if (liveIds.has(id)) next[id] = v;
+        else changed = true;
+      }
+      return changed || Object.keys(next).length !== Object.keys(prev).length ? next : prev;
     });
 
     setDraft((prev) => {
@@ -538,6 +554,60 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   resultadosRef.current = resultados;
   const dilucionOptsRef = useRef(dilucionOpts);
   dilucionOptsRef.current = dilucionOpts;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const previosPorTipoRef = useRef(previosPorTipo);
+  previosPorTipoRef.current = previosPorTipo;
+
+  const commitEvalReferencia = useCallback((resultadoId: number) => {
+    const r = resultadosRef.current.find((x) => x.id === resultadoId);
+    if (!r) {
+      setAlertaRefUi((prev) => {
+        if (!(resultadoId in prev)) return prev;
+        const next = { ...prev };
+        delete next[resultadoId];
+        return next;
+      });
+      return;
+    }
+    const te = getTipoExamenCatalog(r.tipo_examen, tiposExamenMapRef.current);
+    const valorClinico = draftValorClinicoNumerico(
+      r,
+      draftRef.current,
+      tiposExamenMapRef.current,
+      dilucionOptsRef.current
+    );
+    const refs = refsEfectivasParaCarga(r, te);
+    const fuera =
+      valorClinico != null &&
+      esFueraDeValoresReferencia(valorClinico, refs.min, refs.max) === true;
+    const previos = previosPorTipoRef.current.get(r.tipo_examen) || [];
+    const aviso = fuera ? evaluarAvisoHistorialCarga(valorClinico, previos) : null;
+    const historialAviso = aviso?.mostrar ? aviso.mensaje : null;
+    const historialEtiqueta = aviso?.mostrar ? aviso.etiqueta : null;
+    setAlertaRefUi((prev) => {
+      const cur = prev[resultadoId];
+      if (
+        cur &&
+        cur.fuera === fuera &&
+        cur.historialAviso === historialAviso &&
+        cur.historialEtiqueta === historialEtiqueta
+      ) {
+        return prev;
+      }
+      return { ...prev, [resultadoId]: { fuera, historialAviso, historialEtiqueta } };
+    });
+  }, []);
+
+  const handleEnterNextConEval = useCallback(
+    (resultadoId: number, currentKey: string) => (ev: React.KeyboardEvent) => {
+      if (ev.key !== 'Enter' || ev.shiftKey || ev.nativeEvent.isComposing) return;
+      ev.preventDefault();
+      commitEvalReferencia(resultadoId);
+      focusNextField(currentKey);
+    },
+    [commitEvalReferencia, focusNextField]
+  );
 
   const setRow = (id: number, patch: Partial<DraftCargaRow>) => {
     const r = resultadosRef.current.find((x) => x.id === id);
@@ -1013,6 +1083,16 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         }
       }
 
+      const alertaRef = alertaRefUi[r.id];
+      const fueraDeValoresReferencia = Boolean(alertaRef?.fuera);
+      const avisoHistorialMensaje = alertaRef?.historialAviso || null;
+      const avisoHistorialEtiqueta = alertaRef?.historialEtiqueta || null;
+      const campoFueraRefSx = fueraDeValoresReferencia
+        ? {
+            '& .MuiOutlinedInput-root': { bgcolor: 'warning.light' },
+          }
+        : undefined;
+
       let chipCaIonEstimado = false;
       if (codigoUpper === 'CAIE' && !indicesManualRef.current.has(r.id) && row.valor) {
         const rCa = resultados.find((x) => {
@@ -1073,25 +1153,40 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
               </Box>
             )}
             {previos.length > 0 && (
-              <Box sx={{ mt: 0.75, display: 'flex', flexWrap: 'wrap', gap: 0.5, alignItems: 'center' }}>
-                <Typography variant="caption" color="text.secondary" sx={{ mr: 0.25 }}>
-                  Previos:
-                </Typography>
-                {previos.slice(0, 10).map((p) => (
-                  <Chip
-                    key={p.resultado_id}
-                    component="a"
-                    href={`/laboratorio/ordenes/${p.solicitud_id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    clickable
-                    title={`Ver orden ${p.solicitud_numero || p.solicitud_id} en otra pestaña`}
+              <Box sx={{ mt: 0.75 }}>
+                <Tooltip title="Ver tendencia histórica">
+                  <Button
                     size="small"
                     variant="outlined"
-                    label={`${formatFechaHistorialCorta(p.fecha)} ${p.valor}${p.unidad ? ` ${p.unidad}` : ''}`}
-                    sx={{ height: 22, '& .MuiChip-label': { px: 0.75, fontSize: '0.7rem' } }}
-                  />
-                ))}
+                    color="primary"
+                    disableRipple
+                    startIcon={<ShowChartIcon fontSize="small" />}
+                    aria-label={`Ver historial de ${r.tipo_examen_nombre || r.tipo_examen}`}
+                    onClick={() => {
+                      const valorActual =
+                        (informePreview && String(informePreview).trim()) ||
+                        (row.valor || '').trim() ||
+                        (r.valor_obtenido || '').trim() ||
+                        '';
+                      setTendencia({
+                        tipoExamenId: r.tipo_examen,
+                        tipoExamenNombre: String(
+                          r.tipo_examen_nombre || r.tipo_examen || 'Analito'
+                        ),
+                        tipoExamenCodigo: r.tipo_examen_codigo,
+                        valorDisplay: valorActual,
+                        valorNumerico: row.valor_numerico || r.valor_numerico,
+                        unidad: unidadLabel || r.unidad || null,
+                        rangoMin: r.rango_min_snapshot,
+                        rangoMax: r.rango_max_snapshot,
+                        fecha: fechaExtraccionPorResultado.get(r.id) || null,
+                      });
+                    }}
+                    sx={{ minWidth: 0, px: 1, py: 0.15, textTransform: 'none' }}
+                  >
+                    Historial
+                  </Button>
+                </Tooltip>
               </Box>
             )}
           </TableCell>
@@ -1108,25 +1203,35 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
             <>
               <TableCell>
                 <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, flexWrap: 'nowrap' }}>
-                  <TextField
-                    size="small"
-                    value={row.valor_sysmex}
-                    onChange={(ev) => {
-                      const v = ev.target.value.replace(/\D/g, '');
-                      setRow(r.id, { valor_sysmex: v });
-                    }}
-                    onFocus={() => setFocusedSysmexKey(sysmexFocusKey)}
-                    onKeyDown={handleEnterNext(sysmexFocusKey)}
-                    placeholder={esFormula ? 'Ej. 70' : 'Ej. 93'}
-                    inputMode="numeric"
-                    inputProps={{ 'data-carga-focus': sysmexFocusKey }}
-                    helperText={
-                      esFormula
-                        ? 'Enter → siguiente'
-                        : 'Ticket Sysmex sin decimal · Enter → siguiente'
-                    }
-                    sx={{ minWidth: 88, flex: '1 1 auto', width: '100%' }}
-                  />
+                  <Box sx={{ flex: '1 1 auto', minWidth: 88 }}>
+                    <TextField
+                      size="small"
+                      value={row.valor_sysmex}
+                      onChange={(ev) => {
+                        const v = ev.target.value.replace(/\D/g, '');
+                        setRow(r.id, { valor_sysmex: v });
+                      }}
+                      onFocus={() => setFocusedSysmexKey(sysmexFocusKey)}
+                      onBlur={() => commitEvalReferencia(r.id)}
+                      onKeyDown={handleEnterNextConEval(r.id, sysmexFocusKey)}
+                      placeholder={esFormula ? 'Ej. 70' : 'Ej. 93'}
+                      inputMode="numeric"
+                      inputProps={{ 'data-carga-focus': sysmexFocusKey }}
+                      fullWidth
+                      sx={campoFueraRefSx}
+                    />
+                    {avisoHistorialEtiqueta ? (
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        noWrap
+                        title={avisoHistorialMensaje || avisoHistorialEtiqueta}
+                        sx={{ display: 'block', mt: 0.15, fontSize: '0.68rem', lineHeight: 1.1 }}
+                      >
+                        {avisoHistorialEtiqueta}
+                      </Typography>
+                    ) : null}
+                  </Box>
                   {mostrarIndicadorFormula && (
                     <Chip
                       size="small"
@@ -1154,37 +1259,46 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
             </>
           ) : (
             <TableCell>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                <TextField
-                  size="small"
-                  fullWidth
-                  value={row.valor}
-                  onChange={(ev) => setRow(r.id, { valor: ev.target.value, valor_numerico: '' })}
-                  onKeyDown={handleEnterNext(valorFocusKey)}
-                  placeholder={
-                    dilucionCreatinuria && esCreatininuria(codigoUpper)
-                      ? 'Valor CM260 · Enter → siguiente'
-                      : esFormula
-                        ? 'Ej. 70 · Enter → siguiente'
-                        : 'Ej. 120 o Positivo · Enter → siguiente'
-                  }
-                  helperText={
-                    dilucionCreatinuria && esCreatininuria(codigoUpper)
-                      ? 'Orina 1:20 — se informa ×20'
-                      : undefined
-                  }
-                  inputProps={{ 'data-carga-focus': valorFocusKey }}
-                  InputProps={
-                    esFormula
-                      ? {
-                          endAdornment: (
-                            <InputAdornment position="end">%</InputAdornment>
-                          ),
-                        }
-                      : undefined
-                  }
-                  sx={{ flex: '1 1 120px', minWidth: 100 }}
-                />
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap' }}>
+                <Box sx={{ flex: '1 1 120px', minWidth: 100 }}>
+                  <TextField
+                    size="small"
+                    fullWidth
+                    value={row.valor}
+                    onChange={(ev) => setRow(r.id, { valor: ev.target.value, valor_numerico: '' })}
+                    onBlur={() => commitEvalReferencia(r.id)}
+                    onKeyDown={handleEnterNextConEval(r.id, valorFocusKey)}
+                    placeholder={
+                      dilucionCreatinuria && esCreatininuria(codigoUpper)
+                        ? 'Valor CM260'
+                        : esFormula
+                          ? 'Ej. 70'
+                          : 'Ej. 120 o Positivo'
+                    }
+                    inputProps={{ 'data-carga-focus': valorFocusKey }}
+                    InputProps={
+                      esFormula
+                        ? {
+                            endAdornment: (
+                              <InputAdornment position="end">%</InputAdornment>
+                            ),
+                          }
+                        : undefined
+                    }
+                    sx={campoFueraRefSx}
+                  />
+                  {avisoHistorialEtiqueta ? (
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      noWrap
+                      title={avisoHistorialMensaje || avisoHistorialEtiqueta}
+                      sx={{ display: 'block', mt: 0.15, fontSize: '0.68rem', lineHeight: 1.1 }}
+                    >
+                      {avisoHistorialEtiqueta}
+                    </Typography>
+                  ) : null}
+                </Box>
                 {valorDisplayExtra ? (
                   <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
                     {valorDisplayExtra.replace(/^ · /, '')}
@@ -1238,7 +1352,8 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
       draft,
       tiposExamenMap,
       resolveUnidad,
-      handleEnterNext,
+      handleEnterNextConEval,
+      commitEvalReferencia,
       formulaProgress,
       focusedSysmexKey,
       moveGrupoInforme,
@@ -1246,6 +1361,8 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
       savingOrden,
       previosPorTipo,
       fechaExtraccionPorResultado,
+      dilucionOpts,
+      alertaRefUi,
     ]
   );
 
@@ -1634,6 +1751,28 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         totalResultados={progreso.conValor}
         resultadosFingerprint={analisisFingerprint}
       />
+      {tendencia ? (
+        <TendenciaAnalitoDialog
+          open
+          onClose={() => setTendencia(null)}
+          solicitudId={orden.id}
+          tipoExamenId={tendencia.tipoExamenId}
+          tipoExamenNombre={tendencia.tipoExamenNombre}
+          tipoExamenCodigo={tendencia.tipoExamenCodigo}
+          actual={
+            tendencia.valorDisplay
+              ? {
+                  valor: tendencia.valorDisplay,
+                  valor_numerico: tendencia.valorNumerico,
+                  unidad: tendencia.unidad ?? null,
+                  fecha: tendencia.fecha ?? null,
+                  rango_min: tendencia.rangoMin,
+                  rango_max: tendencia.rangoMax,
+                }
+              : null
+          }
+        />
+      ) : null}
     </Box>
   );
 };

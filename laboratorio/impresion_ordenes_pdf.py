@@ -117,6 +117,8 @@ FORM_CLINICO_DER: list[tuple[str, str | None, str | None]] = [
     ("Vitamina D", "examen", "VITD"),
     ("EAB Arterial", "panel", "PAN_EAB_ART"),
     ("EAB Venoso", "panel", "PAN_EAB_VEN"),
+    ("EAB Arterial quirófano", "panel", "PAN_EAB_Q_ART"),
+    ("EAB Venoso quirófano", "panel", "PAN_EAB_Q_VEN"),
     ("Acido Láctico / Lactato", "examen", "LACT"),
 ]
 
@@ -743,11 +745,11 @@ def _columna_items(
             _cruz(c, box_x, bottom, box_w, row_h)
 
 
-# Firma digital en pedidos: +50 % vs tamaño inicial (42×16 mm).
-FIRMA_PEDIDO_MAX_W = 63 * mm
-FIRMA_PEDIDO_MAX_H = 24 * mm
-FIRMA_ADJ_MAX_W = 90 * mm
-FIRMA_ADJ_MAX_H = 21 * mm
+# Firma digital en pedidos: +50 % vs tamaño previo (63×24 / 90×21 mm).
+FIRMA_PEDIDO_MAX_W = 94.5 * mm
+FIRMA_PEDIDO_MAX_H = 36 * mm
+FIRMA_ADJ_MAX_W = 135 * mm
+FIRMA_ADJ_MAX_H = 31.5 * mm
 
 
 def _dibujar_firma_medico(
@@ -839,9 +841,9 @@ def _dibujar_pedido_clinico(c: rl_canvas.Canvas, ped: PedidoClinicoPapel) -> Non
     _dibujar_atencion_si_guardia(c, d, x=col2, top_mm=51, max_x=DERECHA_X)
 
     # Zonas fijas (mm desde arriba): lista → observaciones (2 renglones) → firma.
-    # Menos renglones punteados = aire para firma digital más grande sin taparlos.
+    # Aire extra para firma digital más grande (+50 %) sin tapar observaciones.
     firma_top = 268.0
-    obs_top = firma_top - 48.0
+    obs_top = firma_top - 62.0
     titulo_top = 58.0
     lista_top = 66.0
 
@@ -1392,8 +1394,8 @@ def _dibujar_resena(c: rl_canvas.Canvas, ped: PedidoClinicoPapel, texto: str) ->
 
     top_texto = 92.0
     leading = 7.2
-    # Deja aire inferior para firma digital del médico (+50 % de alto).
-    max_lineas = 18
+    # Deja aire inferior para firma digital del médico (+50 % otra vez).
+    max_lineas = 16
     c.setFillColor(COLOR_TEXTO)
     c.setFont(FONT_B, 11.5)
     c.drawString(MARGEN_X, _y(top_texto - 6), "Reseña:")

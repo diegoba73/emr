@@ -182,9 +182,13 @@ def _asegurar_legacy_ena(solicitud: SolicitudExamen) -> int:
 
 
 def _asegurar_acompanamientos_pedido(solicitud: SolicitudExamen) -> int:
-    """Asegura acompañamientos (p. ej. PLAQ con coag, HTO con EAB sin hemo)."""
-    from laboratorio.acompanamiento_pedido import codigos_acompanamiento_pedido
+    """Asegura acompañamientos (p. ej. hemograma con coag, iono/LACT/CA_ION con EAB)."""
+    from laboratorio.acompanamiento_pedido import (
+        codigos_acompanamiento_pedido,
+        paneles_acompanamiento_pedido,
+    )
     from laboratorio.examen_orina_micro import valor_inicial_resultado
+    from laboratorio.models import PanelExamen
 
     try:
         panel_codigos = {
@@ -193,6 +197,16 @@ def _asegurar_acompanamientos_pedido(solicitud: SolicitudExamen) -> int:
         }
     except Exception:
         return 0
+
+    creados = 0
+    for pan_code in paneles_acompanamiento_pedido(codigos_panel=panel_codigos):
+        panel = PanelExamen.objects.filter(codigo=pan_code, activo=True).first()
+        if panel is None:
+            continue
+        if not solicitud.paneles.filter(pk=panel.pk).exists():
+            solicitud.paneles.add(panel)
+        creados += _asegurar_codigos_panel(solicitud, pan_code)
+        panel_codigos.add(pan_code)
 
     existentes = {
         (getattr(te, "codigo", None) or "").strip().upper()
@@ -204,13 +218,12 @@ def _asegurar_acompanamientos_pedido(solicitud: SolicitudExamen) -> int:
         codigos_examen=existentes, codigos_panel=panel_codigos
     )
     if not faltan:
-        return 0
+        return creados
 
     tipos = {
         te.codigo: te
         for te in TipoExamen.objects.filter(codigo__in=faltan, activo=True)
     }
-    creados = 0
     for codigo in faltan:
         te = tipos.get(codigo)
         if te is None:

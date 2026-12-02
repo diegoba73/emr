@@ -13,10 +13,10 @@ Excepciones (cuentan como 1 unidad hacia el tope, no como N componentes):
 Contenedores SUERO / FRASCO_ORINA / BIDON_ORINA_24H: siempre 1 unidad física
 (si hace falta otro, se reimprime la etiqueta).
 
-EAB / gases: el pedido automático arrastra ionograma, CA_ION, lactato y HTO.
-Esos acompañamientos se informan desde la jeringa y **no** generan suero/EDTA
-propios, salvo que otra determinación lo justifique (p. ej. creatinina → suero;
-hemograma → EDTA). Pedido solo-EAB → una heparina.
+EAB / gases (estándar o quirófano): ionograma, CA_ION, lactato (y HTO/GLU del
+quirófano) se informan en la jeringa del analizador y **no** abren suero/EDTA
+propios. Otra química (p. ej. creatinina) sí abre suero; hemograma real sí abre
+EDTA. Art + ven → una heparina por lado. Ionograma **sin** EAB → suero (sin cambio).
 """
 from __future__ import annotations
 
@@ -35,7 +35,6 @@ from laboratorio.tubos_catalogo import (
     MUESTRA_ORINA_24H,
     PANELES_ORINA_24H,
     SUERO,
-    _CODIGOS_ACOMPANAMIENTO_EAB,
     _CODIGOS_HEPARINA_COMPARTEN_EAB,
     _CODIGOS_IONO_ACOMP_EAB,
     _EAB_ART,
@@ -250,11 +249,13 @@ def _orden_tiene_eab(examenes) -> bool:
 
 def _acomp_eab_excluidos_de_tubo(solicitud: SolicitudExamen, examenes) -> frozenset[str]:
     """
-    Acompañamientos EAB (iono/CA_ION/HTO) que no deben generar tubo propio.
+    Acompañamientos que con EAB (estándar o quirófano) **no** abren tubo propio:
+    se informan en la jeringa de gases (mismo analizador).
 
-    - HTO: solo si hay PAN_HEMO u otros componentes de hemograma además de HTO.
-    - NA/K/CL/CA_ION: solo si hay otra práctica de suero/química fuera del iono.
-    - LACT sigue en el cálculo (se remapea a la jeringa EAB).
+    - Siempre (si hay gases): Na/K/Cl, CA_ION, GLU, LACT (+ legacy).
+    - HTO: también en jeringa salvo hemograma real (panel o más componentes),
+      que sí justifica EDTA.
+    - Sin EAB en la orden: no excluye nada → el ionograma solo sigue en suero.
     """
     if not _orden_tiene_eab(examenes):
         return frozenset()
@@ -272,7 +273,15 @@ def _acomp_eab_excluidos_de_tubo(solicitud: SolicitudExamen, examenes) -> frozen
     except Exception:
         paneles = set()
 
-    excluir: set[str] = set()
+    # Paquete del equipo de gases: nunca suero/heparina suelta propios con EAB.
+    excluir: set[str] = set(
+        codigos
+        & (
+            _CODIGOS_IONO_ACOMP_EAB
+            | frozenset({"GLU"})
+            | _CODIGOS_HEPARINA_COMPARTEN_EAB
+        )
+    )
 
     # HTO de acompañamiento: no EDTA propio sin hemograma real.
     if "HTO" in codigos:
@@ -280,25 +289,6 @@ def _acomp_eab_excluidos_de_tubo(solicitud: SolicitudExamen, examenes) -> frozen
         otros_hemo = (codigos & _CODIGOS_HEMOGRAMA) - {"HTO"}
         if not tiene_hemo_panel and not otros_hemo:
             excluir.add("HTO")
-
-    # Iono/CA_ION: no suero propio si no hay otra química/suero.
-    if codigos & _CODIGOS_IONO_ACOMP_EAB:
-        tiene_otro_suero = False
-        for ex in examenes:
-            c = (getattr(ex, "codigo", None) or "").strip().upper()
-            if not c or c in _CODIGOS_IONO_ACOMP_EAB:
-                continue
-            if c in _CODIGOS_ACOMPANAMIENTO_EAB:
-                continue
-            tc = getattr(ex, "tipo_contenedor", None)
-            if tc is not None and (getattr(tc, "codigo", None) or "") == SUERO:
-                tiene_otro_suero = True
-                break
-            if es_codigo_quimica_rutina(c):
-                tiene_otro_suero = True
-                break
-        if not tiene_otro_suero:
-            excluir.update(codigos & _CODIGOS_IONO_ACOMP_EAB)
 
     return frozenset(excluir)
 
@@ -358,8 +348,8 @@ def resolver_tubos_para_solicitud(solicitud: SolicitudExamen) -> list[TuboOrdenG
     contexto 24 hs) van al bidón; orina completa/al azar quedan en frasco.
     Todos los de 24 hs juntos → 1 bidón; completa + al azar → 1 frasco.
 
-    Con EAB: iono/CA_ION/HTO de acompañamiento no abren suero/EDTA propios
-    (pedido solo-EAB → una jeringa heparina).
+    Con EAB: iono/CA_ION/LACT/HTO/GLU de acompañamiento no abren suero/EDTA
+    propios (solo-EAB → una jeringa; art+ven → dos).
     """
     examenes = [
         e for e in _tipos_examen_para_tubos(solicitud) if not _examen_sin_tubo_fisico(e)

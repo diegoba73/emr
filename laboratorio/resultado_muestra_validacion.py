@@ -98,7 +98,7 @@ def tipo_muestra_fisica_compatible_con_examen(tipo_examen, muestra: Muestra) -> 
     sigue siendo aceptable para exámenes que exigen SUERO (órdenes vivas).
 
     Lactato (y legacy CAIE/CAIISE) pueden cargarse sobre jeringa EAB art/ven cuando
-    comparten etiqueta con gases. El paquete automático EAB (iono, CA_ION, HTO)
+    comparten etiqueta con gases. El paquete EAB (iono, CA_ION, HTO, GLU)
     también se informa desde esa jeringa cuando no se pidió tubo suero/EDTA propio.
     """
     tipo_req_id = getattr(tipo_examen, "tipo_muestra_requerida_id", None)
