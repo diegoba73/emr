@@ -1,12 +1,121 @@
 import React from 'react';
-import { Image, Text, View } from 'react-native';
+import { Image, Text, View, StyleSheet } from 'react-native';
 import { useSession } from '../lib/session';
+
+const icplLogo = require('../../assets/icpl-logo.png');
+const cehtaLogo = require('../../assets/cehta-logo.png');
+
+/**
+ * Cabecera institucional.
+ * ICPL: logos ICPL + CEHTA a los lados y nombre al centro (mismo criterio que el login web).
+ */
 export default function ClinicIdentity() {
-  const {clinic} = useSession();
+  const { clinic } = useSession();
   if (!clinic) return null;
-  const logo = clinic.logoUrl ? {uri:clinic.logoUrl} : clinic.code === 'ICPL' ? require('../../assets/icpl-logo.png') : null;
-  return <View accessibilityLabel={'Institución: '+clinic.name} style={{padding:12,backgroundColor:'#e3eff2',borderRadius:12,flexDirection:'row',alignItems:'center',gap:12}}>
-    {logo && <Image source={logo} accessibilityLabel={'Logo de '+clinic.name} style={{width:100,height:64}} resizeMode="contain"/>}
-    <View style={{flex:1}}><Text style={{fontSize:12,color:'#547180'}}>Institución seleccionada</Text><Text style={{fontSize:18,fontWeight:'700',color:'#17364a'}}>{clinic.name}</Text></View>
-  </View>;
+
+  const isIcplPair = clinic.code === 'ICPL' && !clinic.logoUrl;
+
+  if (isIcplPair) {
+    return (
+      <View
+        accessibilityLabel="Instituciones: Pueblo de Luis y CEHTA"
+        style={styles.wrap}
+      >
+        <Image
+          source={icplLogo}
+          accessibilityLabel="Instituto de Cardiología Pueblo de Luis"
+          style={styles.sideLogo}
+          resizeMode="contain"
+        />
+        <View style={styles.rule} accessibilityElementsHidden />
+        <View style={styles.center}>
+          <Text style={styles.eyebrow}>Institución seleccionada</Text>
+          <Text style={styles.name} numberOfLines={3}>
+            {clinic.name}
+          </Text>
+        </View>
+        <View style={styles.rule} accessibilityElementsHidden />
+        <Image
+          source={cehtaLogo}
+          accessibilityLabel="CEHTA Cardiovascular"
+          style={styles.sideLogo}
+          resizeMode="contain"
+        />
+      </View>
+    );
+  }
+
+  const logo = clinic.logoUrl
+    ? { uri: clinic.logoUrl }
+    : null;
+
+  return (
+    <View
+      accessibilityLabel={'Institución: ' + clinic.name}
+      style={[styles.wrap, styles.wrapSingle]}
+    >
+      {logo ? (
+        <Image
+          source={logo}
+          accessibilityLabel={'Logo de ' + clinic.name}
+          style={styles.singleLogo}
+          resizeMode="contain"
+        />
+      ) : null}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.eyebrow}>Institución seleccionada</Text>
+        <Text style={styles.name}>{clinic.name}</Text>
+      </View>
+    </View>
+  );
 }
+
+const styles = StyleSheet.create({
+  wrap: {
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    backgroundColor: '#e3eff2',
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  wrapSingle: {
+    gap: 12,
+    paddingHorizontal: 12,
+  },
+  sideLogo: {
+    width: 72,
+    height: 52,
+    flexShrink: 0,
+  },
+  singleLogo: {
+    width: 100,
+    height: 64,
+    flexShrink: 0,
+  },
+  rule: {
+    width: StyleSheet.hairlineWidth,
+    alignSelf: 'stretch',
+    maxHeight: 40,
+    backgroundColor: '#b7c9d1',
+    opacity: 0.9,
+  },
+  center: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    paddingHorizontal: 2,
+  },
+  eyebrow: {
+    fontSize: 11,
+    color: '#547180',
+    textAlign: 'center',
+  },
+  name: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#17364a',
+    textAlign: 'center',
+  },
+});

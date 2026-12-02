@@ -40,7 +40,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "test": "node tests/client.test.mjs",
-    "check:production": "node scripts/check-production.mjs"
+    "check:production": "node scripts/check-production.mjs",
+    "check:fcm": "node scripts/check-fcm.mjs"
   },
   "private": true
 }

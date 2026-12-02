@@ -11,4 +11,5 @@ services:
       RUN_SEED: "false"
       MOBILE_INSTITUTION_CODE: ICPL
       MOBILE_INSTITUTION_NAME: Instituto de Cardiología Pueblo de Luis
-      MOBILE_PUSH_ENABLED: "false"
+      # Override vía .env del host (prod: MOBILE_PUSH_ENABLED=true tras FCM listo).
+      MOBILE_PUSH_ENABLED: "${MOBILE_PUSH_ENABLED:-false}"
