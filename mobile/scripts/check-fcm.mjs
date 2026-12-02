@@ -4,8 +4,8 @@ import {constants} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const root = path.dirname(fileURLToPath(new URL('.', import.meta.url)));
-const mobileRoot = path.resolve(root, '..');
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(scriptDir, '..');
 const expectedPackage = 'net.sytes.emr.synesismovil';
 const envPath = process.env.GOOGLE_SERVICES_JSON?.trim();
 const candidates = [
