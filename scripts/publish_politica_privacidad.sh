@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publica páginas estáticas de Play Store (privacidad + eliminar cuenta) sin rebuild FE.
+# Publica páginas estáticas de Play Store (privacidad + eliminar cuenta + términos) sin rebuild FE.
 #
 # Uso (en el server, desde /srv/emr/app):
 #   bash scripts/publish_politica_privacidad.sh
@@ -7,6 +7,7 @@
 # URLs:
 #   https://emr.icpueblodeluis.com.ar:8080/politica-privacidad
 #   https://emr.icpueblodeluis.com.ar:8080/eliminar-cuenta
+#   https://emr.icpueblodeluis.com.ar:8080/terminos-servicio
 set -euo pipefail
 umask 022
 
@@ -35,6 +36,9 @@ publish_one \
 publish_one \
   "$ROOT/deploy/public/eliminar-cuenta-synesis-movil.html" \
   "eliminar-cuenta-synesis-movil.html"
+publish_one \
+  "$ROOT/deploy/public/terminos-servicio-synesis-movil.html" \
+  "terminos-servicio-synesis-movil.html"
 
 for name in "${NGINX_CANDIDATES[@]}"; do
   if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$name"; then
@@ -47,4 +51,5 @@ done
 echo "Verificar:"
 echo "  curl -sSI 'https://emr.icpueblodeluis.com.ar:8080/politica-privacidad' | head -15"
 echo "  curl -sSI 'https://emr.icpueblodeluis.com.ar:8080/eliminar-cuenta' | head -15"
+echo "  curl -sSI 'https://emr.icpueblodeluis.com.ar:8080/terminos-servicio' | head -15"
 echo "Si 404/HTML de login: copiar deploy/nginx/nginx.emr.conf a conf.d/default.conf y nginx -s reload."
