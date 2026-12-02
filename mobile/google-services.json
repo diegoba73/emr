@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "158108283877",
+    "project_id": "synesis-63d94",
+    "storage_bucket": "synesis-63d94.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:158108283877:android:21227b36763d32ad37750c",
+        "android_client_info": {
+          "package_name": "net.sytes.emr.synesismovil"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCP6P27ZaE8dRS5daD68GFhS9eNiE15Yag"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
