@@ -125,3 +125,20 @@ test('institution switch never sends the previous bearer to the new endpoint',as
   assert.equal(calls[2].url,'https://b.test/api/me/');
  } finally {globalThis.fetch=originalFetch;delete globalThis.__DEV__;}
 });
+
+const {pushErrorMessage}=await source('../src/lib/pushErrors.ts');
+test('push errors hide Firebase technical text from patients',()=>{
+ assert.match(
+  pushErrorMessage(new Error('Default FirebaseApp is not initialized in this process net.sytes.emr.synesismovil')),
+  /no están configurados|seguir usando/i
+ );
+ assert.match(
+  pushErrorMessage(new Error('Unable to get Firebase Messaging instance')),
+  /no están configurados|seguir usando/i
+ );
+ assert.match(
+  pushErrorMessage(new Error('Para recibir llamados y recordatorios, habilitá las notificaciones en los ajustes del celular.')),
+  /habilitá las notificaciones/i
+ );
+ assert.match(pushErrorMessage({}), /No se pudieron activar/i);
+});

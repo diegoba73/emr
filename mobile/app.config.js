@@ -1,5 +1,38 @@
 // JavaScript keeps Expo/EAS config readable on Node builds without TypeScript support.
+const fs = require('fs');
+const path = require('path');
+
 const isDevClient = process.env.EAS_BUILD_PROFILE === 'development';
+const easProfile = process.env.EAS_BUILD_PROFILE || '';
+
+function resolveGoogleServicesFile() {
+  const fromEnv = (process.env.GOOGLE_SERVICES_JSON || '').trim();
+  if (fromEnv) {
+    return fromEnv;
+  }
+  const local = path.join(__dirname, 'google-services.json');
+  if (fs.existsSync(local)) {
+    return './google-services.json';
+  }
+  return null;
+}
+
+const googleServicesFile = resolveGoogleServicesFile();
+
+// En builds EAS store/preview el archivo es obligatorio para FCM; fallar temprano.
+if (
+  !googleServicesFile &&
+  (easProfile === 'production' || easProfile === 'preview')
+) {
+  throw new Error(
+    [
+      'Falta google-services.json para el perfil EAS "' + easProfile + '".',
+      'Colocá mobile/google-services.json (package net.sytes.emr.synesismovil)',
+      'o definí GOOGLE_SERVICES_JSON (ruta o secret tipo file en EAS).',
+      'Ver docs/mobile-push-fcm.md',
+    ].join(' ')
+  );
+}
 
 module.exports = ({ config }) => ({
   ...config,
@@ -33,9 +66,7 @@ module.exports = ({ config }) => ({
       (isDevClient
         ? 'net.sytes.emr.synesismovil.dev'
         : config.android?.package),
-    ...(process.env.GOOGLE_SERVICES_JSON
-      ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON }
-      : {}),
+    ...(googleServicesFile ? { googleServicesFile } : {}),
   },
   extra: {
     ...config.extra,

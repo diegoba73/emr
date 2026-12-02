@@ -3,6 +3,7 @@ import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { Alert, Platform, Vibration } from 'react-native';
 import { api } from './api';
+import { logPushDiagnostic, pushErrorMessage } from './pushErrors';
 
 type NotificationsModule = typeof import('expo-notifications');
 
@@ -14,17 +15,22 @@ let notificationsPromise: Promise<NotificationsModule | null> | null = null;
 function loadNotifications(): Promise<NotificationsModule | null> {
   if (expoGo) return Promise.resolve(null);
   if (!notificationsPromise) {
-    notificationsPromise = import('expo-notifications').then((Notifications) => {
-      Notifications.setNotificationHandler({
-        handleNotification: async () => ({
-          shouldPlaySound: true,
-          shouldSetBadge: false,
-          shouldShowBanner: true,
-          shouldShowList: true,
-        }),
+    notificationsPromise = import('expo-notifications')
+      .then((Notifications) => {
+        Notifications.setNotificationHandler({
+          handleNotification: async () => ({
+            shouldPlaySound: true,
+            shouldSetBadge: false,
+            shouldShowBanner: true,
+            shouldShowList: true,
+          }),
+        });
+        return Notifications;
+      })
+      .catch((error) => {
+        logPushDiagnostic('loadNotifications', error);
+        return null;
       });
-      return Notifications;
-    });
   }
   return notificationsPromise;
 }
@@ -149,49 +155,64 @@ export function pushUnavailableInExpoGo(): boolean {
 }
 
 export async function enableReminders() {
-  if (expoGo) {
-    throw new Error(
-      'Los avisos push no funcionan en Expo Go (SDK 53+). Hace falta un development build de la app.'
-    );
-  }
-  if (!Device.isDevice) throw new Error('Probá los avisos en un teléfono físico.');
-  const Notifications = await loadNotifications();
-  if (!Notifications) {
-    throw new Error('Los avisos no están disponibles en este entorno.');
-  }
-  const projectId =
-    Constants.expoConfig?.extra?.eas?.projectId || Constants.easConfig?.projectId;
-  if (!projectId) {
-    throw new Error('Los avisos estarán disponibles cuando se complete la configuración de la app.');
-  }
-  await ensureTurnosChannel(Notifications);
-  let permissions = await Notifications.getPermissionsAsync();
-  if (permissions.status !== 'granted') {
-    permissions = await Notifications.requestPermissionsAsync();
-  }
-  if (permissions.status !== 'granted') {
-    throw new Error(
-      'Para recibir llamados y recordatorios, habilitá las notificaciones en los ajustes del celular.'
-    );
-  }
-  const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
-  const result = await api<{ servicio_activo: boolean }>('/push/', 'POST', {
-    token,
-    plataforma: Platform.OS,
-  });
-  if (!result.servicio_activo) {
-    throw new Error(
-      'Celular registrado. El servicio de avisos todavía no está habilitado por la administración (MOBILE_PUSH_ENABLED).'
-    );
+  try {
+    if (expoGo) {
+      throw new Error(
+        'Los avisos push no funcionan en Expo Go. Hace falta la app instalada (APK/AAB).'
+      );
+    }
+    if (!Device.isDevice) throw new Error('Probá los avisos en un teléfono físico.');
+    const Notifications = await loadNotifications();
+    if (!Notifications) {
+      throw new Error('Los avisos no están disponibles en este entorno.');
+    }
+    const projectId =
+      Constants.expoConfig?.extra?.eas?.projectId || Constants.easConfig?.projectId;
+    if (!projectId) {
+      throw new Error('Los avisos estarán disponibles cuando se complete la configuración de la app.');
+    }
+    await ensureTurnosChannel(Notifications);
+    let permissions = await Notifications.getPermissionsAsync();
+    if (permissions.status !== 'granted') {
+      permissions = await Notifications.requestPermissionsAsync();
+    }
+    if (permissions.status !== 'granted') {
+      throw new Error(
+        'Para recibir llamados y recordatorios, habilitá las notificaciones en los ajustes del celular.'
+      );
+    }
+    let token: string;
+    try {
+      token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    } catch (tokenError) {
+      logPushDiagnostic('getExpoPushTokenAsync', tokenError);
+      throw new Error(pushErrorMessage(tokenError));
+    }
+    const result = await api<{ servicio_activo: boolean }>('/push/', 'POST', {
+      token,
+      plataforma: Platform.OS,
+    });
+    if (!result.servicio_activo) {
+      throw new Error(
+        'Celular registrado. El servicio de avisos todavía no está habilitado por la administración (MOBILE_PUSH_ENABLED).'
+      );
+    }
+  } catch (error) {
+    logPushDiagnostic('enableReminders', error);
+    if (error instanceof Error) {
+      throw new Error(pushErrorMessage(error));
+    }
+    throw new Error(pushErrorMessage(error));
   }
 }
 
-/** Intento best-effort al iniciar sesión como paciente (no bloquea el login). */
+/** Intento best-effort al iniciar sesión como paciente (no bloquea el login ni muestra errores técnicos). */
 export async function tryEnablePushSilent(): Promise<boolean> {
   try {
     await enableReminders();
     return true;
-  } catch {
+  } catch (error) {
+    logPushDiagnostic('tryEnablePushSilent', error);
     return false;
   }
 }

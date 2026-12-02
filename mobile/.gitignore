@@ -40,6 +40,11 @@ yarn-error.*
 /ios
 /android
 .env
-google-services.json
+# google-services.json (cliente Firebase) SÍ puede versionarse cuando el owner lo
+# coloque — Expo lo recomienda para FCM. No ignorearlo para que EAS lo suba.
+# NUNCA versionar la clave privada de cuenta de servicio FCM V1:
 GoogleService-Info.plist
 credentials.json
+*-firebase-adminsdk-*.json
+fcm-service-account*.json
+service-account*.json

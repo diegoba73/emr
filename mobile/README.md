@@ -18,7 +18,8 @@ Nombre visible: **SYNESIS movil**. Fuente React Native / Expo Router en `src/app
 Backend móvil y API pública ICPL en producción. Versión de app: **1.1.0**.
 - **Google Play:** perfil EAS `production` → `.aab` (`distribution: store`). Ver `docs/mobile-produccion.md` §3a.
 - **APK por QR:** perfil EAS `preview`. Ver `docs/mobile-produccion.md` §3b / §4.
-- Pendientes: política de privacidad pública + ficha Play; FCM/APNs; Apple Developer / TestFlight; revisar íconos definitivos si hace falta.
+- Push Android: requiere `google-services.json` + FCM V1 en EAS (`docs/mobile-push-fcm.md`). Sin eso aparece “Default FirebaseApp is not initialized”.
+- Pendientes: política de privacidad / ficha Play; APNs / iPhone; activar `MOBILE_PUSH_ENABLED` en prod solo con OK.
 
 ## Preparar desarrollo
 
@@ -94,7 +95,7 @@ Luego de crear las cuentas bajo la titularidad del responsable de la app:
 1. Iniciar sesión en Expo y crear/vincular el proyecto:
    `npx eas-cli@latest login`, luego `npx eas-cli@latest init`.
 2. Completar `EXPO_PUBLIC_EAS_PROJECT_ID`, identificadores definitivos y credenciales push siguiendo la documentación oficial. Configurar también variables del entorno EAS de cada perfil; no asumir que el archivo local estará en el build remoto.
-3. Preparar Android FCM y Apple APNs mediante EAS. El archivo `google-services.json` se referencia con `GOOGLE_SERVICES_JSON`; mantenerlo fuera de Git.
+3. Android FCM: colocar `google-services.json` (package `net.sytes.emr.synesismovil`), `npm run check:fcm`, subir clave FCM V1 a EAS credentials. Detalle en `docs/mobile-push-fcm.md`.
 4. Crear builds de desarrollo:
    `npx eas-cli@latest build --profile development --platform android` y su equivalente `--platform ios`.
 5. Instalar en teléfonos de prueba y ejecutar `npx expo start --dev-client`.

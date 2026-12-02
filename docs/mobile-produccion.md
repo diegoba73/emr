@@ -9,7 +9,7 @@ El APK abre sin Metro ni PC; requiere Internet y HTTPS válido.
 - Certificado: Let's Encrypt (confiable en Android)
 - Perfiles EAS `preview` y `production`: misma URL pública (sin Tailscale)
 - Descarga estable prevista: `https://emr.icpueblodeluis.com.ar:8080/synesis-movil.apk`
-- Push: deshabilitado hasta FCM/APNs
+- Push: ver `docs/mobile-push-fcm.md` (hace falta `google-services.json` + FCM V1 en EAS; backend `MOBILE_PUSH_ENABLED`)
 
 ## 1. Verificar API
 
@@ -143,9 +143,9 @@ Acordar reservas de prueba: tocan la base real.
 | Política de privacidad | URL pública obligatoria (login + datos de salud/turnos) |
 | Data safety | Declarar datos de cuenta, turnos/resultados y si hay compartición |
 | Capturas | Teléfono; mínimo las que pide la consola |
-| Push FCM | Opcional para el primer release; hoy push puede quedar deshabilitado en backend |
+| Push FCM | Tras `google-services.json` + credencial FCM V1 en EAS + rebuild AAB; backend `MOBILE_PUSH_ENABLED` solo con OK explícito |
 | Firma | Dejar que EAS gestione el keystore (o Play App Signing) |
 
 ## 7. Pendientes posteriores
 
-FCM/APNs en producción; iPhone (TestFlight/App Store); QR in-app para vincular clínica (distinto del QR de instalación).
+APNs / iPhone (TestFlight/App Store); QR in-app para vincular clínica (distinto del QR de instalación). Push Android: `docs/mobile-push-fcm.md`.
