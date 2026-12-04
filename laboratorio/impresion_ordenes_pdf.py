@@ -745,11 +745,111 @@ def _columna_items(
             _cruz(c, box_x, bottom, box_w, row_h)
 
 
-# Firma digital en pedidos: +50 % vs tamaño previo (63×24 / 90×21 mm).
-FIRMA_PEDIDO_MAX_W = 94.5 * mm
-FIRMA_PEDIDO_MAX_H = 36 * mm
-FIRMA_ADJ_MAX_W = 135 * mm
-FIRMA_ADJ_MAX_H = 31.5 * mm
+# ---------------------------------------------------------------------------
+# Firma digital homogénea (política fija para cualquier médico futuro)
+# ---------------------------------------------------------------------------
+# Pipeline único (no cover: deformaba/cortaba sellos y tapaba el nombre):
+#   1) recorte de márgenes transparentes/claros
+#   2) trazo reforzado a negro opaco sobre blanco
+#   3) letterbox centrado en caja fija (sin deformar ni recortar el trazo)
+# La caja y el tratamiento son iguales para todas; firmas muy verticales
+# ocupan menos ancho (esperado). Caja: +10 % sobre 78×28.
+FIRMA_PEDIDO_W = 85.8 * mm
+FIRMA_PEDIDO_H = 30.8 * mm
+FIRMA_ADJ_W = 121 * mm
+FIRMA_ADJ_H = 26.4 * mm
+# Alias retrocompatibles (misma caja objetivo).
+FIRMA_PEDIDO_MAX_W = FIRMA_PEDIDO_W
+FIRMA_PEDIDO_MAX_H = FIRMA_PEDIDO_H
+FIRMA_ADJ_MAX_W = FIRMA_ADJ_W
+FIRMA_ADJ_MAX_H = FIRMA_ADJ_H
+# Hueco entre base de la imagen y línea del nombre (evita solapado).
+FIRMA_PEDIDO_GAP_NOMBRE = 6 * mm
+_FIRMA_ALPHA_TRIM_MIN = 16
+_FIRMA_TRIM_PAD_PX = 8
+_FIRMA_RENDER_DPI = 200.0
+_FIRMA_ALPHA_INK_MIN = 18
+_FIRMA_ALPHA_BOOST = 1.85
+
+
+def _firma_trim_rgba(im):
+    """Recorta márgenes transparentes/claros; devuelve RGBA."""
+    from PIL import ImageChops
+
+    im = im.convert("RGBA")
+    alpha = im.getchannel("A")
+    bbox = alpha.point(lambda p: 255 if p >= _FIRMA_ALPHA_TRIM_MIN else 0).getbbox()
+    if bbox is None:
+        rgb = im.convert("RGB")
+        mask = None
+        for band in rgb.split():
+            m = band.point(lambda p: 255 if p < 245 else 0)
+            mask = m if mask is None else ImageChops.lighter(mask, m)
+        bbox = mask.getbbox() if mask is not None else None
+    if bbox is None:
+        return im
+    x0, y0, x1, y1 = bbox
+    pad = _FIRMA_TRIM_PAD_PX
+    return im.crop(
+        (
+            max(0, x0 - pad),
+            max(0, y0 - pad),
+            min(im.width, x1 + pad),
+            min(im.height, y1 + pad),
+        )
+    )
+
+
+def _firma_opacar_trazo(im):
+    """Aplana alpha sobre blanco con trazo casi negro (evita firmas grises lavadas)."""
+    from PIL import Image
+
+    im = im.convert("RGBA")
+    alpha = im.getchannel("A")
+
+    def _boost(p: int) -> int:
+        if p < _FIRMA_ALPHA_INK_MIN:
+            return 0
+        return 255 if p >= 220 else min(255, int(p * _FIRMA_ALPHA_BOOST))
+
+    mask = alpha.point(_boost)
+    if mask.getbbox() is None:
+        rgb = im.convert("L")
+        mask = rgb.point(lambda p: 0 if p >= 245 else min(255, int((255 - p) * 1.2)))
+    ink = Image.new("RGB", im.size, (20, 20, 20))
+    bg = Image.new("RGB", im.size, (255, 255, 255))
+    return Image.composite(ink, bg, mask)
+
+
+def _firma_reader_caja(path: str, target_w: float, target_h: float) -> ImageReader | None:
+    """Trim + opacar + letterbox; PNG RGB exacto target_w×target_h."""
+    try:
+        from PIL import Image
+
+        with Image.open(path) as src:
+            im = _firma_opacar_trazo(_firma_trim_rgba(src.convert("RGBA")))
+    except Exception:
+        return None
+    if im.width <= 0 or im.height <= 0 or target_w <= 0 or target_h <= 0:
+        return None
+
+    out_w = max(1, int(round(target_w * _FIRMA_RENDER_DPI / 25.4)))
+    out_h = max(1, int(round(target_h * _FIRMA_RENDER_DPI / 25.4)))
+    # Letterbox: entra completa, sin deformar ni cortar sello/MP.
+    scale = min(out_w / float(im.width), out_h / float(im.height))
+    rw = max(1, int(round(im.width * scale)))
+    rh = max(1, int(round(im.height * scale)))
+    try:
+        resized = im.resize((rw, rh), Image.Resampling.LANCZOS)
+    except AttributeError:
+        resized = im.resize((rw, rh), Image.LANCZOS)
+    canvas = Image.new("RGB", (out_w, out_h), (255, 255, 255))
+    canvas.paste(resized, ((out_w - rw) // 2, (out_h - rh) // 2))
+
+    buf = BytesIO()
+    canvas.save(buf, format="PNG")
+    buf.seek(0)
+    return ImageReader(buf)
 
 
 def _dibujar_firma_medico(
@@ -758,28 +858,21 @@ def _dibujar_firma_medico(
     path: str,
     cx: float,
     bottom: float,
-    max_w: float,
-    max_h: float,
+    target_w: float,
+    target_h: float,
 ) -> None:
-    """Dibuja la firma digital centrada horizontalmente; (cx, bottom) = centro-x / base."""
-    try:
-        reader = ImageReader(path)
-        iw, ih = reader.getSize()
-    except Exception:
+    """Dibuja la firma en caja fija (cx, bottom = centro-x / base de la caja)."""
+    reader = _firma_reader_caja(path, target_w, target_h)
+    if reader is None:
         return
-    if iw <= 0 or ih <= 0:
-        return
-    scale = min(max_w / float(iw), max_h / float(ih))
-    w, h = float(iw) * scale, float(ih) * scale
-    x = cx - w / 2.0
+    x = cx - target_w / 2.0
     c.drawImage(
         reader,
         x,
         bottom,
-        width=w,
-        height=h,
-        mask="auto",
-        preserveAspectRatio=True,
+        width=target_w,
+        height=target_h,
+        preserveAspectRatio=False,
     )
 
 
@@ -793,14 +886,14 @@ def _pie_firma(
     y = _y(top_mm)
     firma_cx = MARGEN_X + 38 * mm
     if firma_path:
-        # Imagen sobre el nombre; deja aire hasta Observaciones (menos renglones).
+        # Base de la caja por encima del nombre (evita solapado con MP/apellido).
         _dibujar_firma_medico(
             c,
             path=firma_path,
             cx=firma_cx,
-            bottom=y + 8 * mm,
-            max_w=FIRMA_PEDIDO_MAX_W,
-            max_h=FIRMA_PEDIDO_MAX_H,
+            bottom=y + 5.5 * mm + FIRMA_PEDIDO_GAP_NOMBRE,
+            target_w=FIRMA_PEDIDO_W,
+            target_h=FIRMA_PEDIDO_H,
         )
     if medico:
         c.setFillColor(COLOR_DATO)
@@ -1268,8 +1361,8 @@ def _firma_y_sello_adj(
             path=firma_path,
             cx=x0 + 45 * mm,
             bottom=y + 4 * mm,
-            max_w=FIRMA_ADJ_MAX_W,
-            max_h=FIRMA_ADJ_MAX_H,
+            target_w=FIRMA_ADJ_W,
+            target_h=FIRMA_ADJ_H,
         )
     else:
         c.setLineWidth(0.8)

@@ -1,6 +1,7 @@
-import { buildCargaFocusOrder } from './CargaResultadosLims';
+import { buildCargaFocusOrder, resolveFirstEmptyCargaFocusKey } from './CargaResultadosLims';
 import type { LimsTipoExamen, ResultadoExamenLims } from '../../types/lims';
 import type { GrupoResultadosOrden } from '../../utils/limsResultadosPanel';
+import type { DraftCargaRow } from '../../utils/limsCargaMuestra';
 
 function te(
   id: number,
@@ -167,5 +168,41 @@ describe('buildCargaFocusOrder', () => {
       },
     ];
     expect(buildCargaFocusOrder(grupos, map)).toEqual(['valor-1', 'valor-3']);
+  });
+});
+
+describe('resolveFirstEmptyCargaFocusKey', () => {
+  const empty = (): DraftCargaRow => ({
+    valor: '',
+    valor_sysmex: '',
+    valor_numerico: '',
+    unidad: '',
+    muestra_id: null,
+  });
+
+  it('salta exámenes ya cargados y apunta al primer vacío', () => {
+    const map = new Map<number, LimsTipoExamen>([
+      [1, te(1, 'LEUCO', 'TICKET_ENTERO')],
+      [2, te(2, 'HGB', 'TICKET_ENTERO')],
+      [3, te(3, 'NA')],
+    ]);
+    const resultados = [res(10, 1, 'LEUCO'), res(11, 2, 'HGB'), res(20, 3, 'NA')];
+    const order = ['sysmex-10', 'sysmex-11', 'sugerir-conclusion', 'valor-20'];
+    const draft: Record<number, DraftCargaRow> = {
+      10: { ...empty(), valor_sysmex: '9.3' },
+      11: empty(),
+      20: empty(),
+    };
+    expect(resolveFirstEmptyCargaFocusKey(order, draft, resultados, map)).toBe('sysmex-11');
+  });
+
+  it('ignora sugerir-conclusión y devuelve null si no hay vacíos', () => {
+    const map = new Map<number, LimsTipoExamen>([[1, te(1, 'NA')]]);
+    const resultados = [res(1, 1, 'NA')];
+    const order = ['valor-1', 'sugerir-conclusion'];
+    const draft: Record<number, DraftCargaRow> = {
+      1: { ...empty(), valor: '140' },
+    };
+    expect(resolveFirstEmptyCargaFocusKey(order, draft, resultados, map)).toBeNull();
   });
 });

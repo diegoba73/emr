@@ -21,18 +21,12 @@ import type { TendenciaUltimoResultadoLims, UltimoResultadoItemLims } from '../.
 import { useData } from '../../contexts/DataContext';
 import { pathDetalleOrdenLab } from '../../utils/limsAccess';
 import { withNavBack } from '../../utils/navBack';
+import { formatFechaDisplay } from '../../utils/dateFieldFormat';
 
 function formatFechaCorta(iso: string | null | undefined): string {
   if (!iso) return '—';
-  try {
-    return new Date(iso).toLocaleDateString('es-AR', {
-      day: '2-digit',
-      month: '2-digit',
-      year: '2-digit',
-    });
-  } catch {
-    return iso.slice(0, 10);
-  }
+  const label = formatFechaDisplay(iso);
+  return label === 'N/A' ? '—' : label;
 }
 
 function labelTendencia(t: TendenciaUltimoResultadoLims): string {

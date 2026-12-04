@@ -540,17 +540,18 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
     def alertas_frecuencia(self, request, pk=None):
         """
         Alertas de frecuencia/cobertura para ensayos ya en la orden.
-        Usado al imprimir etiquetas/talón (lab/bioquímico decide).
 
-        Aplica en **todos** los orígenes: el médico puede pedir; la revisión
-        es al imprimir (misma política que ionograma+SEROS).
+        Solo aplican si el actor no es operador LIMS (médico). Lab/bio/admin
+        al abrir/agregar o al consultar este endpoint no reciben límites.
         """
         from laboratorio.restricciones_frecuencia import (
             alertas_frecuencia_para_solicitud,
         )
 
         solicitud = self.get_object()
-        alertas = alertas_frecuencia_para_solicitud(solicitud)
+        alertas = alertas_frecuencia_para_solicitud(
+            solicitud, user=request.user
+        )
         return Response(
             {
                 'aplica_revision_etiquetas': bool(alertas),

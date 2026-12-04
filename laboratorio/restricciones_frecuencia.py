@@ -12,7 +12,12 @@ del allowlist; no se usa esta capa de frecuencia para eso.
 
 ``assert_puede_agregar_ensayos`` queda como no-op (compat call sites).
 ``restricciones_ensayos_para`` reporta ``bloqueado: false`` + ``aviso``/``mensaje``
-para que el FE avise al médico al enviar sin impedir el pedido.
+para que el FE avise al **médico** al enviar sin impedir el pedido.
+
+No hay flag en ``SolicitudExamen`` de “creada por lab vs médico”: la distinción
+es el **usuario actor** (``usuario_exento_restricciones_ensayos`` =
+``puede_escribir_lims``: admin/laboratorio/bioquímico/secretaria_lab).
+Si el actor es LIMS, no se evalúan límites (abrir orden o agregar ensayos).
 """
 
 from __future__ import annotations
@@ -29,26 +34,34 @@ from usuarios.roles import puede_escribir_lims
 
 # --- Códigos ---
 CODIGO_PROBNP = "PROBNP"
+CODIGO_DDIM = "DDIM"
 CODIGO_PSA = "PSA"
 CODIGO_VITD = "VITD"
 CODIGO_HBA1C = "HBA1C"
 CODIGO_LPA = "LPA"
+CODIGO_PCR_US = "PCR_US"
 CODIGO_T4 = "T4"
 CODIGO_PAN_IONO = "PAN_IONO"
 CODIGOS_TIROIDES = frozenset({"TSH", "T3", "T4", "T4L"})
 # Componentes del ionograma plasmático (panel PAN_IONO). No incluye urinarios.
 CODIGOS_IONOGRAMA_COMPONENTES = frozenset({"NA", "K", "CL"})
 CODIGOS_IONOGRAMA = frozenset({CODIGO_PAN_IONO, *CODIGOS_IONOGRAMA_COMPONENTES})
-CODIGOS_UNA_VEZ_ANIO = frozenset({CODIGO_PSA, CODIGO_VITD})
+CODIGOS_UNA_VEZ_ANIO = frozenset(
+    {CODIGO_PSA, CODIGO_VITD, CODIGO_PCR_US, CODIGO_LPA}
+)
+# Una determinación por episodio de internación activa (no por año calendario).
+CODIGOS_UNA_VEZ_POR_INTERNACION = frozenset({CODIGO_PROBNP, CODIGO_DDIM})
 # Compat: antes HBA1C/LPA bloqueaban en todos los orígenes al pedir.
-CODIGOS_VENTANA_90_SIEMPRE = frozenset({CODIGO_HBA1C, CODIGO_LPA})
+CODIGOS_VENTANA_90_SIEMPRE = frozenset({CODIGO_HBA1C})
 CODIGOS_RESTRINGIDOS = frozenset(
     {
         CODIGO_PROBNP,
+        CODIGO_DDIM,
         CODIGO_PSA,
         CODIGO_VITD,
         CODIGO_HBA1C,
         CODIGO_LPA,
+        CODIGO_PCR_US,
         CODIGO_PAN_IONO,
         *CODIGOS_TIROIDES,
     }
@@ -75,9 +88,9 @@ def origen_es_guardia(origen: str | None) -> bool:
     return o == "GUARDIA" or o.startswith("GUARDIA")
 
 
+# Compat: ventana histórica de proBNP (31 días); la regla vigente es por internación.
 VENTANA_DIAS_PROBNP = 31
 VENTANA_DIAS_HBA1C = 90  # 3 meses
-VENTANA_DIAS_LPA = 90  # 3 meses
 MIN_DIAS_ENTRE_TIROIDES = 60  # 2 meses
 MAX_TIROIDES_POR_ANIO = 2
 OBRA_SOCIAL_SEROS = "SEROS"
@@ -86,9 +99,16 @@ MENSAJE_CONSULTAR_LAB = (
     "De necesitarla de todas maneras, comuníquese con el Laboratorio."
 )
 
-MENSAJE_PROBNP_FRECUENCIA = (
-    "La Obra Social no le permite realizar la determinación de proBNP debido a "
-    "que tiene ya una realizada hace menos de 1 mes. "
+MENSAJE_PROBNP_INTERNACION = (
+    "La Obra Social solo permite realizar proBNP una vez por internación. "
+    "Si el paciente abona en forma particular puede continuar; "
+    "si no, quitar el ensayo de la orden."
+)
+# Alias histórico (mismo texto de internación).
+MENSAJE_PROBNP_FRECUENCIA = MENSAJE_PROBNP_INTERNACION
+
+MENSAJE_DDIM_INTERNACION = (
+    "La Obra Social solo permite realizar Dímero D una vez por internación. "
     "Si el paciente abona en forma particular puede continuar; "
     "si no, quitar el ensayo de la orden."
 )
@@ -100,12 +120,13 @@ MENSAJE_HBA1C_FRECUENCIA = (
     "si no, quitar el ensayo de la orden."
 )
 
-MENSAJE_LPA_FRECUENCIA = (
-    "La Obra Social exige un intervalo mínimo de 3 meses entre determinaciones "
-    "de Lipoproteína A (Lp(a)). "
+MENSAJE_LPA_ANUAL = (
+    "La Obra Social solo permite realizar Lipoproteína A (Lp(a)) una vez al año. "
     "Si el paciente abona en forma particular puede continuar; "
     "si no, quitar el ensayo de la orden."
 )
+# Alias histórico.
+MENSAJE_LPA_FRECUENCIA = MENSAJE_LPA_ANUAL
 
 MENSAJE_PSA_ANUAL = (
     "La Obra Social solo permite realizar PSA una vez al año. "
@@ -115,6 +136,12 @@ MENSAJE_PSA_ANUAL = (
 
 MENSAJE_VITD_ANUAL = (
     "La Obra Social solo permite realizar Vitamina D una vez al año. "
+    "Si el paciente abona en forma particular puede continuar; "
+    "si no, quitar el ensayo de la orden."
+)
+
+MENSAJE_PCR_US_ANUAL = (
+    "La Obra Social solo permite realizar PCR ultrasensible una vez al año. "
     "Si el paciente abona en forma particular puede continuar; "
     "si no, quitar el ensayo de la orden."
 )
@@ -150,11 +177,25 @@ _NOMBRES = {
     "T4": "T4",
     "T4L": "T4 libre",
     CODIGO_PROBNP: "proBNP",
+    CODIGO_DDIM: "Dímero D",
     CODIGO_PSA: "PSA",
     CODIGO_VITD: "Vitamina D",
     CODIGO_HBA1C: "hemoglobina glicosilada (HbA1c)",
     CODIGO_LPA: "Lipoproteína A (Lp(a))",
+    CODIGO_PCR_US: "PCR ultrasensible",
     CODIGO_PAN_IONO: "ionograma plasmático",
+}
+
+_MENSAJES_UNA_VEZ_ANIO = {
+    CODIGO_PSA: MENSAJE_PSA_ANUAL,
+    CODIGO_VITD: MENSAJE_VITD_ANUAL,
+    CODIGO_PCR_US: MENSAJE_PCR_US_ANUAL,
+    CODIGO_LPA: MENSAJE_LPA_ANUAL,
+}
+
+_MENSAJES_UNA_VEZ_INTERNACION = {
+    CODIGO_PROBNP: MENSAJE_PROBNP_INTERNACION,
+    CODIGO_DDIM: MENSAJE_DDIM_INTERNACION,
 }
 
 
@@ -163,7 +204,11 @@ class RestriccionFrecuenciaError(ValueError):
 
 
 def usuario_exento_restricciones_ensayos(user: Any) -> bool:
-    """Roles con escritura LIMS (admin, laboratorio, bioquímico, …)."""
+    """
+    True si el actor es operador LIMS (admin, laboratorio, bioquímico,
+    secretaria_lab): puede abrir órdenes / agregar ensayos sin avisos de
+    frecuencia obra social. El médico sí recibe avisos soft.
+    """
     return puede_escribir_lims(user)
 
 
@@ -206,18 +251,54 @@ def _qs_pedidos_con_codigo(
     return qs
 
 
+def _ventana_internacion_activa(
+    paciente_id: int,
+) -> tuple[datetime, datetime] | None:
+    """
+    Ventana [fecha_ingreso, fecha_alta|ahora] de la internación activa del paciente.
+    None si no hay internación activa.
+    """
+    from internacion.models import Internacion
+
+    internacion = (
+        Internacion.objects.filter(paciente_id=paciente_id, activo=True)
+        .order_by("-fecha_ingreso")
+        .first()
+    )
+    if internacion is None or internacion.fecha_ingreso is None:
+        return None
+    fin = internacion.fecha_alta or timezone.now()
+    return internacion.fecha_ingreso, fin
+
+
+def paciente_tiene_codigo_en_internacion_activa(
+    paciente_id: int,
+    codigo: str,
+    *,
+    exclude_solicitud_id: int | None = None,
+) -> bool:
+    """True si ya hay un pedido con ``codigo`` en la internación activa."""
+    ventana = _ventana_internacion_activa(paciente_id)
+    if ventana is None:
+        return False
+    inicio, fin = ventana
+    return (
+        _qs_pedidos_con_codigo(
+            paciente_id, codigo, exclude_solicitud_id=exclude_solicitud_id
+        )
+        .filter(fecha_solicitud__gte=inicio, fecha_solicitud__lte=fin)
+        .exists()
+    )
+
+
 def paciente_tiene_probnp_reciente(
     paciente_id: int,
     *,
     exclude_solicitud_id: int | None = None,
 ) -> bool:
-    desde = timezone.now() - timedelta(days=VENTANA_DIAS_PROBNP)
-    return (
-        _qs_pedidos_con_codigo(
-            paciente_id, CODIGO_PROBNP, exclude_solicitud_id=exclude_solicitud_id
-        )
-        .filter(fecha_solicitud__gte=desde)
-        .exists()
+    """Compat: ahora evalúa proBNP en la internación activa (no ventana 31 días)."""
+    return paciente_tiene_codigo_en_internacion_activa(
+        paciente_id, CODIGO_PROBNP, exclude_solicitud_id=exclude_solicitud_id
     )
 
 
@@ -230,21 +311,6 @@ def paciente_tiene_hba1c_reciente(
     return (
         _qs_pedidos_con_codigo(
             paciente_id, CODIGO_HBA1C, exclude_solicitud_id=exclude_solicitud_id
-        )
-        .filter(fecha_solicitud__gte=desde)
-        .exists()
-    )
-
-
-def paciente_tiene_lpa_reciente(
-    paciente_id: int,
-    *,
-    exclude_solicitud_id: int | None = None,
-) -> bool:
-    desde = timezone.now() - timedelta(days=VENTANA_DIAS_LPA)
-    return (
-        _qs_pedidos_con_codigo(
-            paciente_id, CODIGO_LPA, exclude_solicitud_id=exclude_solicitud_id
         )
         .filter(fecha_solicitud__gte=desde)
         .exists()
@@ -332,19 +398,6 @@ def _mensaje_alerta_hba1c(
     return None
 
 
-def _mensaje_alerta_lpa(
-    paciente_id: int,
-    *,
-    exclude_solicitud_id: int | None = None,
-) -> str | None:
-    """LPA: alerta si hay pedido en los últimos 90 días (no bloquea al pedir)."""
-    if paciente_tiene_lpa_reciente(
-        paciente_id, exclude_solicitud_id=exclude_solicitud_id
-    ):
-        return MENSAJE_LPA_FRECUENCIA
-    return None
-
-
 def _mensaje_alerta_ionograma_seros(
     paciente_id: int,
     *,
@@ -371,7 +424,7 @@ def _mensaje_bloqueo_codigo(
     Mensaje de alerta de frecuencia/cobertura para un código, o None si no aplica.
 
     El nombre histórico «bloqueo» se conserva; **no** se usa para rechazar pedidos.
-    ``origen_solicitud`` se acepta por compat de callers (ya no altera HBA1C/LPA).
+    ``origen_solicitud`` se acepta por compat de callers (ya no filtra reglas).
     """
     del origen_solicitud  # catálogo de guardia es otra capa; no aplica acá
 
@@ -383,11 +436,11 @@ def _mensaje_bloqueo_codigo(
             paciente_id, exclude_solicitud_id=exclude_solicitud_id
         )
 
-    if codigo == CODIGO_PROBNP:
-        if paciente_tiene_probnp_reciente(
-            paciente_id, exclude_solicitud_id=exclude_solicitud_id
+    if codigo in CODIGOS_UNA_VEZ_POR_INTERNACION:
+        if paciente_tiene_codigo_en_internacion_activa(
+            paciente_id, codigo, exclude_solicitud_id=exclude_solicitud_id
         ):
-            return MENSAJE_PROBNP_FRECUENCIA
+            return _MENSAJES_UNA_VEZ_INTERNACION.get(codigo)
         return None
 
     if codigo == CODIGO_HBA1C:
@@ -395,23 +448,11 @@ def _mensaje_bloqueo_codigo(
             paciente_id, exclude_solicitud_id=exclude_solicitud_id
         )
 
-    if codigo == CODIGO_LPA:
-        return _mensaje_alerta_lpa(
-            paciente_id, exclude_solicitud_id=exclude_solicitud_id
-        )
-
-    if codigo == CODIGO_PSA:
+    if codigo in CODIGOS_UNA_VEZ_ANIO:
         if count_pedidos_codigo_anio_calendario(
-            paciente_id, CODIGO_PSA, exclude_solicitud_id=exclude_solicitud_id
+            paciente_id, codigo, exclude_solicitud_id=exclude_solicitud_id
         ) >= 1:
-            return MENSAJE_PSA_ANUAL
-        return None
-
-    if codigo == CODIGO_VITD:
-        if count_pedidos_codigo_anio_calendario(
-            paciente_id, CODIGO_VITD, exclude_solicitud_id=exclude_solicitud_id
-        ) >= 1:
-            return MENSAJE_VITD_ANUAL
+            return _MENSAJES_UNA_VEZ_ANIO.get(codigo)
         return None
 
     if codigo in CODIGOS_TIROIDES:
@@ -479,17 +520,20 @@ def restricciones_ensayos_para(
     Payload UX: mapa código → {bloqueado, aviso, mensaje}.
 
     - ``bloqueado`` siempre False (no impide tildar/enviar).
-    - ``aviso`` + ``mensaje`` si la política de OS/frecuencia aplica: el FE
-      muestra confirmación al enviar; el lab vuelve a verlo al imprimir.
+    - ``aviso`` + ``mensaje`` solo si el actor es médico (u otro no-LIMS) y
+      la política de OS/frecuencia aplica.
+    - Operadores LIMS: mapa sin avisos (sin límite al pedir/agregar).
     """
-    del user  # ya no hay exención de aviso: lab también puede ver el mapa
     out: dict[str, dict[str, Any]] = {}
     # Incluir Na/K/Cl sueltos (mismo aviso que PAN_IONO) para selección por componente.
     codigos = set(CODIGOS_RESTRINGIDOS) | set(CODIGOS_IONOGRAMA_COMPONENTES)
+    exento = usuario_exento_restricciones_ensayos(user)
     for codigo in sorted(codigos):
-        msg = _mensaje_bloqueo_codigo(
-            codigo, paciente_id, origen_solicitud=origen_solicitud
-        )
+        msg = None
+        if not exento:
+            msg = _mensaje_bloqueo_codigo(
+                codigo, paciente_id, origen_solicitud=origen_solicitud
+            )
         out[codigo] = {
             "bloqueado": False,
             "aviso": bool(msg),
@@ -498,12 +542,19 @@ def restricciones_ensayos_para(
     return out
 
 
-def alertas_frecuencia_para_solicitud(solicitud) -> list[dict[str, Any]]:
+def alertas_frecuencia_para_solicitud(
+    solicitud,
+    *,
+    user: Any = None,
+) -> list[dict[str, Any]]:
     """
     Alertas de frecuencia para ensayos ya cargados en la orden.
-    Puerta de impresión de etiquetas/talón (cualquier origen).
-    No depende del rol: lab/bioquímico decide si dejar o quitar.
+
+    Si ``user`` es operador LIMS, no se generan avisos (pedido/agregado desde lab).
+    Sin ``user`` (o actor médico): se evalúan las reglas (compat tests / médico).
     """
+    if user is not None and usuario_exento_restricciones_ensayos(user):
+        return []
     paciente_id = getattr(solicitud, "paciente_id", None)
     if not paciente_id:
         return []

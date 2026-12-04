@@ -35,7 +35,7 @@ import {
   type IqcPrecheckResult,
 } from '../../services/limsApi';
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../../utils/apiError';
-import { formatFechaHoraDisplay } from '../../utils/dateFieldFormat';
+import { formatFechaDisplay, formatFechaHoraDisplay } from '../../utils/dateFieldFormat';
 import { groupResultadosPorPanel } from '../../utils/limsResultadosPanel';
 import {
   applyOrdenGrupos,
@@ -176,6 +176,29 @@ export function buildCargaFocusOrder(
   return keys;
 }
 
+/** Primera clave de resultado vacío en el orden de carga (ignora sugerir/observaciones). */
+export function resolveFirstEmptyCargaFocusKey(
+  focusOrder: string[],
+  draft: Record<number, DraftCargaRow>,
+  resultados: SolicitudExamenLims['resultados'],
+  tiposExamenMap: Map<number, LimsTipoExamen>
+): string | null {
+  if (!resultados?.length) return null;
+  const byId = new Map(resultados.map((r) => [r.id, r]));
+  for (const key of focusOrder) {
+    const m = /^(?:sysmex|valor)-(\d+)$/.exec(key);
+    if (!m) continue;
+    const id = Number(m[1]);
+    const r = byId.get(id);
+    if (!r) continue;
+    const te = tiposExamenMap.get(r.tipo_examen);
+    if (!draftRowHasValue(draft[id], te, r.tipo_examen_codigo)) {
+      return key;
+    }
+  }
+  return null;
+}
+
 function focusCargaField(key: string): boolean {
   const el = document.querySelector<HTMLElement>(`[data-carga-focus="${key}"]`);
   if (!el) return false;
@@ -296,6 +319,8 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   const validarBtnRef = useRef<HTMLButtonElement>(null);
   /** Tras guardar (o Enter en Guardar), saltar a Validar si la orden queda lista. */
   const pendingFocusValidarRef = useRef(false);
+  /** Evita robar el foco en cada tecla: solo al abrir/cargar la orden. */
+  const initialEmptyFocusOrdenIdRef = useRef<number | null>(null);
   const [focusedSysmexKey, setFocusedSysmexKey] = useState<string | null>(null);
   const indicesManualRef = useRef<Set<number>>(new Set());
   /** Filas que el operador vació a propósito (no rellenar con Zeisler/autofill). */
@@ -348,6 +373,54 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     },
     [focusOrder]
   );
+
+  useEffect(() => {
+    initialEmptyFocusOrdenIdRef.current = null;
+  }, [orden.id]);
+
+  /** Al abrir la orden: foco en el primer examen editable sin valor. */
+  useEffect(() => {
+    if (!permitirEdicion || !canOperate) return;
+    if (initialEmptyFocusOrdenIdRef.current === orden.id) return;
+    if (tiposExamenMap.size === 0 || focusOrder.length === 0) return;
+    if (resultados.length > 0 && resultados.some((r) => draft[r.id] == null)) return;
+
+    const key = resolveFirstEmptyCargaFocusKey(
+      focusOrder,
+      draft,
+      resultados,
+      tiposExamenMap
+    );
+    if (!key) {
+      initialEmptyFocusOrdenIdRef.current = orden.id;
+      return;
+    }
+
+    let cancelled = false;
+    const attempt = () => {
+      if (cancelled || initialEmptyFocusOrdenIdRef.current === orden.id) return;
+      if (focusCargaField(key)) {
+        initialEmptyFocusOrdenIdRef.current = orden.id;
+      }
+    };
+    const raf1 = requestAnimationFrame(() => {
+      attempt();
+      if (initialEmptyFocusOrdenIdRef.current === orden.id) return;
+      requestAnimationFrame(attempt);
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+    };
+  }, [
+    orden.id,
+    permitirEdicion,
+    canOperate,
+    focusOrder,
+    draft,
+    resultados,
+    tiposExamenMap,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -997,7 +1070,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
       return formatFechaHoraDisplay(fromMuestras);
     }
     if (orden.fecha_programada_toma) {
-      return `${orden.fecha_programada_toma} (programada)`;
+      return `${formatFechaDisplay(orden.fecha_programada_toma)} (programada)`;
     }
     return '—';
   }, [orden.fecha_toma_muestra, orden.fecha_programada_toma, muestras]);

@@ -17,6 +17,7 @@ import {
   useTheme,
 } from '@mui/material';
 import { getHistorialAnalitos } from '../../services/limsApi';
+import { formatFechaDisplay } from '../../utils/dateFieldFormat';
 import {
   armarSerieTendencia,
   puntosNumericos,
@@ -45,9 +46,8 @@ export interface TendenciaAnalitoDialogProps {
 
 function formatFechaCorta(iso: string | null): string {
   if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' });
+  const label = formatFechaDisplay(iso);
+  return label === 'N/A' ? '—' : label;
 }
 
 function parseRango(raw: string | number | null | undefined): number | null {

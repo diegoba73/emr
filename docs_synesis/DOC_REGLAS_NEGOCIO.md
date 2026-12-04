@@ -159,11 +159,10 @@ Además: **superuser**, **staff** Django, y **grupos** nombrados en permisos (`S
 ## Reglas de determinaciones
 
 - Una fila `ResultadoExamen` por par (solicitud, tipo_examen) — `unique_together`.
-- **Restricciones de frecuencia / cobertura obra social [IMPLEMENTADO]** (`laboratorio/restricciones_frecuencia.py`): **no bloquean al pedir**. El médico puede crear/agregar; al **enviar** el FE muestra aviso soft (`GET …/restricciones-ensayos/` → `bloqueado: false`, `aviso` + `mensaje`) listando ensayos y aclarando que el lab puede quitarlos si la OS no habilita o no pagan particular. Al **imprimir etiquetas/talón** el lab vuelve a ver alertas (`GET …/solicitudes/{id}/alertas-frecuencia/`) y decide. **Guardia:** el catálogo pedible por el médico lo fija `restricciones_guardia_catalogo` (modal); otros ensayos no aparecen ahí — consultar laboratorio/OS.
-  - **PROBNP:** alerta si hay pedido en los últimos **31 días** (ventana rodante).
+- **Restricciones de frecuencia / cobertura obra social [IMPLEMENTADO]** (`laboratorio/restricciones_frecuencia.py`): **no bloquean al pedir**. Se evalúan **solo si el actor es médico** (u otro rol no-LIMS). Operadores LIMS (`admin` / `laboratorio` / `bioquimico` / `secretaria_lab`, vía `puede_escribir_lims`) al abrir orden o agregar determinaciones **no** reciben avisos ni límites. El médico al **enviar** ve aviso soft (`GET …/restricciones-ensayos/` → `bloqueado: false`, `aviso` + `mensaje`). No hay flag en `SolicitudExamen` “creada por lab vs médico”: la distinción es el usuario actor. **Guardia:** el catálogo pedible por el médico lo fija `restricciones_guardia_catalogo` (modal); otros ensayos no aparecen ahí — consultar laboratorio/OS.
+  - **PROBNP** y **DDIM** (Dímero D): alerta si ya hay pedido del mismo código en la **internación activa** del paciente (ventana `[fecha_ingreso, fecha_alta|ahora]`). Nueva internación → se permite. Sin internación activa → no aplica.
   - **HBA1C** (hemoglobina glicosilada): alerta si hay pedido en los últimos **90 días** / 3 meses. (En guardia no está en el allowlist del modal.)
-  - **LPA** (Lipoproteína A / Lp(a)): alerta si hay pedido en los últimos **90 días** / 3 meses. (Tampoco en allowlist de guardia.)
-  - **PSA** y **VITD:** alerta si ya hubo **1** pedido en el **año calendario**.
+  - **PSA**, **VITD**, **PCR_US** (PCR ultrasensible) y **LPA** (Lipoproteína A / Lp(a)): alerta si ya hubo **1** pedido en el **año calendario**.
   - **TSH / T3 / T4 / T4L** (por analito): alerta si ≥ **2** en el año calendario o **< 60 días** desde el último de ese código.
   - **T4 + SEROS:** alerta si `paciente.obra_social` es SEROS (case-insensitive).
   - **Ionograma + SEROS:** alerta si OS es SEROS y ya hubo ionograma plasmático (`PAN_IONO` / Na-K-Cl) en el **año calendario**. No aplica a ionogramas urinarios.

@@ -3,7 +3,7 @@ import { Box, Chip, Divider, Paper, Typography } from '@mui/material';
 import type { SolicitudExamenLims } from '../../types/lims';
 import { colorEstadoObraSocial, labelObraSocialConMonto } from '../../utils/limsObraSocial';
 import { formatOrigenProcedenciaCell } from '../../utils/limsOrigenSolicitud';
-import { formatFechaHoraDisplay } from '../../utils/dateFieldFormat';
+import { formatFechaDisplay, formatFechaHoraDisplay } from '../../utils/dateFieldFormat';
 import EstadoOrdenLimsChip from './EstadoOrdenLimsChip';
 
 export interface OrdenLimsResumenPanelProps {
@@ -114,7 +114,7 @@ const OrdenLimsResumenPanel: React.FC<OrdenLimsResumenPanelProps> = ({ orden }) 
               Extracción:{' '}
               {orden.fecha_toma_muestra
                 ? formatFechaHoraDisplay(orden.fecha_toma_muestra)
-                : orden.fecha_programada_toma}
+                : formatFechaDisplay(orden.fecha_programada_toma)}
               {!orden.fecha_toma_muestra && orden.fecha_programada_toma ? ' (programada)' : ''}
             </Typography>
           )}

@@ -1,4 +1,4 @@
-"""Frecuencia PSA/VITD/tiroides/T4-SEROS/iono-SEROS/HBA1C/LPA: aviso al imprimir."""
+"""Frecuencia PSA/VITD/PCR_US/LPA/tiroides/T4-SEROS/iono-SEROS/HBA1C: aviso al imprimir."""
 
 from datetime import datetime, timedelta
 
@@ -12,6 +12,7 @@ from laboratorio.models import ResultadoExamen, SolicitudExamen, TipoExamen, Tip
 from laboratorio.restricciones_frecuencia import (
     alertas_frecuencia_para_solicitud,
     assert_puede_agregar_ensayos,
+    restricciones_ensayos_para,
 )
 from medicos.models import Especialidad, Medico
 from pacientes.models import ObraSocial, Paciente
@@ -78,6 +79,7 @@ class TestRestriccionesEnsayosExtendidas(TestCase):
         self.t4l = te("T4L", "T4 libre")
         self.hba1c = te("HBA1C", "Hemoglobina glicosilada (HbA1c)")
         self.lpa = te("LPA", "Lipoproteína A")
+        self.pcr_us = te("PCR_US", "PCR ultrasensible")
         self.na = te("NA", "Sodio")
         self.k = te("K", "Potasio")
         self.cl = te("CL", "Cloro")
@@ -176,6 +178,11 @@ class TestRestriccionesEnsayosExtendidas(TestCase):
         alertas = alertas_frecuencia_para_solicitud(actual)
         self.assertTrue(any("dos veces" in (a["mensaje"] or "").lower() for a in alertas))
 
+    def test_sin_alerta_tsh_dos_separadas_seis_meses(self):
+        self._orden_con(self.paciente, self.tsh, dias_atras=185)
+        actual = self._orden_actual(self.paciente, self.tsh)
+        self.assertFalse(any(a["codigo"] == "TSH" for a in alertas_frecuencia_para_solicitud(actual)))
+
     def test_t3_independiente_de_tsh_sin_alerta(self):
         self._orden_con(self.paciente, self.tsh, dias_atras=10)
         actual = self._orden_actual(self.paciente, self.t3)
@@ -233,16 +240,17 @@ class TestRestriccionesEnsayosExtendidas(TestCase):
             amb = self._orden_actual(
                 self.paciente_seros, self.na, self.k, self.cl, origen=origen
             )
-            alertas = alertas_frecuencia_para_solicitud(amb)
+            alertas = alertas_frecuencia_para_solicitud(amb, user=self.medico_user)
             self.assertTrue(
                 any(a["codigo"] == "PAN_IONO" for a in alertas),
                 msg=f"origen={origen}",
             )
+            # Lab operador: sin límites de frecuencia.
             self.client.force_authenticate(user=self.lab)
             r = self.client.get(f"/api/lab/solicitudes/{amb.pk}/alertas-frecuencia/")
             self.assertEqual(r.status_code, status.HTTP_200_OK)
-            self.assertTrue(r.data["aplica_revision_etiquetas"])
-            self.assertIn("PAN_IONO", [a["codigo"] for a in r.data["alertas"]])
+            self.assertFalse(r.data["aplica_revision_etiquetas"])
+            self.assertEqual(r.data["alertas"], [])
 
     def test_endpoint_restricciones_nunca_bloquea_pero_avisa(self):
         self._orden_con(self.paciente, self.psa, dias_atras=5)
@@ -272,7 +280,7 @@ class TestRestriccionesEnsayosExtendidas(TestCase):
         self._orden_con(self.paciente, self.hba1c, dias_atras=30)
         for origen in ("GUARDIA", "INTERNACION_UCE", "AMBULATORIO_CEHTA"):
             actual = self._orden_actual(self.paciente, self.hba1c, origen=origen)
-            alertas = alertas_frecuencia_para_solicitud(actual)
+            alertas = alertas_frecuencia_para_solicitud(actual, user=self.medico_user)
             self.assertTrue(
                 any(a["codigo"] == "HBA1C" and "3 meses" in a["mensaje"] for a in alertas),
                 msg=f"origen={origen}",
@@ -280,8 +288,32 @@ class TestRestriccionesEnsayosExtendidas(TestCase):
             self.client.force_authenticate(user=self.lab)
             r = self.client.get(f"/api/lab/solicitudes/{actual.pk}/alertas-frecuencia/")
             self.assertEqual(r.status_code, status.HTTP_200_OK)
-            self.assertTrue(r.data["aplica_revision_etiquetas"])
-            self.assertIn("HBA1C", [a["codigo"] for a in r.data["alertas"]])
+            self.assertFalse(r.data["aplica_revision_etiquetas"])
+            self.assertEqual(r.data["alertas"], [])
+
+    def test_medico_segunda_determinacion_genera_aviso_lab_no(self):
+        self._orden_con(self.paciente, self.psa, dias_atras=10)
+        mapa_med = restricciones_ensayos_para(
+            self.medico_user, self.paciente.pk, origen_solicitud="AMBULATORIO_CEHTA"
+        )
+        self.assertTrue(mapa_med["PSA"]["aviso"])
+        mapa_lab = restricciones_ensayos_para(
+            self.lab, self.paciente.pk, origen_solicitud="AMBULATORIO_CEHTA"
+        )
+        self.assertFalse(mapa_lab["PSA"]["aviso"])
+        self.assertIsNone(mapa_lab["PSA"]["mensaje"])
+        actual = self._orden_actual(self.paciente, self.psa)
+        self.assertTrue(
+            any(
+                a["codigo"] == "PSA"
+                for a in alertas_frecuencia_para_solicitud(
+                    actual, user=self.medico_user
+                )
+            )
+        )
+        self.assertEqual(
+            alertas_frecuencia_para_solicitud(actual, user=self.lab), []
+        )
 
     def test_sin_alerta_hba1c_si_mas_de_90_dias(self):
         self._orden_con(self.paciente, self.hba1c, dias_atras=91)
@@ -302,15 +334,39 @@ class TestRestriccionesEnsayosExtendidas(TestCase):
         for origen in ("GUARDIA", "INTERNACION_UCE", "AMBULATORIO_CEHTA"):
             self._assert_ok(self.paciente, self.lpa.pk, origen=origen)
 
-    def test_alerta_lpa_si_menos_de_90_dias(self):
+    def test_alerta_lpa_si_ya_este_anio(self):
         self._orden_con(self.paciente, self.lpa, dias_atras=30)
         actual = self._orden_actual(self.paciente, self.lpa, origen="AMBULATORIO_CEHTA")
         alertas = alertas_frecuencia_para_solicitud(actual)
         self.assertTrue(
-            any(a["codigo"] == "LPA" and "3 meses" in a["mensaje"] for a in alertas)
+            any(a["codigo"] == "LPA" and "año" in (a["mensaje"] or "").lower() for a in alertas)
         )
 
-    def test_sin_alerta_lpa_si_mas_de_90_dias(self):
-        self._orden_con(self.paciente, self.lpa, dias_atras=91)
-        actual = self._orden_actual(self.paciente, self.lpa)
-        self.assertFalse(any(a["codigo"] == "LPA" for a in alertas_frecuencia_para_solicitud(actual)))
+    def test_sin_alerta_lpa_si_solo_anio_anterior(self):
+        anio_prev = timezone.localdate().year - 1
+        tz = timezone.get_current_timezone()
+        fs = timezone.make_aware(datetime(anio_prev, 6, 15, 12, 0, 0), tz)
+        self._orden_con(self.paciente, self.lpa, dias_atras=400, fecha_solicitud=fs)
+        sola = self._orden_actual(self.paciente, self.lpa)
+        self.assertFalse(any(a["codigo"] == "LPA" for a in alertas_frecuencia_para_solicitud(sola)))
+
+    def test_alerta_pcr_us_si_ya_este_anio(self):
+        self._orden_con(self.paciente, self.pcr_us, dias_atras=10)
+        actual = self._orden_actual(self.paciente, self.pcr_us)
+        alertas = alertas_frecuencia_para_solicitud(actual)
+        self.assertTrue(
+            any(
+                a["codigo"] == "PCR_US" and "año" in (a["mensaje"] or "").lower()
+                for a in alertas
+            )
+        )
+
+    def test_sin_alerta_pcr_us_si_solo_anio_anterior(self):
+        anio_prev = timezone.localdate().year - 1
+        tz = timezone.get_current_timezone()
+        fs = timezone.make_aware(datetime(anio_prev, 3, 10, 12, 0, 0), tz)
+        self._orden_con(self.paciente, self.pcr_us, dias_atras=400, fecha_solicitud=fs)
+        sola = self._orden_actual(self.paciente, self.pcr_us)
+        self.assertFalse(
+            any(a["codigo"] == "PCR_US" for a in alertas_frecuencia_para_solicitud(sola))
+        )
