@@ -1,0 +1,47 @@
+#cloud-config
+# Autoinstall Ubuntu Server 26.04 LTS — SYNESIS (workstation headless)
+# ADVERTENCIA: borra el disco principal y particiona con LVM sin preguntar.
+autoinstall:
+  version: 1
+  locale: es_AR.UTF-8
+  keyboard:
+    layout: latam
+    variant: ""
+    toggle: null
+  timezone: America/Argentina/Buenos_Aires
+  identity:
+    realname: Server Synesis
+    hostname: synesis-nuevo
+    username: server
+    # Contraseña temporal en claro: SynesisNuevo2026!
+    # Cambiarla en el primer login: passwd
+    password: "$6$rtRrKvQoq.x5eio2$EMa1cCqGYL.Y4dNp35Zbsvv5FKNQypUgrx12Yin3izYUSEWYmAMwr.dLO1Vrf73oDcxHb9P65o0gk4GyBKQE./"
+  ssh:
+    install-server: true
+    allow-pw: true
+    authorized-keys: []
+  network:
+    version: 2
+    ethernets:
+      all-en:
+        match:
+          name: "en*"
+        dhcp4: true
+        optional: true
+      all-eth:
+        match:
+          name: "eth*"
+        dhcp4: true
+        optional: true
+  storage:
+    layout:
+      name: lvm
+  packages:
+    - openssh-server
+    - curl
+    - ca-certificates
+  updates: security
+  shutdown: reboot
+  late-commands:
+    - curtin in-target --target=/target -- systemctl enable ssh.service
+    - curtin in-target --target=/target -- systemctl enable ssh.socket || true
