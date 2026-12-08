@@ -58,6 +58,10 @@ class Turno(TimestampedModel):
         TELEFONO = 'TELEFONO', 'Teléfono'
         PRESENCIAL = 'PRESENCIAL', 'Presencial'
 
+    class ModalidadCobertura(models.TextChoices):
+        PARTICULAR = 'PARTICULAR', 'Particular'
+        OBRA_SOCIAL = 'OBRA_SOCIAL', 'Obra social'
+
     paciente = models.ForeignKey(
         Paciente,
         on_delete=models.SET_NULL,
@@ -112,6 +116,15 @@ class Turno(TimestampedModel):
     reprogramaciones_paciente = models.PositiveSmallIntegerField(
         default=0,
         help_text='Cantidad de reprogramaciones hechas por el paciente sobre esta cadena de turnos.',
+    )
+    # Vacío = no informado (turnos anteriores a este campo o cargados sin el dato).
+    modalidad_cobertura = models.CharField(
+        max_length=20,
+        choices=ModalidadCobertura.choices,
+        blank=True,
+        default='',
+        verbose_name='Modalidad de cobertura',
+        help_text='Cómo se atiende el turno: particular u obra social.',
     )
 
     class Meta:

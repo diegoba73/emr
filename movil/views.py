@@ -23,7 +23,7 @@ from auditoria.snapshot import safe_model_snapshot
 
 def perfil(user):
     from medicos.ambito import ambito_atencion_de, contextos_lab_para_api, contextos_lab_permitidos
-    from pacientes.cobertura_reserva import cobertura_completa_para_reserva
+    from pacientes.cobertura_reserva import cobertura_completa_para_reserva, resumen_cobertura_paciente
 
     paciente = ensure_paciente_linked_to_user(user) if str(user.rol).lower() == 'paciente' else None
     medico = getattr(user, 'medico', None)
@@ -49,6 +49,7 @@ def perfil(user):
         'puede_internacion': rol == 'medico' and medico is not None and ambito != 'AMBULATORIO',
         'cobertura_completa': cobertura_ok if paciente is not None else None,
         'cobertura_mensaje': cobertura_msg if paciente is not None else '',
+        'cobertura': resumen_cobertura_paciente(paciente) if paciente is not None else None,
     }
 
 
@@ -285,6 +286,7 @@ class TurnoMovilSerializer(serializers.ModelSerializer):
             'requiere_aceptacion_paciente',
             'reprogramaciones_paciente',
             'motivo_reserva',
+            'modalidad_cobertura',
             'tipo',
             'viene_de_pedido_estudio',
             'estudio_nombre',

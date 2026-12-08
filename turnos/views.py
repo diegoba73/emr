@@ -284,8 +284,11 @@ class TurnoViewSet(viewsets.ModelViewSet):
             horario_id = serializers.IntegerField(min_value=1)
             inicio = serializers.DateTimeField()
             motivo = serializers.CharField(max_length=255, required=False, allow_blank=True)
-        if set(request.data) - {'horario_id', 'inicio', 'motivo'}:
-            raise ValidationError('La reserva solo admite horario, inicio y motivo.')
+            modalidad_cobertura = serializers.ChoiceField(
+                choices=Turno.ModalidadCobertura.choices, required=False
+            )
+        if set(request.data) - {'horario_id', 'inicio', 'motivo', 'modalidad_cobertura'}:
+            raise ValidationError('La reserva solo admite horario, inicio, motivo y modalidad de cobertura.')
         datos = ReservaInput(data=request.data)
         datos.is_valid(raise_exception=True)
         with transaction.atomic():
@@ -303,10 +306,11 @@ class TurnoViewSet(viewsets.ModelViewSet):
             paciente = ensure_paciente_linked_to_user(request.user)
             if not paciente:
                 raise ValidationError('Su usuario no tiene una ficha de paciente vinculada.')
-            from pacientes.cobertura_reserva import assert_cobertura_para_reserva
+            from pacientes.cobertura_reserva import assert_cobertura_para_modalidad
             from movil.pago_reserva import assert_reserva_pago_ok
 
-            assert_cobertura_para_reserva(paciente)
+            modalidad = datos.validated_data.get('modalidad_cobertura', '')
+            assert_cobertura_para_modalidad(paciente, modalidad)
             assert_reserva_pago_ok(paciente=paciente, tipo='CONSULTA')
             from turnos.paciente_reserva import turno_activo_futuro
             if turno_activo_futuro(paciente):
@@ -345,6 +349,7 @@ class TurnoViewSet(viewsets.ModelViewSet):
                 estado=estado_inicial,
                 motivo_reserva=datos.validated_data.get('motivo', ''),
                 origen=Turno.Origen.SISTEMA,
+                modalidad_cobertura=modalidad,
             )
             _safe_audit(log_create, actor=request.user, entity=turno, module='turnos',
                         metadata={'view': 'TurnoViewSet.reservar_horario'})

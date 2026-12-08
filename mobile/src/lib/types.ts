@@ -26,7 +26,16 @@ export interface Perfil {
   /** Ficha OS+afiliado+plan completa para reservar (solo paciente). */
   cobertura_completa?: boolean | null;
   cobertura_mensaje?: string;
+  /** Cobertura cargada en la ficha (solo paciente; servidores anteriores no la envían). */
+  cobertura?: {
+    obra_social_codigo: string;
+    obra_social_nombre: string;
+    numero_afiliado: string;
+    plan: string;
+  } | null;
 }
+
+export type ModalidadCobertura = 'PARTICULAR' | 'OBRA_SOCIAL';
 
 export interface Turno {
   id: number;
@@ -44,6 +53,8 @@ export interface Turno {
   puede_reprogramar?: boolean;
   motivo_bloqueo_reprogramar?: string;
   motivo_reserva?: string | null;
+  /** Vacío en turnos anteriores a la elección particular / obra social. */
+  modalidad_cobertura?: ModalidadCobertura | '';
   /** Nombre del estudio (tipo / motivo), mismo criterio que el calendario web. */
   estudio_nombre?: string | null;
   tipo: 'CONSULTA' | 'ESTUDIO';

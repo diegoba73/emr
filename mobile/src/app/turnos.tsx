@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSession } from '../lib/session';
 import { allPages, api } from '../lib/api';
@@ -7,8 +7,9 @@ import { AnuncioRecepcion, RecepcionHoy, Turno } from '../lib/types';
 import { dateKey } from '../lib/calendar';
 import { enVentanaEstoyEnSala } from '../lib/estoyEnSala';
 import Calendar from '../components/Calendar';
-import { Action, Body, Card, colors, ErrorText, Loading, Page, Title } from '../components/ui';
+import { Action, Body, Card, colors, ErrorText, Loading, Notice, Page, Pill, SectionLabel, Small, Title } from '../components/ui';
 import { formatHora } from '../utils/dateFieldFormat';
+import { estadoTurno, modalidadLabel } from '../lib/turnoEstado';
 import { useLiveRefresh } from '../lib/useLiveRefresh';
 
 function esPendienteAtencion(t: Turno, nowMs: number): boolean {
@@ -134,60 +135,63 @@ export default function MisTurnos() {
     }
   };
 
-  const renderTurno = (t: Turno, tone: 'alive' | 'past') => (
-    <Card key={t.id} tone={tone}>
-      <Text
-        style={{
-          fontWeight: '700',
-          fontSize: 17,
-          color: tone === 'past' ? colors.muted : colors.ink,
-        }}
-      >
-        {(() => {
-          const d = new Date(t.fecha_hora_inicio);
-          const dia = d.toLocaleDateString('es-AR', {
-            weekday: 'short',
-            day: 'numeric',
-            month: 'short',
-          });
-          return `${dia} ${formatHora(d)}`;
-        })()}
-      </Text>
-      <Body>
-        {user?.rol === 'medico' ? t.paciente_nombre : t.medico_nombre} ·{' '}
-        {t.tipo === 'ESTUDIO' ? 'Estudio' : 'Consulta'}
-      </Body>
-      <Body>
-        {tone === 'alive' ? 'Pendiente de atención' : 'Ya pasó / atendido'} · {t.estado}
-        {t.asistencia_confirmada_en
-          ? ' · Asistencia confirmada'
-          : t.estado === 'CONFIRMADO' && tone === 'alive'
-            ? ' · Sin respuesta de asistencia'
-            : ''}
-      </Body>
-      {anunciadoEnSala(t) && (
-        <Body>
-          Ya estás anunciado
-          {estadoRecepcion(t.id)?.codigo_llamado
-            ? ` · código ${estadoRecepcion(t.id)?.codigo_llamado}`
-            : ''}
-          .
-        </Body>
-      )}
-      {puedeEstoyEnSala(t) && (
-        <Action
-          title="Estoy en sala"
-          disabled={busyId === t.id}
-          onPress={() => void estoyEnSala(t.id)}
-        />
-      )}
-      <Action
-        secondary
-        title="Ver turno"
-        onPress={() => router.push({ pathname: '/turno/[id]', params: { id: String(t.id) } })}
-      />
-    </Card>
-  );
+  const renderTurno = (t: Turno, tone: 'alive' | 'past') => {
+    const d = new Date(t.fecha_hora_inicio);
+    const estado = estadoTurno(t);
+    const modalidad = modalidadLabel(t.modalidad_cobertura);
+    return (
+      <Card key={t.id} tone={tone}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Ver turno del ${d.toLocaleDateString('es-AR')} a las ${formatHora(d)}`}
+          onPress={() => router.push({ pathname: '/turno/[id]', params: { id: String(t.id) } })}
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, opacity: pressed ? 0.7 : 1 })}
+        >
+          <View
+            style={{
+              width: 56,
+              paddingVertical: 6,
+              borderRadius: 12,
+              alignItems: 'center',
+              backgroundColor: tone === 'past' ? '#e2eaee' : colors.primarySoft,
+            }}
+          >
+            <Text style={{ fontSize: 12, color: colors.muted, textTransform: 'uppercase' }}>
+              {d.toLocaleDateString('es-AR', { month: 'short' }).replace('.', '')}
+            </Text>
+            <Text style={{ fontSize: 22, fontWeight: '800', color: tone === 'past' ? colors.muted : colors.primaryDark }}>
+              {d.getDate()}
+            </Text>
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ fontWeight: '700', fontSize: 16, color: tone === 'past' ? colors.muted : colors.ink }}>
+              {d.toLocaleDateString('es-AR', { weekday: 'long' })} · {formatHora(d)} h
+            </Text>
+            <Small>
+              {user?.rol === 'medico' ? t.paciente_nombre : t.medico_nombre} ·{' '}
+              {t.tipo === 'ESTUDIO' ? 'Estudio' : 'Consulta'}
+              {modalidad ? ` · ${modalidad}` : ''}
+            </Small>
+          </View>
+          <Text style={{ color: colors.primary, fontSize: 22 }}>›</Text>
+        </Pressable>
+        <Pill label={estado.label} tone={tone === 'past' && estado.tone !== 'danger' ? 'neutral' : estado.tone} />
+        {anunciadoEnSala(t) && (
+          <Notice tone="success">
+            {`Ya estás anunciado${estadoRecepcion(t.id)?.codigo_llamado ? ` · código ${estadoRecepcion(t.id)?.codigo_llamado}` : ''}. Esperá el llamado.`}
+          </Notice>
+        )}
+        {puedeEstoyEnSala(t) && (
+          <Action
+            title="Estoy en sala"
+            icon="📍"
+            disabled={busyId === t.id}
+            onPress={() => void estoyEnSala(t.id)}
+          />
+        )}
+      </Card>
+    );
+  };
 
   if (!puedeTurnos) {
     return (
@@ -202,16 +206,16 @@ export default function MisTurnos() {
 
   return (
     <Page>
-      <View style={{ gap: 6 }}>
-        <Title>{user?.rol === 'medico' ? 'Mi agenda' : 'Mis turnos'}</Title>
-        <Body>{user?.nombre}</Body>
-      </View>
+      <Title>{user?.rol === 'medico' ? 'Mi agenda' : 'Mis turnos'}</Title>
 
-      <Action
-        secondary
-        title={porDia ? 'Ver lista' : 'Ver calendario'}
-        onPress={() => setPorDia((v) => !v)}
-      />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <Action title="Lista" variant={porDia ? 'ghost' : 'secondary'} onPress={() => setPorDia(false)} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Action title="Por día" variant={porDia ? 'secondary' : 'ghost'} onPress={() => setPorDia(true)} />
+        </View>
+      </View>
 
       {porDia && (
         <Card>
@@ -230,26 +234,26 @@ export default function MisTurnos() {
             </Card>
           )}
 
+          {user?.rol === 'paciente' && !pendientes.length && !porDia && (
+            <Action title="Sacar turno" icon="📅" onPress={() => router.push('/reservar')} />
+          )}
+
           {pendientes.length > 0 && (
             <>
-              <Text style={{ color: colors.primary, fontWeight: '800', fontSize: 15 }}>
-                Por atender
-              </Text>
+              <SectionLabel>Próximos</SectionLabel>
               {pendientes.map((t) => renderTurno(t, 'alive'))}
             </>
           )}
 
           {pasados.length > 0 && (
             <>
-              <Text style={{ color: colors.muted, fontWeight: '700', fontSize: 15, marginTop: 4 }}>
-                Ya pasaron
-              </Text>
+              <SectionLabel>Anteriores</SectionLabel>
               {pasados.map((t) => renderTurno(t, 'past'))}
             </>
           )}
         </>
       )}
-      <Action title="Actualizar" secondary disabled={loading} onPress={() => void refresh()} />
+      <Action title="Actualizar" variant="ghost" disabled={loading} onPress={() => void refresh()} />
     </Page>
   );
 }

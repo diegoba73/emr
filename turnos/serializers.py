@@ -230,6 +230,7 @@ class TurnoSerializer(serializers.ModelSerializer):
             'asistencia_confirmada_en',
             'requiere_aceptacion_paciente',
             'es_sobreturno',
+            'modalidad_cobertura',
             'created_at',
             'updated_at',
         ]
@@ -252,6 +253,7 @@ class TurnoSerializer(serializers.ModelSerializer):
         ]
         extra_kwargs = {
             'origen': {'required': False},
+            'modalidad_cobertura': {'required': False},
         }
 
     def get_atencion(self, obj: Turno):

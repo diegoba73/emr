@@ -54,7 +54,7 @@ npx eas-cli@latest login
 npx eas-cli@latest build --profile production --platform android
 ```
 
-- Versión visible: `mobile/app.json` → `expo.version` (**1.1.0**).
+- Versión visible: `mobile/app.json` → `expo.version` (**1.2.0**).
 - `versionCode` lo incrementa EAS (`autoIncrement` + `appVersionSource: remote`).
 - Primera subida: en Play Console crear la app con package `net.sytes.emr.synesismovil`, completar ficha, política de privacidad, cuestionario de contenido y Data safety.
 - Luego descargar el `.aab` desde el dashboard de Expo **o** enviar con:

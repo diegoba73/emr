@@ -1,6 +1,34 @@
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) { super(message); this.status = status; }
+  /** Errores por campo (p. ej. `{ password: '...' }`) cuando el servidor los informa. */
+  fields: Record<string, string>;
+  constructor(message: string, status: number, fields: Record<string, string> = {}) {
+    super(message);
+    this.status = status;
+    this.fields = fields;
+  }
+}
+
+const textos = (value: unknown): string[] =>
+  (Array.isArray(value) ? value.flat(2) : [value]).filter(
+    (v): v is string => typeof v === 'string' && v.trim().length > 0
+  ).map((v) => v.trim());
+
+/** `{ details: { campo: [msg] } }` (registro) o errores DRF planos `{ campo: [msg] }`. */
+export function fieldErrorsFromBody(data: unknown): Record<string, string> {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
+  const body = data as Record<string, unknown>;
+  const source =
+    body.details && typeof body.details === 'object' && !Array.isArray(body.details)
+      ? (body.details as Record<string, unknown>)
+      : body;
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (key === 'detail' || key === 'error' || key === 'details' || key === 'non_field_errors') continue;
+    const parts = textos(value);
+    if (parts.length) out[key] = parts.join(' ');
+  }
+  return out;
 }
 
 function messageFromBody(data: unknown, fallback: string): string {
@@ -8,6 +36,14 @@ function messageFromBody(data: unknown, fallback: string): string {
   if (!data || typeof data !== 'object') return fallback;
   const body = data as Record<string, unknown>;
   if (typeof body.detail === 'string' && body.detail.trim()) return body.detail.trim();
+  if (body.details !== undefined) {
+    const detalle = [
+      ...textos(Array.isArray(body.details) || typeof body.details === 'string' ? body.details : []),
+      ...textos((body.details as Record<string, unknown> | null)?.non_field_errors),
+      ...Object.values(fieldErrorsFromBody(data)),
+    ];
+    if (detalle.length) return detalle.join(' ');
+  }
   if (typeof body.error === 'string' && body.error.trim()) return body.error.trim();
   if (Array.isArray(body.detail)) {
     const parts = body.detail.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
@@ -61,7 +97,7 @@ export function createClient(
           response.status === 403 ? 'No tenés permiso para realizar esta acción.' :
           response.status === 404 ? 'No se encontró lo solicitado.' :
           'No se pudo completar la operación. Intentá nuevamente.';
-        throw new ApiError(messageFromBody(data, fallback), response.status);
+        throw new ApiError(messageFromBody(data, fallback), response.status, fieldErrorsFromBody(data));
       }
       return data as T;
     } catch (error) {

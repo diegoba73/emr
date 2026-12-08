@@ -1,9 +1,11 @@
 import { Alert } from 'react-native';
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { useSession } from '../lib/session';
 import { api } from '../lib/api';
+import type { Perfil } from '../lib/types';
 import { enableReminders, pushUnavailableInExpoGo } from '../lib/notifications';
-import { Action, Body, Card, ErrorText, Page, Title } from '../components/ui';
+import { Action, Body, Card, ErrorText, InfoRow, Notice, Page, Small, Subtitle, Title } from '../components/ui';
 
 export default function Settings() {
   const { user, logout, changeClinic } = useSession();
@@ -24,36 +26,67 @@ export default function Settings() {
     }
   };
   const expoGoPush = pushUnavailableInExpoGo();
+  const [perfil, setPerfil] = useState<Perfil | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (user?.rol !== 'paciente') return;
+      void api<Perfil>('/me/').then(setPerfil).catch(() => undefined);
+    }, [user?.rol])
+  );
+  const cobertura = perfil?.cobertura;
+  const esParticular = !cobertura?.obra_social_codigo || cobertura.obra_social_codigo === 'PARTICULAR';
 
   return (
     <Page>
       <Title>Mi cuenta</Title>
       <Body>{user?.nombre}</Body>
       <ErrorText text={error} />
-      {message && <Body>{message}</Body>}
+      {message ? <Notice tone="success">{message}</Notice> : null}
+      {user?.rol === 'paciente' && perfil && (
+        <Card>
+          <Subtitle>Mi cobertura</Subtitle>
+          {cobertura ? (
+            esParticular ? (
+              <InfoRow label="Obra social" value="Particular (sin obra social)" />
+            ) : (
+              <>
+                <InfoRow label="Obra social" value={cobertura.obra_social_nombre} />
+                <InfoRow label="Plan" value={cobertura.plan} />
+                <InfoRow label="N.º de afiliado" value={cobertura.numero_afiliado} />
+              </>
+            )
+          ) : null}
+          {perfil.cobertura_completa === false && perfil.cobertura_mensaje ? (
+            <Notice tone="warn">{perfil.cobertura_mensaje}</Notice>
+          ) : null}
+          <Small>
+            Para cambiar tu obra social, plan o número de afiliado, acercate a secretaría con tu credencial.
+            Igual podés sacar turnos como particular.
+          </Small>
+        </Card>
+      )}
       {user?.rol === 'paciente' && (
         <Card>
-          <Title>Avisos y llamados</Title>
+          <Subtitle>Avisos y llamados</Subtitle>
           <Body>
-            Con la app abierta (o en segundo plano reciente), cuando el médico te llame el celular
-            vibra y muestra el destino — no hace falta Expo Push para eso.
+            Con la app abierta, cuando te llamen el celular vibra y te muestra a qué consultorio ir.
           </Body>
           {expoGoPush ? (
-            <Body>
-              Estás en Expo Go: el aviso por polling ya funciona. El push con la app cerrada
-              requiere la APK de desarrollo (SYNESIS Dev).
-            </Body>
+            <Small>
+              Versión de prueba: los avisos con la app cerrada no están disponibles en esta instalación.
+            </Small>
           ) : (
             <Body>
-              Opcional: activá también el push de Expo para avisos con la app cerrada y
-              recordatorios del día anterior.
+              Activá las notificaciones para recibir el recordatorio del día anterior y el llamado
+              aunque tengas la app cerrada.
             </Body>
           )}
           <Action
             title={
               expoGoPush
                 ? 'Probar alerta (vibración)'
-                : 'Activar avisos push (app cerrada + recordatorios)'
+                : 'Activar notificaciones'
             }
             disabled={busy}
             onPress={() =>
@@ -71,28 +104,24 @@ export default function Settings() {
                 },
                 expoGoPush
                   ? 'Si sentiste la vibración, los llamados del médico van a avisarte igual.'
-                  : 'Avisos push activados en este celular.'
+                  : 'Notificaciones activadas en este celular.'
               )
             }
           />
           {!expoGoPush && (
             <Action
-              title="Desactivar push en este celular"
-              secondary
+              title="Desactivar notificaciones"
+              variant="ghost"
               disabled={busy}
               onPress={() =>
                 run(async () => {
                   await api('/push/', 'DELETE');
-                }, 'Avisos push desactivados.')
+                }, 'Notificaciones desactivadas.')
               }
             />
           )}
         </Card>
       )}
-      <Body>
-        La configuración de horarios de atención corresponde a secretaría y administración, desde
-        el EMR.
-      </Body>
       <Action
         title="Cambiar clínica"
         secondary

@@ -71,6 +71,47 @@ def assert_cobertura_para_reserva(paciente) -> None:
         raise ValidationError({'detail': msg, 'cobertura_incompleta': True})
 
 
+def assert_cobertura_para_modalidad(paciente, modalidad: str | None) -> None:
+    """
+    Reserva con modalidad elegida por el paciente.
+
+    - Sin modalidad (clientes anteriores): mismo control que ``assert_cobertura_para_reserva``.
+    - PARTICULAR: no exige afiliado/plan.
+    - OBRA_SOCIAL: la ficha debe tener una obra social distinta de PARTICULAR y completa.
+    """
+    modalidad_norm = (modalidad or '').strip().upper()
+    if modalidad_norm == 'PARTICULAR':
+        if paciente is None:
+            raise ValidationError({'detail': 'No hay ficha de paciente vinculada.'})
+        return
+    if modalidad_norm == 'OBRA_SOCIAL':
+        os_obj = getattr(paciente, 'obra_social', None) if paciente is not None else None
+        if os_obj is None or es_particular(os_obj):
+            raise ValidationError(
+                {
+                    'detail': (
+                        'Tu ficha no tiene una obra social cargada. Podés sacar el turno como '
+                        'particular o pedir a secretaría que cargue tu cobertura.'
+                    ),
+                    'cobertura_incompleta': True,
+                }
+            )
+    assert_cobertura_para_reserva(paciente)
+
+
+def resumen_cobertura_paciente(paciente) -> dict[str, Any]:
+    """Datos de cobertura propios del paciente para mostrar en la app."""
+    if paciente is None:
+        return {'obra_social_codigo': '', 'obra_social_nombre': '', 'numero_afiliado': '', 'plan': ''}
+    os_obj = getattr(paciente, 'obra_social', None)
+    return {
+        'obra_social_codigo': codigo_obra_social(os_obj) if os_obj is not None else '',
+        'obra_social_nombre': getattr(os_obj, 'nombre', '') or '',
+        'numero_afiliado': (getattr(paciente, 'numero_afiliado', None) or '').strip(),
+        'plan': (getattr(paciente, 'plan_obra_social', None) or '').strip(),
+    }
+
+
 def validar_campos_cobertura_registro(
     *,
     obra_social: Any,

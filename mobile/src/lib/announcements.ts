@@ -23,7 +23,7 @@ export const ANNOUNCEMENTS: Announcement[] = [
     body: 'Desde aquí verás avisos institucionales y cambios operativos. Secretaría puede pedir actualizar este listado cuando haya comunicaciones nuevas.',
     date: '2026-11-22',
     active: true,
-    audiences: ['all'],
+    audiences: ['staff'],
   },
 ];
 

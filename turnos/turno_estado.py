@@ -678,6 +678,7 @@ def reprogramar_turno(
             estado=estado_nuevo_turno,
             motivo_reserva=turno.motivo_reserva,
             origen=getattr(turno, 'origen', None) or Turno.Origen.SISTEMA,
+            modalidad_cobertura=getattr(turno, 'modalidad_cobertura', '') or '',
             es_sobreturno=permitir_sobreturno,
             requiere_aceptacion_paciente=pedir_aceptacion,
             reprogramaciones_paciente=reprog_pac_nuevo,

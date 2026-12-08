@@ -10,8 +10,9 @@ import {
 } from '../../lib/types';
 import { useSession } from '../../lib/session';
 import { enVentanaEstoyEnSala } from '../../lib/estoyEnSala';
-import { Action, Body, Card, colors, ErrorText, Field, Loading, Page, Title } from '../../components/ui';
-import { formatFechaHoraDisplay, formatHora } from '../../utils/dateFieldFormat';
+import { Action, Body, Card, colors, ErrorText, Field, Loading, Page, Pill, Title } from '../../components/ui';
+import { formatFechaHoraDisplay } from '../../utils/dateFieldFormat';
+import { estadoTurno } from '../../lib/turnoEstado';
 
 function esTurnoEstudio(t: Turno): boolean {
   if (t.tipo === 'ESTUDIO') return true;
@@ -138,10 +139,8 @@ export default function EstudiosList() {
                   t.estudio_complementario?.tipo_estudio_nombre ||
                   'Estudio'}
               </Text>
-              <Body>
-                {formatFechaHoraDisplay(t.fecha_hora_inicio)} · {formatHora(new Date(t.fecha_hora_inicio))}
-              </Body>
-              <Body>{t.estado}</Body>
+              <Body>{formatFechaHoraDisplay(t.fecha_hora_inicio)} h</Body>
+              <Pill {...estadoTurno(t)} />
               {anunciadoEnSala(t) && (
                 <Body>
                   Ya estás anunciado

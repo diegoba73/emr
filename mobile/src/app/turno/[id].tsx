@@ -1,18 +1,32 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Alert } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { api } from '../../lib/api';
 import { AnuncioRecepcion, RecepcionHoy, Turno } from '../../lib/types';
 import { useSession } from '../../lib/session';
 import { dateKey } from '../../lib/calendar';
-import { Action, Body, Card, ErrorText, Loading, Page, Title } from '../../components/ui';
-import { formatFechaHoraDisplay, formatHoraDisplay } from '../../utils/dateFieldFormat';
+import {
+  Action,
+  Body,
+  Card,
+  colors,
+  ErrorText,
+  InfoRow,
+  Loading,
+  Notice,
+  Page,
+  Pill,
+  SectionLabel,
+  Small,
+} from '../../components/ui';
+import { formatHoraDisplay } from '../../utils/dateFieldFormat';
+import { estadoTurno, fechaLarga, modalidadLabel } from '../../lib/turnoEstado';
 import { useLiveRefresh } from '../../lib/useLiveRefresh';
 import { enVentanaEstoyEnSala } from '../../lib/estoyEnSala';
 
 export default function Detail() {
   const [now, setNow] = useState(() => Date.now());
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, nuevo } = useLocalSearchParams<{ id: string; nuevo?: string }>();
   const { user } = useSession();
   const [turno, setTurno] = useState<Turno | null>(null);
   const [recepcionHoy, setRecepcionHoy] = useState<RecepcionHoy | null>(null);
@@ -151,39 +165,84 @@ export default function Detail() {
       ) : (
         turno && (
           <>
-            <Title>{turno.tipo === 'ESTUDIO' ? 'Estudio' : 'Consulta'}</Title>
-            <Card>
-              <Title>
-                {new Date(turno.fecha_hora_inicio).toLocaleDateString('es-AR', {
-                  weekday: 'long',
-                  day: 'numeric',
-                  month: 'long',
-                })}
-              </Title>
+            {nuevo === '1' && (
+              <Notice tone="success" title="¡Listo! Tu turno quedó guardado">
+                {turno.estado === 'RESERVADO'
+                  ? 'Confirmalo acá abajo. Cerca de la fecha te vamos a pedir que confirmes tu asistencia.'
+                  : 'Te esperamos. Si no podés venir, avisá a secretaría.'}
+              </Notice>
+            )}
+            <Card tone={activo ? 'alive' : 'past'}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Small>{turno.tipo === 'ESTUDIO' ? 'Estudio' : 'Consulta'}</Small>
+                <Pill {...estadoTurno(turno)} />
+              </View>
+              <Text style={{ color: colors.ink, fontSize: 21, fontWeight: '800' }}>
+                {fechaLarga(turno.fecha_hora_inicio)}
+              </Text>
+              <Text style={{ color: colors.primaryDark, fontSize: 30, fontWeight: '800' }}>
+                {formatHoraDisplay(new Date(turno.fecha_hora_inicio))} h
+              </Text>
               {turno.tipo === 'ESTUDIO' && (
-                <Body>
-                  {turno.estudio_nombre ||
+                <InfoRow
+                  label="Estudio"
+                  value={
+                    turno.estudio_nombre ||
                     turno.estudio_complementario?.tipo_estudio_nombre ||
                     (turno.motivo_reserva
                       ? turno.motivo_reserva.replace(/^(Estudio|Procedimiento)\s*:\s*/i, '')
-                      : 'Estudio')}
-                </Body>
+                      : 'Estudio')
+                  }
+                />
               )}
-              <Body>
-                {formatHoraDisplay(new Date(turno.fecha_hora_inicio))} · {turno.medico_nombre}
-              </Body>
-              {user?.rol === 'medico' && <Body>{turno.paciente_nombre}</Body>}
-              <Body>Estado: {turno.estado}</Body>
-              <Body>
-                {pideAceptacion
-                  ? 'Secretaría reprogramó este turno: aceptá o rechazá el nuevo horario.'
-                  : turno.asistencia_confirmada_en
-                    ? 'El paciente confirmó su asistencia.'
-                    : turno.estado === 'CONFIRMADO'
-                      ? 'La asistencia todavía no fue confirmada por el paciente.'
-                      : 'Primero hay que confirmar el turno; después se pide la asistencia.'}
-              </Body>
+              <InfoRow label="Profesional" value={turno.medico_nombre} />
+              {user?.rol === 'medico' && <InfoRow label="Paciente" value={turno.paciente_nombre} />}
+              {modalidadLabel(turno.modalidad_cobertura) ? (
+                <InfoRow label="Cobertura" value={modalidadLabel(turno.modalidad_cobertura)} />
+              ) : null}
+              {turno.motivo_reserva && turno.tipo !== 'ESTUDIO' ? (
+                <InfoRow label="Motivo" value={turno.motivo_reserva} />
+              ) : null}
             </Card>
+
+            {activo && !pideAceptacion && (
+              <Card>
+                <SectionLabel>Pasos del turno</SectionLabel>
+                {[
+                  { label: 'Turno reservado', done: true },
+                  { label: 'Turno confirmado', done: turno.estado === 'CONFIRMADO' },
+                  {
+                    label: user?.rol === 'medico' ? 'Paciente confirmó asistencia' : 'Asistencia confirmada',
+                    done: Boolean(turno.asistencia_confirmada_en),
+                  },
+                  {
+                    label: 'Anunciado en sala (el día del turno)',
+                    done: Boolean(estadoRecepcionTurno?.anunciado),
+                  },
+                ].map((p) => (
+                  <View key={p.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <View
+                      style={{
+                        width: 22,
+                        height: 22,
+                        borderRadius: 11,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: p.done ? colors.success : '#e2eaee',
+                      }}
+                    >
+                      <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{p.done ? '✓' : ''}</Text>
+                    </View>
+                    <Text style={{ color: p.done ? colors.ink : colors.muted, fontSize: 15 }}>{p.label}</Text>
+                  </View>
+                ))}
+              </Card>
+            )}
+            {pideAceptacion && (
+              <Notice tone="warn" title="Nuevo horario propuesto">
+                Secretaría reprogramó este turno. Aceptá o rechazá el nuevo horario.
+              </Notice>
+            )}
 
             {puedeAceptarOConfirmar && (
               <Action
@@ -257,6 +316,7 @@ export default function Detail() {
             {puedeReprogramar && (
               <Action
                 title="Reprogramar"
+                secondary
                 disabled={busy}
                 onPress={() =>
                   router.push({
@@ -272,12 +332,10 @@ export default function Detail() {
               </Card>
             )}
             {mostrarAyudaCancel && (
-              <Card>
-                <Body>
-                  Para cancelar el turno contactá a secretaría (presencial o por teléfono). Desde la
-                  app no se cancela.
-                </Body>
-              </Card>
+              <Notice tone="neutral">
+                Si no podés venir, avisá a secretaría (presencial o por teléfono) para cancelar el
+                turno y liberar el horario.
+              </Notice>
             )}
             {puedeRechazarReprogramacion && (
               <Action
@@ -318,12 +376,11 @@ export default function Detail() {
           </>
         )
       )}
-      <Action title="Actualizar" secondary disabled={busy || loading} onPress={refresh} />
       <Action
-        title="Volver a mi agenda"
-        secondary
+        title={user?.rol === 'medico' ? 'Ir a mi agenda' : 'Ir a mis turnos'}
+        variant="ghost"
         disabled={busy}
-        onPress={() => router.replace('/')}
+        onPress={() => router.replace('/turnos')}
       />
     </Page>
   );

@@ -1,12 +1,27 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSession } from '../lib/session';
 import { allPages, api } from '../lib/api';
-import { AnuncioRecepcion, EstudioResumen, RecepcionHoy, Turno } from '../lib/types';
+import { AnuncioRecepcion, RecepcionHoy, Turno } from '../lib/types';
 import AnnouncementsBanner from '../components/AnnouncementsBanner';
-import { Action, Body, Card, ErrorText, Loading, Page, Title } from '../components/ui';
-import { formatFechaHoraDisplay } from '../utils/dateFieldFormat';
+import {
+  Action,
+  Card,
+  colors,
+  ErrorText,
+  Loading,
+  Notice,
+  Page,
+  Pill,
+  SectionLabel,
+  Small,
+  Tile,
+  TileGrid,
+} from '../components/ui';
+import { formatHoraDisplay } from '../utils/dateFieldFormat';
+import { estadoTurno, fechaLarga, modalidadLabel } from '../lib/turnoEstado';
+import { enVentanaEstoyEnSala } from '../lib/estoyEnSala';
 import type { AnnouncementAudience } from '../lib/announcements';
 
 /** Turnos futuros activos (pendientes de atención / confirmación). */
@@ -24,20 +39,30 @@ function countTurnosPendientes(turnos: Turno[], nowMs: number): number {
   }).length;
 }
 
-/** Estudios disponibles en la bandeja móvil (validados/entregados según API). */
-function countEstudiosPendientes(estudios: EstudioResumen[]): number {
-  return estudios.length;
+function saludo(): string {
+  const h = new Date().getHours();
+  if (h < 12) return 'Buen día';
+  if (h < 20) return 'Buenas tardes';
+  return 'Buenas noches';
+}
+
+/** Qué tiene que hacer el paciente con su próximo turno, en una línea. */
+function proximaAccion(t: Turno, nowMs: number, puedeEstoyEnSala: boolean): string {
+  if (puedeEstoyEnSala) return 'Cuando llegues a la clínica, tocá «Estoy en sala».';
+  if (t.requiere_aceptacion_paciente) return 'Secretaría propuso un nuevo horario: aceptalo o rechazalo.';
+  if (t.estado === 'RESERVADO') return 'Falta confirmar el turno.';
+  if (t.estado === 'CONFIRMADO' && !t.asistencia_confirmada_en) return 'Avisanos si vas a asistir.';
+  if (new Date(t.fecha_hora_inicio).getTime() - nowMs < 24 * 3600 * 1000) return 'Te esperamos. Llegá unos minutos antes.';
+  return 'Todo listo. Te vamos a recordar el turno.';
 }
 
 export default function Home() {
   const { user } = useSession();
+  const esPaciente = user?.rol === 'paciente';
   const puedeTurnos = Boolean(user?.puede_turnos ?? (user?.rol === 'paciente' || user?.rol === 'medico'));
   const puedeEstudios = user?.rol === 'paciente' || user?.rol === 'medico';
   const [turnos, setTurnos] = useState<Turno[]>([]);
-  const [estudios, setEstudios] = useState<EstudioResumen[]>([]);
-  const [loadingHome, setLoadingHome] = useState(
-    Boolean(user?.rol === 'paciente' || puedeTurnos || puedeEstudios)
-  );
+  const [loadingHome, setLoadingHome] = useState(Boolean(esPaciente || puedeTurnos));
   const [error, setError] = useState('');
   const [recepcionHoy, setRecepcionHoy] = useState<RecepcionHoy | null>(null);
   const [busyAnuncio, setBusyAnuncio] = useState(false);
@@ -53,44 +78,23 @@ export default function Home() {
     setLoadingHome(true);
     try {
       const tasks: Array<Promise<void>> = [];
-
       if (puedeTurnos) {
-        tasks.push(
-          allPages<Turno>('/turnos/').then((lista) => {
-            setTurnos(lista);
-          })
-        );
+        tasks.push(allPages<Turno>('/turnos/').then(setTurnos));
       } else {
         setTurnos([]);
       }
-
-      if (puedeEstudios) {
-        tasks.push(
-          api<{ results: EstudioResumen[] }>('/estudios/').then((data) => {
-            setEstudios(data.results || []);
-          })
-        );
-      } else {
-        setEstudios([]);
-      }
-
       if (user?.rol === 'paciente') {
-        tasks.push(
-          api<RecepcionHoy>('/recepcion/hoy/').then((recepcion) => {
-            setRecepcionHoy(recepcion);
-          })
-        );
+        tasks.push(api<RecepcionHoy>('/recepcion/hoy/').then(setRecepcionHoy));
       } else {
         setRecepcionHoy(null);
       }
-
       await Promise.all(tasks);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo actualizar el inicio.');
     } finally {
       setLoadingHome(false);
     }
-  }, [puedeEstudios, puedeTurnos, user?.rol]);
+  }, [puedeTurnos, user?.rol]);
 
   useFocusEffect(
     useCallback(() => {
@@ -100,31 +104,39 @@ export default function Home() {
 
   const now = Date.now();
   const badgeTurnos = countTurnosPendientes(turnos, now);
-  const badgeEstudios = countEstudiosPendientes(estudios);
 
-  const turnoActivoPaciente =
-    user?.rol === 'paciente'
-      ? turnos.find(
+  const proximoTurno = esPaciente
+    ? turnos
+        .filter(
           (t) =>
             new Date(t.fecha_hora_inicio).getTime() > now &&
             (t.estado === 'RESERVADO' || t.estado === 'CONFIRMADO')
         )
-      : undefined;
+        .sort((a, b) => new Date(a.fecha_hora_inicio).getTime() - new Date(b.fecha_hora_inicio).getTime())[0]
+    : undefined;
+
+  const estadoRecepcionProximo = proximoTurno
+    ? recepcionHoy?.turnos_estoy_en_sala?.find((x) => x.turno_id === proximoTurno.id)
+    : undefined;
+  const proximoPuedeEstoyEnSala = Boolean(
+    proximoTurno &&
+      enVentanaEstoyEnSala(proximoTurno.fecha_hora_inicio, now) &&
+      (estadoRecepcionProximo ? estadoRecepcionProximo.puedo_estoy_en_sala : recepcionHoy?.turno_hoy_id === proximoTurno.id && recepcionHoy?.puedo_estoy_en_sala)
+  );
 
   const mostrarAnuncio = (data: AnuncioRecepcion, titulo: string) => {
-    Alert.alert(
-      titulo,
-      data.codigo_llamado
-        ? `${data.mensaje}\n\nCódigo: ${data.codigo_llamado}`
-        : data.mensaje
-    );
+    Alert.alert(titulo, data.codigo_llamado ? `${data.mensaje}\n\nCódigo: ${data.codigo_llamado}` : data.mensaje);
   };
 
   const estoyEnSala = useCallback(async () => {
     setBusyAnuncio(true);
     setError('');
     try {
-      const data = await api<AnuncioRecepcion>('/recepcion/estoy-en-sala/', 'POST', {});
+      const data = await api<AnuncioRecepcion>(
+        '/recepcion/estoy-en-sala/',
+        'POST',
+        proximoTurno ? { turno_id: proximoTurno.id } : {}
+      );
       mostrarAnuncio(data, 'Estoy en sala');
       await refreshHome();
     } catch (e) {
@@ -132,7 +144,7 @@ export default function Home() {
     } finally {
       setBusyAnuncio(false);
     }
-  }, [refreshHome]);
+  }, [refreshHome, proximoTurno]);
 
   const anuncioLab = useCallback(async () => {
     setBusyAnuncio(true);
@@ -148,125 +160,147 @@ export default function Home() {
     }
   }, [refreshHome]);
 
+  const confirmarAnuncioLab = () =>
+    Alert.alert(
+      'Anunciarme al laboratorio',
+      'Usalo solo si ya estás en la clínica para hacerte un análisis. Vas a quedar en la fila de extracción.',
+      [
+        { text: 'Volver', style: 'cancel' },
+        { text: 'Ya estoy en la clínica', onPress: () => void anuncioLab() },
+      ]
+    );
+
+  const primerNombre = (user?.nombre || '').split(' ')[0];
+
   return (
-    <Page>
-      <View style={{ gap: 6 }}>
-        <Body>{user?.nombre}</Body>
-        <Title>Inicio</Title>
+    <Page compactClinic={false}>
+      <View style={{ gap: 2 }}>
+        <Small>{saludo()},</Small>
+        <Text accessibilityRole="header" style={{ color: colors.ink, fontSize: 26, fontWeight: '800' }}>
+          {primerNombre || 'Bienvenido'}
+        </Text>
       </View>
 
       <AnnouncementsBanner audience={audience} />
-
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <Action secondary title="Mi cuenta" onPress={() => router.push('/ajustes')} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Action secondary title="Informes" onPress={() => router.push('/informes')} />
-        </View>
-      </View>
-
-      {puedeTurnos && (
-        <Action
-          title={user?.rol === 'medico' ? 'Mi agenda' : 'Mis turnos'}
-          badge={badgeTurnos}
-          onPress={() => router.push('/turnos')}
-        />
-      )}
-
-      {puedeEstudios && (
-        <Action
-          title="Mis estudios"
-          badge={badgeEstudios}
-          onPress={() => router.push('/estudios')}
-        />
-      )}
-
-      {user?.rol === 'paciente' && (
-        <Action title="Consultas pasadas" secondary onPress={() => router.push('/consultas')} />
-      )}
-      {user?.puede_pedir_lab && (
-        <Action title="Pedir laboratorio" secondary onPress={() => router.push('/lab')} />
-      )}
-
-      {user?.rol === 'paciente' && (
-        <Card>
-          <Body>
-            Cuando llegues a la clínica: anunciate acá. Secretaría te llama para el registro
-            administrativo; el médico te llama después.
-          </Body>
-          {recepcionHoy?.estoy_en_sala ? (
-            <Body>
-              Ya estás en sala
-              {recepcionHoy.estoy_en_sala.codigo_llamado
-                ? ` · código ${recepcionHoy.estoy_en_sala.codigo_llamado}`
-                : ''}
-              .
-            </Body>
-          ) : recepcionHoy?.puedo_estoy_en_sala ? (
-            <Action
-              title="Estoy en sala"
-              disabled={busyAnuncio}
-              onPress={() => void estoyEnSala()}
-            />
-          ) : null}
-          {recepcionHoy?.lab ? (
-            <Body>
-              Laboratorio
-              {recepcionHoy.lab.codigo_llamado
-                ? ` · código ${recepcionHoy.lab.codigo_llamado}`
-                : ''}
-              .
-            </Body>
-          ) : (
-            <Action
-              title="Anunciarme al laboratorio"
-              secondary
-              disabled={busyAnuncio}
-              onPress={() => void anuncioLab()}
-            />
-          )}
-        </Card>
-      )}
-
-      {user?.rol === 'paciente' && loadingHome && <Loading />}
-
-      {user?.rol === 'paciente' && !loadingHome && turnoActivoPaciente && (
-        <Card>
-          <Body>
-            Ya tenés un turno el {formatFechaHoraDisplay(turnoActivoPaciente.fecha_hora_inicio)}.
-            No podés sacar otro desde la app; si necesitás cambiarlo, contactá a secretaría.
-          </Body>
-          <Action
-            secondary
-            title="Ver turno"
-            onPress={() =>
-              router.push({
-                pathname: '/turno/[id]',
-                params: { id: String(turnoActivoPaciente.id) },
-              })
-            }
-          />
-        </Card>
-      )}
-
       <ErrorText text={error} />
 
-      {!puedeTurnos && !puedeEstudios && (
+      {esPaciente && (
+        <>
+          <SectionLabel>Tu próximo turno</SectionLabel>
+          {loadingHome && !turnos.length ? (
+            <Loading />
+          ) : proximoTurno ? (
+            <Card tone="alive">
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.ink, fontSize: 18, fontWeight: '800' }}>
+                    {fechaLarga(proximoTurno.fecha_hora_inicio)}
+                  </Text>
+                  <Text style={{ color: colors.primaryDark, fontSize: 30, fontWeight: '800' }}>
+                    {formatHoraDisplay(new Date(proximoTurno.fecha_hora_inicio))} h
+                  </Text>
+                </View>
+                <Pill {...estadoTurno(proximoTurno)} />
+              </View>
+              <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '600' }}>
+                {proximoTurno.medico_nombre}
+              </Text>
+              <Small>
+                {proximoTurno.tipo === 'ESTUDIO' ? proximoTurno.estudio_nombre || 'Estudio' : 'Consulta'}
+                {modalidadLabel(proximoTurno.modalidad_cobertura) ? ` · ${modalidadLabel(proximoTurno.modalidad_cobertura)}` : ''}
+              </Small>
+              <Notice tone="info">{proximaAccion(proximoTurno, now, proximoPuedeEstoyEnSala)}</Notice>
+              {proximoPuedeEstoyEnSala ? (
+                <Action title="Estoy en sala" icon="📍" disabled={busyAnuncio} onPress={() => void estoyEnSala()} />
+              ) : (
+                <Action
+                  title={
+                    proximoTurno.requiere_aceptacion_paciente
+                      ? 'Ver nuevo horario'
+                      : proximoTurno.estado === 'RESERVADO'
+                        ? 'Confirmar turno'
+                        : proximoTurno.estado === 'CONFIRMADO' && !proximoTurno.asistencia_confirmada_en
+                          ? 'Confirmar asistencia'
+                          : 'Ver detalle'
+                  }
+                  secondary={proximoTurno.estado === 'CONFIRMADO' && Boolean(proximoTurno.asistencia_confirmada_en)}
+                  onPress={() => router.push({ pathname: '/turno/[id]', params: { id: String(proximoTurno.id) } })}
+                />
+              )}
+            </Card>
+          ) : (
+            <Card tone="hero">
+              <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>No tenés turnos próximos</Text>
+              <Text style={{ color: '#d7f0f2', fontSize: 15, lineHeight: 21 }}>
+                Elegí profesional, día y horario en pocos pasos. Podés atenderte como particular o con tu obra social.
+              </Text>
+              <View style={{ backgroundColor: '#fff', borderRadius: 12 }}>
+                <Action title="Sacar turno" variant="secondary" icon="📅" onPress={() => router.push('/reservar')} />
+              </View>
+            </Card>
+          )}
+          {recepcionHoy?.estoy_en_sala ? (
+            <Notice tone="success" title="Ya estás anunciado en recepción">
+              {recepcionHoy.estoy_en_sala.codigo_llamado
+                ? `Tu código es ${recepcionHoy.estoy_en_sala.codigo_llamado}. Esperá el llamado.`
+                : 'Esperá el llamado.'}
+            </Notice>
+          ) : null}
+          {recepcionHoy?.lab ? (
+            <Notice tone="success" title="Estás en la fila del laboratorio">
+              {recepcionHoy.lab.codigo_llamado
+                ? `Tu código es ${recepcionHoy.lab.codigo_llamado}. Esperá el llamado.`
+                : 'Esperá el llamado.'}
+            </Notice>
+          ) : null}
+        </>
+      )}
+
+      <SectionLabel>{esPaciente ? 'Qué querés hacer' : 'Accesos'}</SectionLabel>
+      <TileGrid>
+        {puedeTurnos ? (
+          <Tile
+            icon="🗓️"
+            title={user?.rol === 'medico' ? 'Mi agenda' : 'Mis turnos'}
+            subtitle={user?.rol === 'medico' ? 'Pacientes del día' : 'Próximos y anteriores'}
+            badge={badgeTurnos}
+            onPress={() => router.push('/turnos')}
+          />
+        ) : null}
+        {esPaciente ? (
+          <Tile icon="🧪" title="Resultados de laboratorio" subtitle="Informes validados y PDF" onPress={() => router.push('/informes')} />
+        ) : (
+          <Tile icon="🧪" title="Informes de laboratorio" subtitle={user?.puede_validar_informes ? 'Ver y validar' : 'Ver informes'} onPress={() => router.push('/informes')} />
+        )}
+        {puedeEstudios ? (
+          <Tile
+            icon="🩺"
+            title={esPaciente ? 'Mis estudios' : 'Estudios'}
+            subtitle={esPaciente ? 'Turnos e informes de estudios' : 'Informes entregados'}
+            onPress={() => router.push('/estudios')}
+          />
+        ) : null}
+        {esPaciente ? (
+          <Tile icon="📋" title="Consultas anteriores" subtitle="Fecha y profesional" onPress={() => router.push('/consultas')} />
+        ) : null}
+        {user?.puede_pedir_lab ? (
+          <Tile icon="🧾" title="Pedir laboratorio" subtitle="Nueva orden" onPress={() => router.push('/lab')} />
+        ) : null}
+        <Tile icon="👤" title="Mi cuenta" subtitle={esPaciente ? 'Cobertura y avisos' : 'Sesión y clínica'} onPress={() => router.push('/ajustes')} />
+      </TileGrid>
+
+      {esPaciente && !recepcionHoy?.lab && (
         <Card>
-          <Body>
-            Con tu rol ({user?.rol}) podés consultar informes de laboratorio
-            {user?.rol === 'bioquimico' ? ' y validar u informar parcialmente' : ''}.
-          </Body>
+          <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>¿Venís a sacarte sangre?</Text>
+          <Small>Si ya estás en la clínica para un análisis, anunciate y esperá el llamado del laboratorio.</Small>
+          <Action title="Anunciarme al laboratorio" secondary disabled={busyAnuncio} onPress={confirmarAnuncioLab} />
         </Card>
       )}
 
-      {user?.rol === 'paciente' && (
-        <Action
-          title="Reservar un turno"
-          disabled={Boolean(turnoActivoPaciente) || loadingHome}
-          onPress={() => router.push('/reservar')}
-        />
+      {!puedeTurnos && !puedeEstudios && (
+        <Notice tone="neutral">
+          {`Con tu rol (${user?.rol}) podés consultar informes de laboratorio${user?.rol === 'bioquimico' ? ' y validar u informar parcialmente' : ''}.`}
+        </Notice>
       )}
     </Page>
   );

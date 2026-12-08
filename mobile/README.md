@@ -15,7 +15,7 @@ Nombre visible: **SYNESIS movil**. Fuente React Native / Expo Router en `src/app
 
 ## Estado y pendientes externos
 
-Backend móvil y API pública ICPL en producción. Versión de app: **1.1.0**.
+Backend móvil y API pública ICPL en producción. Versión de app: **1.2.0**.
 - **Google Play:** perfil EAS `production` → `.aab` (`distribution: store`). Ver `docs/mobile-produccion.md` §3a.
 - **APK por QR:** perfil EAS `preview`. Ver `docs/mobile-produccion.md` §3b / §4.
 - Push Android: requiere `google-services.json` + FCM V1 en EAS (`docs/mobile-push-fcm.md`). Sin eso aparece “Default FirebaseApp is not initialized”.

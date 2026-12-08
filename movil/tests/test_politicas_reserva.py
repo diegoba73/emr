@@ -150,6 +150,90 @@ def test_reserva_os_completa_ok_y_pago_flag_off():
     assert r.status_code == 201, r.data
 
 
+def _reservar(c, h, start, **extra):
+    return c.post(
+        '/api/movil/turnos/reservar-horario/',
+        {'horario_id': h.pk, 'inicio': start.isoformat(), **extra},
+        format='json',
+    )
+
+
+def test_reserva_particular_con_os_incompleta_ok():
+    c, u, p, m = _client_paciente(dni='POL-MP', obra='OSDE', afiliado='', plan='')
+    day = timezone.localdate() + timedelta(days=7)
+    start = timezone.make_aware(datetime.combine(day, time(9)))
+    h, _ = _horario(m, day)
+    r = _reservar(c, h, start, modalidad_cobertura='PARTICULAR')
+    assert r.status_code == 201, r.data
+    assert r.data['modalidad_cobertura'] == 'PARTICULAR'
+    assert Turno.objects.get(pk=r.data['id']).modalidad_cobertura == 'PARTICULAR'
+
+
+def test_reserva_obra_social_con_ficha_particular_400():
+    c, u, p, m = _client_paciente(dni='POL-MO')
+    day = timezone.localdate() + timedelta(days=7)
+    start = timezone.make_aware(datetime.combine(day, time(9)))
+    h, _ = _horario(m, day)
+    r = _reservar(c, h, start, modalidad_cobertura='OBRA_SOCIAL')
+    assert r.status_code == 400
+    assert 'particular' in str(r.data.get('detail')).lower()
+    assert not Turno.objects.filter(paciente=p).exists()
+
+
+def test_reserva_obra_social_completa_guarda_modalidad():
+    c, u, p, m = _client_paciente(dni='POL-MOK', obra='OSDE', afiliado='12345', plan='210')
+    day = timezone.localdate() + timedelta(days=7)
+    start = timezone.make_aware(datetime.combine(day, time(9)))
+    h, _ = _horario(m, day)
+    r = _reservar(c, h, start, modalidad_cobertura='OBRA_SOCIAL')
+    assert r.status_code == 201, r.data
+    assert Turno.objects.get(pk=r.data['id']).modalidad_cobertura == 'OBRA_SOCIAL'
+
+
+def test_reserva_sin_modalidad_mantiene_comportamiento_anterior():
+    c, u, p, m = _client_paciente(dni='POL-LEG')
+    day = timezone.localdate() + timedelta(days=7)
+    start = timezone.make_aware(datetime.combine(day, time(9)))
+    h, _ = _horario(m, day)
+    r = _reservar(c, h, start)
+    assert r.status_code == 201, r.data
+    assert Turno.objects.get(pk=r.data['id']).modalidad_cobertura == ''
+
+
+def test_reserva_modalidad_invalida_400():
+    c, u, p, m = _client_paciente(dni='POL-INV')
+    day = timezone.localdate() + timedelta(days=7)
+    start = timezone.make_aware(datetime.combine(day, time(9)))
+    h, _ = _horario(m, day)
+    r = _reservar(c, h, start, modalidad_cobertura='GRATIS')
+    assert r.status_code == 400
+
+
+def test_reprogramacion_paciente_conserva_modalidad():
+    c, u, p, m = _client_paciente(dni='POL-RPM')
+    day = timezone.localdate() + timedelta(days=7)
+    start = timezone.make_aware(datetime.combine(day, time(9)))
+    h, _ = _horario(m, day)
+    r = _reservar(c, h, start, modalidad_cobertura='PARTICULAR')
+    assert r.status_code == 201, r.data
+    r2 = c.post(
+        f'/api/movil/turnos/{r.data["id"]}/reprogramar-horario/',
+        {'horario_id': h.pk, 'inicio': (start + timedelta(minutes=40)).isoformat(), 'motivo': 'Cambio'},
+        format='json',
+    )
+    assert r2.status_code == 200, r2.data
+    assert Turno.objects.get(pk=r2.data['id']).modalidad_cobertura == 'PARTICULAR'
+
+
+def test_perfil_paciente_incluye_resumen_cobertura():
+    c, u, p, m = _client_paciente(dni='POL-PERF', obra='OSDE', afiliado='777', plan='310')
+    r = c.get('/api/movil/me/')
+    assert r.status_code == 200
+    assert r.data['cobertura']['obra_social_codigo'] == 'OSDE'
+    assert r.data['cobertura']['numero_afiliado'] == '777'
+    assert r.data['cobertura']['plan'] == '310'
+
+
 def test_pago_flag_on_bloquea_hasta_integracion(settings):
     settings.MOBILE_PAGO_RESERVA_ENABLED = True
     c, u, p, m = _client_paciente(dni='POL-PAY')

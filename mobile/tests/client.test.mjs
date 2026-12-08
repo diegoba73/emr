@@ -55,6 +55,30 @@ test('404 prefers API detail and stays resource-agnostic',async()=>{
  await assert.rejects(client('/informes/9/pdf/?format=base64'),/Informe no encontrado/);
  await assert.rejects(client('/turnos/9/'),/No se encontró lo solicitado/);
 });
+test('validation errors surface server details instead of the generic label',async()=>{
+ const client=createClient('https://example.test',()=>null,()=>{},async()=>new Response(JSON.stringify({
+  error:'Error de validación',
+  details:{password:['La contraseña es demasiado corta.','La contraseña está formada completamente por dígitos.'],fecha_nacimiento:['Fecha con formato erróneo.']},
+ }),{status:400}));
+ const err=await client('/auth/register/','POST',{}).catch((e)=>e);
+ assert.ok(err instanceof ApiError);
+ assert.doesNotMatch(err.message,/^Error de validación$/);
+ assert.match(err.message,/demasiado corta/);
+ assert.match(err.fields.password,/dígitos/);
+ assert.equal(err.fields.fecha_nacimiento,'Fecha con formato erróneo.');
+ const plain=createClient('https://example.test',()=>null,()=>{},async()=>new Response(JSON.stringify({dni:['DNI inválido.']}),{status:400}));
+ const err2=await plain('/x/','POST',{}).catch((e)=>e);
+ assert.equal(err2.message,'DNI inválido.');assert.equal(err2.fields.dni,'DNI inválido.');
+});
+const { formatFechaInput, fechaInputAIso } = await source('../src/utils/dateFieldFormat.ts');
+test('birth date typed as DD/MM/AAAA is sent as ISO and rejects impossible dates',()=>{
+ assert.equal(formatFechaInput('15031980'),'15/03/1980');
+ assert.equal(formatFechaInput('1503'),'15/03');
+ assert.equal(fechaInputAIso('15/03/1980'),'1980-03-15');
+ assert.equal(fechaInputAIso('31/02/1980'),'');
+ assert.equal(fechaInputAIso('1980-03-15'),'');
+ assert.equal(fechaInputAIso('01/01/2999'),'');
+});
 test('local HTTP requires explicit opt-in and only accepts private IPv4',async()=>{
  const fetcher=async()=>new Response('{}',{status:200});
  for(const base of ['http://192.168.1.94:8000/api/movil','http://10.0.0.2:8000/api/movil']) {
