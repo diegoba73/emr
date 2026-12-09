@@ -13,6 +13,7 @@ from usuarios.roles import (
     ROLES_LIMS_WRITE,
     ROLES_SECRETARIA_EMR,
     ROLES_SECRETARIA_ENTREGA_INFORME,
+    ROLES_SECRETARIA_INSTITUCIONAL,
     ROLES_SECRETARIA_LAB,
     ROLES_SIN_BYPASS_EMR_STAFF,
 )
@@ -569,7 +570,7 @@ class ProcedimientoCatalogoPermission(permissions.BasePermission):
                 return True
             return rol in (
                 'medico',
-                *ROLES_SECRETARIA_LAB,
+                *ROLES_SECRETARIA_EMR,
                 'enfermeria',
                 *ROLES_ESTUDIO_COMPLEMENTARIO,
             ) or request.user.groups.filter(name='Médicos').exists()
@@ -591,7 +592,7 @@ class CirugiaCatalogoPermission(permissions.BasePermission):
                 return True
             return rol in (
                 'medico',
-                *ROLES_SECRETARIA_LAB,
+                *ROLES_SECRETARIA_EMR,
                 'enfermeria',
                 *ROLES_ESTUDIO_COMPLEMENTARIO,
             )
@@ -1259,7 +1260,9 @@ class LimsMicrobiologiaPermission(permissions.BasePermission):
         ):
             return False
         action = getattr(view, "action", None)
-        if role in ROLES_SECRETARIA_ENTREGA_INFORME:
+        # Solo la secretaría institucional queda limitada a lectura + informe liberado.
+        # secretaria_lab es LIMS write (usuarios/roles.py) y sigue la rama de operadores.
+        if role in ROLES_SECRETARIA_INSTITUCIONAL:
             if type(view).__name__ != "EstudioMicrobiologiaViewSet":
                 return False
             # Pedido micro médico: solo pedidos-completos. Secretaría: lectura + informe liberado.

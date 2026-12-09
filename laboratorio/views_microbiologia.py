@@ -331,7 +331,13 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
         role = ""
         if not user.is_superuser:
             role = get_normalized_role(user)
-            if role in ROLES_LIMS_WRITE or role in ROLES_LIMS_OPERATIVA_LIMITADA or role == "medico":
+            if (
+                role in ROLES_LIMS_WRITE
+                or role in ROLES_LIMS_OPERATIVA_LIMITADA
+                or role in ROLES_SECRETARIA_ENTREGA_INFORME
+                or role == "medico"
+            ):
+                # Secretaría: solo lectura + PDF/envío liberado (LimsMicrobiologiaPermission).
                 pass
             else:
                 return qs.none()
