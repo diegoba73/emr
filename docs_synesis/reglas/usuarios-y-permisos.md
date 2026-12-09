@@ -66,6 +66,9 @@ Además: **superuser**, **staff**, grupos Django (`Secretarias`, `Médicos`, `Pa
 | Etiqueta ZPL 40×23 (preview `etiqueta-zpl` / `imprimir-etiqueta` / `confirmar`) | `ROLES_LIMS_WRITE` + superuser; **no** médico |
 | Etiqueta ZPL micro (mismos actions bajo `microbiologia/estudios`) | Igual que lab clínico (`ROLES_LIMS_WRITE`); **no** médico |
 | Listado sidebar Microbiología (`/laboratorio/microbiologia/estudios`) | admin, laboratorio, bioquímico, secretaria_lab (todos los estados). **Médico sin menú/listado**; lee detalle liberado y puede **pedir** desde portal clínico / ficha; sin catálogos ni ops técnicas |
+| Operación técnica Microbiología (iniciar, cancelar, siembras, lecturas, aislados, antibiograma, etiquetas) | `ROLES_LIMS_WRITE` (admin, laboratorio, bioquímico, **secretaria_lab**); `desvalidar` solo `ROLES_LIMS_VALIDAR`. `LimsMicrobiologiaPermission` |
+| Lectura de estudios Microbiología (API `microbiologia/estudios` list/retrieve/historial) | `ROLES_LIMS_WRITE`, médico, enfermería y **secretaría institucional** (todos los estados). Secretaría institucional: **solo** lectura + PDF/envío con informe FINAL VALIDADO; sin siembras/lecturas/aislados/antibiograma ni operación |
+| Últimos resultados del paciente (`lab/pacientes/{id}/ultimos-resultados/`) | `ROLES_LIMS_WRITE`, médico, enfermería, **ambas secretarías** (`ROLES_SECRETARIA_ENTREGA_INFORME`); paciente solo los propios |
 | Validar orden LIMS | admin, bioquímico (`ROLES_LIMS_VALIDAR`) |
 | Override IQC al cerrar | admin / superuser + motivo |
 | Alta / edición demográfica de pacientes | admin, secretaría, secretaría lab, médico (`_ROLES_ALTA_PACIENTE` = `_ROLES_EDICION_PACIENTE`); laboratorio/bioquímico/enfermería sin alta ni PATCH |
@@ -75,8 +78,8 @@ Además: **superuser**, **staff**, grupos Django (`Secretarias`, `Médicos`, `Pa
 | Gestionar turnos (crear/modificar/confirmar/cancelar/reprogramar) | secretaría institucional / admin/staff (UI); API `ROLES_SECRETARIA_EMR` incluye ambas secretarías; paciente solo reserva **consultas** en portal/app (`RESERVADO`); **estudios** solo secretaría (presencial/teléfono); médico solo inicia atención; enfermería solo lectura (C5.8.1). **Sobreturno** (`es_sobreturno`): solo `secretaria` institucional |
 | Módulo Estudios / Agenda clínica | secretaría **institucional**, médico, admin, enfermería (lectura), profesionales de estudio — **no** `secretaria_lab` ni **paciente** (paciente ve entregados en portal/documentos) |
 | Cerrar atención | medico, enfermeria, admin |
-| Catálogo quirúrgico jerárquico (`cirugia-especialidades` / `-procedimientos` / `-abordajes`) | Lectura: operadores del módulo Estudios (médico, secretaría, admin, …). **Escritura solo admin/superuser** (`CirugiaCatalogoPermission`). UI admin: `/catalogos/cirugias`. No LIMS. |
-| Catálogo procedimientos plano (`procedimientos-catalogo`) | Lectura: operadores del módulo (incl. secretaría) vía `ProcedimientoCatalogoPermission`. Escritura: médico/admin. Necesario para alta de PROCEDIMIENTO. |
+| Catálogo quirúrgico jerárquico (`cirugia-especialidades` / `-procedimientos` / `-abordajes`) | Lectura: médico, admin, enfermería, profesionales de estudio y **ambas secretarías** (`ROLES_SECRETARIA_EMR`). **Escritura solo admin/superuser** (`CirugiaCatalogoPermission`). UI admin: `/catalogos/cirugias`. No LIMS. |
+| Catálogo procedimientos plano (`procedimientos-catalogo`) | Lectura: médico, admin, enfermería, profesionales de estudio y **ambas secretarías** (`ROLES_SECRETARIA_EMR`) vía `ProcedimientoCatalogoPermission`. Escritura: médico/admin. Necesario para alta de PROCEDIMIENTO. |
 | Alta estudios/procedimientos/cirugías | `medico_solicitante` obligatorio (profesional o cirujano). CIRUGIA también exige `anestesista_previsto`. |
 
 Detalle: `LimsSolicitudExamenPermission`, `DOC_FLUJOS_LIMS.md`.
