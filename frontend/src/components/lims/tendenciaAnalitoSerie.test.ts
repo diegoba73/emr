@@ -1,5 +1,6 @@
 import {
   armarSerieTendencia,
+  fechaTendenciaMs,
   parseValorNumerico,
   puntosNumericos,
 } from './tendenciaAnalitoSerie';
@@ -43,7 +44,7 @@ describe('armarSerieTendencia', () => {
     },
   ];
 
-  it('ordena cronológicamente e incluye el actual al final si es más reciente', () => {
+  it('ordena por fecha decreciente con el actual primero si es más reciente', () => {
     const serie = armarSerieTendencia({
       previos,
       actual: {
@@ -55,8 +56,29 @@ describe('armarSerieTendencia', () => {
         solicitudNumero: 'LAB-9',
       },
     });
-    expect(serie.map((p) => p.valor)).toEqual(['10', '30', '50']);
-    expect(serie[2].esActual).toBe(true);
+    expect(serie.map((p) => p.valor)).toEqual(['50', '30', '10']);
+    expect(serie[0].esActual).toBe(true);
+  });
+
+  it('ordena por fecha y no por valor', () => {
+    const serie = armarSerieTendencia({
+      previos: [
+        { valor: '5', fecha: '2026-02-01T10:00:00Z', solicitud_id: 2, solicitud_numero: 'B' },
+        { valor: '90', fecha: '2026-01-01T10:00:00Z', solicitud_id: 1, solicitud_numero: 'A' },
+        { valor: '40', fecha: '2026-03-01T10:00:00Z', solicitud_id: 3, solicitud_numero: 'C' },
+      ],
+    });
+    expect(serie.map((p) => p.valor)).toEqual(['40', '5', '90']);
+  });
+
+  it('interpreta dd/mm/aaaa como día-mes (no mes-día)', () => {
+    // 03/02/2026 = 3 de febrero, anterior al 10 de marzo.
+    const serie = armarSerieTendencia({
+      previos,
+      actual: { valor: '20', fecha: '03/02/2026 08:15' },
+    });
+    expect(serie.map((p) => p.valor)).toEqual(['30', '20', '10']);
+    expect(fechaTendenciaMs('03/02/2026 08:15')).toBe(new Date(2026, 1, 3, 8, 15).getTime());
   });
 
   it('omite actual vacío', () => {

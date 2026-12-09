@@ -336,7 +336,7 @@ export function canWriteHcKinesiologia(user: User | null | undefined): boolean {
   return normalizeRol(user) === 'kinesiologo';
 }
 
-/** Pestaña inicial del modal Gestionar Paciente (0=datos, 1=HC, 2=revista). */
+/** Pestaña inicial del modal Gestionar Paciente (0=datos, 1=HC, 2=revista, 3=lab, 4=estudios). */
 export function getDefaultInternacionModalTab(user: User | null | undefined): number {
   if (canWriteHcEnfermeria(user) || canWriteHcKinesiologia(user)) {
     return 2;

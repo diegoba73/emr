@@ -140,6 +140,10 @@ export type ListSolicitudesParams = {
   numero?: string;
   paciente?: number;
   search?: string;
+  /** Órdenes que incluyen este ensayo (suelto, en panel o con fila de resultado). */
+  tipo_examen?: number;
+  /** Órdenes que incluyen este panel. */
+  panel?: number;
   /** YYYY-MM-DD — fecha de creación de la orden. */
   fecha?: string;
   /** YYYY-MM-DD — inicio de rango (fecha_solicitud inclusive). */

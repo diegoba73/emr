@@ -20,6 +20,7 @@ import { getHistorialAnalitos } from '../../services/limsApi';
 import { formatFechaDisplay } from '../../utils/dateFieldFormat';
 import {
   armarSerieTendencia,
+  fechaTendenciaMs,
   puntosNumericos,
   type PuntoTendenciaAnalito,
 } from './tendenciaAnalitoSerie';
@@ -44,9 +45,10 @@ export interface TendenciaAnalitoDialogProps {
   actual?: TendenciaAnalitoActual | null;
 }
 
-function formatFechaCorta(iso: string | null): string {
-  if (!iso) return '—';
-  const label = formatFechaDisplay(iso);
+function formatFechaCorta(fecha: string | null): string {
+  const ms = fechaTendenciaMs(fecha);
+  if (ms == null) return '—';
+  const label = formatFechaDisplay(new Date(ms).toISOString());
   return label === 'N/A' ? '—' : label;
 }
 
@@ -298,7 +300,7 @@ const TendenciaAnalitoDialog: React.FC<TendenciaAnalitoDialogProps> = ({
                 </TableRow>
               </TableHead>
               <TableBody>
-                {[...serie].reverse().map((p, i) => (
+                {serie.map((p, i) => (
                   <TableRow key={`${p.solicitudId ?? 'x'}-${i}`} selected={p.esActual}>
                     <TableCell>
                       {formatFechaCorta(p.fecha)}

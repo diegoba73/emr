@@ -1094,7 +1094,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         iso = match?.fecha_toma;
       }
       if (iso) {
-        map.set(r.id, formatFechaHoraDisplay(iso));
+        map.set(r.id, iso);
       }
     }
     return map;
@@ -1208,7 +1208,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
             )}
             {fechaExtraccionPorResultado.get(r.id) && (
               <Typography variant="caption" color="text.secondary" display="block">
-                Extracción: {fechaExtraccionPorResultado.get(r.id)}
+                Extracción: {formatFechaHoraDisplay(fechaExtraccionPorResultado.get(r.id))}
               </Typography>
             )}
             {r.estado_derivacion && r.estado_derivacion !== 'LOCAL' && (

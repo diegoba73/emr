@@ -55,6 +55,10 @@ import {
 } from '../../utils/limsPendientesUnificados';
 import { attachIqcStatusToRows } from '../../utils/limsIqcPrecheck';
 import { interpretarNumeroOrden } from '../../utils/limsBusquedaOrden';
+import DeterminacionFiltroAutocomplete, {
+  labelDeterminacion,
+  type DeterminacionFiltro,
+} from '../../components/lims/DeterminacionFiltroAutocomplete';
 
 /** Estados en bandeja diaria (muestra ya tomada). */
 const ESTADOS_BANDEJA = ESTADOS_ORDEN_LIMS.filter((s) => s !== 'PENDIENTE');
@@ -136,6 +140,7 @@ const OrdenesLims: React.FC = () => {
   const [filtroNumeroDebounced, setFiltroNumeroDebounced] = useState('');
   const [filtroPaciente, setFiltroPaciente] = useState('');
   const [filtroPacienteDebounced, setFiltroPacienteDebounced] = useState('');
+  const [filtroDeterminacion, setFiltroDeterminacion] = useState<DeterminacionFiltro | null>(null);
   const [diaSeleccionado, setDiaSeleccionado] = useState(() => startOfLocalDay());
   const [diasPestanas, setDiasPestanas] = useState(DIAS_PESTANAS_INICIAL);
   const [modoLista, setModoLista] = useState<ModoLista>('dia');
@@ -158,7 +163,19 @@ const OrdenesLims: React.FC = () => {
   const qPaciente = filtroPacienteDebounced.trim();
   const busquedaPorProtocolo = interpNumero.tipo === 'exacto';
   const busquedaPorPaciente = !busquedaPorProtocolo && qPaciente.length > 0;
-  const hayBusquedaTexto = busquedaPorProtocolo || busquedaPorPaciente;
+  const busquedaPorDeterminacion = filtroDeterminacion != null;
+  const hayBusquedaTexto = busquedaPorProtocolo || busquedaPorPaciente || busquedaPorDeterminacion;
+  const etiquetaDeterminacion = filtroDeterminacion ? labelDeterminacion(filtroDeterminacion) : '';
+  /** Parámetros API del filtro por determinación (solo lab clínico). */
+  const determinacionParams = useMemo((): Pick<
+    NonNullable<Parameters<typeof listSolicitudesExamen>[0]>,
+    'tipo_examen' | 'panel'
+  > => {
+    if (!filtroDeterminacion) return {};
+    return filtroDeterminacion.tipo === 'panel'
+      ? { panel: filtroDeterminacion.id }
+      : { tipo_examen: filtroDeterminacion.id };
+  }, [filtroDeterminacion]);
   /** En solapa Búsqueda + texto: puede traer finalizadas. */
   const busquedaGlobal = modoBusqueda && hayBusquedaTexto;
 
@@ -229,16 +246,19 @@ const OrdenesLims: React.FC = () => {
               {
                 numero: interpNumero.numero,
                 estado: estadoFiltro || undefined,
+                ...determinacionParams,
               },
               signal
             ),
-            listEstudiosMicrobiologia(
-              {
-                numero: interpNumero.numero,
-                estado: estadoFiltro || undefined,
-              },
-              signal
-            ).catch(() => []),
+            busquedaPorDeterminacion
+              ? Promise.resolve([])
+              : listEstudiosMicrobiologia(
+                  {
+                    numero: interpNumero.numero,
+                    estado: estadoFiltro || undefined,
+                  },
+                  signal
+                ).catch(() => []),
           ]);
           labs = labsRes;
           micros = microsRes;
@@ -248,10 +268,13 @@ const OrdenesLims: React.FC = () => {
               ...micros.map(mapMicroToPendiente),
             ])
           );
-        } else if (busquedaPorPaciente) {
+        } else if (busquedaPorPaciente || busquedaPorDeterminacion) {
           const labParams: Parameters<typeof listSolicitudesExamen>[0] = {
-            search: qPaciente,
+            ...determinacionParams,
           };
+          if (busquedaPorPaciente) {
+            labParams.search = qPaciente;
+          }
           const microParams: Parameters<typeof listEstudiosMicrobiologia>[0] = {
             search: qPaciente,
           };
@@ -260,11 +283,13 @@ const OrdenesLims: React.FC = () => {
           }
           const [labsRes, microsRes] = await Promise.all([
             listSolicitudesExamen(labParams, signal),
-            cargarMicrosConEstados(
-              microParams,
-              estadoFiltro ? estadosMicroDesdeFiltroLab(estadoFiltro) : null,
-              signal
-            ).catch(() => []),
+            busquedaPorDeterminacion
+              ? Promise.resolve([])
+              : cargarMicrosConEstados(
+                  microParams,
+                  estadoFiltro ? estadosMicroDesdeFiltroLab(estadoFiltro) : null,
+                  signal
+                ).catch(() => []),
           ]);
           labs = labsRes;
           micros = microsRes;
@@ -325,6 +350,7 @@ const OrdenesLims: React.FC = () => {
       const labDay: Parameters<typeof listSolicitudesExamen>[0] = {
         fecha_muestra: fechaApi,
         estado: estadoFiltro || undefined,
+        ...determinacionParams,
       };
       const microDay: Parameters<typeof listEstudiosMicrobiologia>[0] = {
         fecha: fechaApi,
@@ -340,7 +366,9 @@ const OrdenesLims: React.FC = () => {
 
       const [labsRes, microsRes] = await Promise.all([
         listSolicitudesExamen(labDay, signal),
-        listEstudiosMicrobiologia(microDay, signal).catch(() => []),
+        busquedaPorDeterminacion
+          ? Promise.resolve([])
+          : listEstudiosMicrobiologia(microDay, signal).catch(() => []),
       ]);
       labs = labsRes;
       micros = microsRes;
@@ -375,8 +403,10 @@ const OrdenesLims: React.FC = () => {
     }
   }, [
     allowed,
+    busquedaPorDeterminacion,
     busquedaPorPaciente,
     busquedaPorProtocolo,
+    determinacionParams,
     estadoFiltro,
     fechaApi,
     interpNumero,
@@ -470,9 +500,13 @@ const OrdenesLims: React.FC = () => {
           </Typography>
           <Typography variant="body2" color="text.secondary">
             {modoBusqueda && busquedaPorProtocolo && interpNumero.tipo === 'exacto'
-              ? `Búsqueda global · protocolo ${interpNumero.numero}.`
-              : modoBusqueda && busquedaPorPaciente
-                ? `Búsqueda global por paciente «${qPaciente}» (incluye finalizadas).`
+              ? `Búsqueda global · protocolo ${interpNumero.numero}${
+                  busquedaPorDeterminacion ? ` · con ${etiquetaDeterminacion}` : ''
+                }.`
+              : modoBusqueda && (busquedaPorPaciente || busquedaPorDeterminacion)
+                ? `Búsqueda global${busquedaPorPaciente ? ` por paciente «${qPaciente}»` : ''}${
+                    busquedaPorDeterminacion ? ` · órdenes con ${etiquetaDeterminacion}` : ''
+                  } (incluye finalizadas).`
                 : modoBusqueda
                   ? 'Búsqueda: órdenes sin finalizar (todos los días). Extracción y etiquetas en '
                   : hayBusquedaTexto
@@ -609,6 +643,10 @@ const OrdenesLims: React.FC = () => {
             disabled={busquedaPorProtocolo}
             inputProps={{ 'aria-label': 'Buscar paciente' }}
           />
+          <DeterminacionFiltroAutocomplete
+            value={filtroDeterminacion}
+            onChange={setFiltroDeterminacion}
+          />
           <FormControl size="small" sx={{ minWidth: 200 }}>
             <InputLabel>Estado</InputLabel>
             <Select
@@ -677,7 +715,11 @@ const OrdenesLims: React.FC = () => {
           <OrdenesLimsTabla
             rows={filtradas}
             emptyMessage={
-              busquedaPorProtocolo
+              busquedaPorDeterminacion
+                ? modoBusqueda
+                  ? `Sin órdenes con ${etiquetaDeterminacion}${busquedaPorPaciente ? ' para ese paciente' : ''}.`
+                  : `Sin órdenes con ${etiquetaDeterminacion} el ${labelDiaOrden(diaSeleccionado).toLowerCase()}.`
+                : busquedaPorProtocolo
                 ? modoBusqueda
                   ? 'Sin pedidos con ese número.'
                   : `Sin pedidos con ese número el ${labelDiaOrden(diaSeleccionado).toLowerCase()}.`
@@ -690,6 +732,7 @@ const OrdenesLims: React.FC = () => {
                     : `Sin pedidos el ${labelDiaOrden(diaSeleccionado).toLowerCase()}.`
             }
             mostrarIndiceDia={modoLista === 'dia'}
+            determinacionResaltada={etiquetaDeterminacion || undefined}
             onVer={onVer}
             puedeObraSocial={puedeObraSocial}
             onObraSocialSaved={load}

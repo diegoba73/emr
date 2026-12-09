@@ -757,10 +757,42 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
                 return queryset.none()
         return queryset.none()
 
+    @staticmethod
+    def _id_positivo_query(params, nombre: str) -> int | None:
+        """Entero positivo o None si falta; inválido → HTTP 400 (fail-closed)."""
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+
+        if nombre not in params:
+            return None
+        raw = (params.get(nombre) or '').strip()
+        try:
+            valor = int(raw)
+        except (TypeError, ValueError):
+            valor = 0
+        if valor < 1:
+            raise DRFValidationError({nombre: 'Debe ser un entero positivo.'})
+        return valor
+
     def _aplicar_filtros_listado(self, queryset):
         numero = self.request.query_params.get('numero')
         if numero:
             queryset = queryset.filter(numero=numero)
+
+        # Determinación: la orden la contiene suelta, dentro de un panel o ya tiene la fila.
+        tipo_examen_id = self._id_positivo_query(self.request.query_params, 'tipo_examen')
+        if tipo_examen_id is not None:
+            queryset = queryset.filter(
+                pk__in=SolicitudExamen.objects.filter(
+                    Q(tipos_examen__id=tipo_examen_id)
+                    | Q(paneles__tipos_examen__id=tipo_examen_id)
+                    | Q(resultados__tipo_examen_id=tipo_examen_id)
+                ).values('pk')
+            )
+        panel_id = self._id_positivo_query(self.request.query_params, 'panel')
+        if panel_id is not None:
+            queryset = queryset.filter(
+                pk__in=SolicitudExamen.objects.filter(paneles__id=panel_id).values('pk')
+            )
 
         # Colas sin filtrar por día.
         cola = (self.request.query_params.get('cola') or '').strip().lower()
@@ -819,8 +851,12 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         """Todos / FINALIZADO no deben 500 si una fila o el SQL del listado fallan."""
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+
         try:
             return super().list(request, *args, **kwargs)
+        except DRFValidationError:
+            raise
         except Exception:
             logger.exception("SolicitudExamenViewSet.list falló; fallback sin joins de muestra")
             from laboratorio.display_names import format_apellido_nombre

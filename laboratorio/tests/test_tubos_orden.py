@@ -518,7 +518,13 @@ class TestResolverTubosOrden(TestCase):
         assert grupos[0].tipo_muestra_id == tm_art.pk
         nombres = " ".join(grupos[0].examenes).lower()
         assert "lact" in nombres or "láctico" in nombres or "lactico" in nombres
+        assert "ph" in nombres
         assert len(expandir_items_crear_muestras(sol, grupos)) == 1
+        from laboratorio.tubos_orden import mapa_tipo_examen_a_clave_tubo
+
+        mapa = mapa_tipo_examen_a_clave_tubo(sol)
+        assert mapa[ph.pk] == (self.hep.pk, tm_art.pk)
+        assert mapa[lact.pk] == (self.hep.pk, tm_art.pk)
 
     def test_lactato_con_eab_art_y_ven_dos_jeringas(self):
         tm_art = TipoMuestra.objects.create(
@@ -569,6 +575,12 @@ class TestResolverTubosOrden(TestCase):
         assert len(grupos) == 2
         assert sum(g.cantidad for g in grupos) == 2
         assert {g.tipo_muestra_id for g in grupos} == {tm_art.pk, tm_ven.pk}
+        # Lactato ancla a arterial (preferida); no abre tercera etiqueta
+        art = next(g for g in grupos if g.tipo_muestra_id == tm_art.pk)
+        nombres_art = " ".join(art.examenes).lower()
+        assert "lact" in nombres_art
+        ven = next(g for g in grupos if g.tipo_muestra_id == tm_ven.pk)
+        assert "lact" not in " ".join(ven.examenes).lower()
 
     def test_lactato_solo_sigue_heparina_propia(self):
         tm_hep = TipoMuestra.objects.create(
@@ -806,6 +818,8 @@ class TestResolverTubosOrden(TestCase):
         assert len(grupos) == 1
         assert grupos[0].cantidad == 1
         assert grupos[0].tipo_muestra_id == tm_art.pk
+        nombres = " ".join(grupos[0].examenes).lower()
+        assert "lact" in nombres
         assert len(expandir_items_crear_muestras(sol, grupos)) == 1
 
     def test_eab_mas_creatinina_heparina_y_suero_sin_edta(self):

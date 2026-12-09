@@ -43,6 +43,8 @@ export interface OrdenesLimsTablaProps {
    * (antes del número de pedido; no agrega columna).
    */
   mostrarIndiceDia?: boolean;
+  /** Filtro por determinación activo: se indica en cada orden de lab clínico. */
+  determinacionResaltada?: string;
 }
 
 const OrdenesLimsTabla: React.FC<OrdenesLimsTablaProps> = ({
@@ -55,6 +57,7 @@ const OrdenesLimsTabla: React.FC<OrdenesLimsTablaProps> = ({
   onObraSocialSaved,
   modoEntrega = false,
   mostrarIndiceDia = false,
+  determinacionResaltada,
 }) => {
   const [obraSocialRow, setObraSocialRow] = useState<PendientePedidoRow | null>(null);
 
@@ -124,6 +127,15 @@ const OrdenesLimsTabla: React.FC<OrdenesLimsTablaProps> = ({
                     <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 0.5 }}>
                       {r.tipos_muestra_display || r.muestra_nombre}
                     </Typography>
+                  ) : null}
+                  {r.tipo === 'LAB_CLINICO' && determinacionResaltada ? (
+                    <Chip
+                      size="small"
+                      color="success"
+                      variant="outlined"
+                      label={`Contiene ${determinacionResaltada}`}
+                      sx={{ mt: 0.5, height: 22 }}
+                    />
                   ) : null}
                 </TableCell>
                 <TableCell>

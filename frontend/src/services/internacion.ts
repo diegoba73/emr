@@ -257,10 +257,16 @@ export interface RevistaEvolucionItem {
   observaciones?: string | null;
 }
 
+/** Dónde se pidió la orden (guardia, internación o ambulatorio previo). */
+export type RevistaAmbitoPedido = 'GUARDIA' | 'INTERNACION' | 'AMBULATORIO';
+
 export interface RevistaLabItem {
   id: number;
   numero: string | null;
   estado: string;
+  origen_solicitud?: string | null;
+  origen_display?: string | null;
+  ambito?: RevistaAmbitoPedido;
   fecha_solicitud: string | null;
   /** YYYY-MM-DD — día de extracción; hoy y mañana no colisionan. */
   fecha_programada_toma?: string | null;
@@ -305,6 +311,9 @@ export interface RevistaMicroItem {
   id: number;
   numero: string | null;
   estado: string;
+  origen_solicitud?: string | null;
+  origen_display?: string | null;
+  ambito?: RevistaAmbitoPedido;
   fecha_solicitud: string | null;
   fecha_programada_toma?: string | null;
   es_de_hoy: boolean;

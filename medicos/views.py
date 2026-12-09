@@ -27,6 +27,19 @@ _ROLES_ESCRITURA_MEDICO = frozenset(
 )
 
 
+def _puede_gestionar_medico(user) -> bool:
+    """Alta/edición de ficha y bytes de firma: admin/secretaría/lab/bio (+ staff EMR)."""
+    if getattr(user, "is_superuser", False):
+        return True
+    role = get_normalized_role(user)
+    if role in _ROLES_ESCRITURA_MEDICO:
+        return True
+    # Staff administrativo (no operadores LIMS que a veces tienen is_staff).
+    if getattr(user, "is_staff", False) and role not in ROLES_LIMS_OPERADOR:
+        return True
+    return False
+
+
 class CanWriteMedico(IsAuthenticated):
     """Lectura autenticada; alta/edición para admin/secretaría/lab/bio (y staff EMR)."""
 
@@ -35,16 +48,21 @@ class CanWriteMedico(IsAuthenticated):
             return False
         if request.method in ("GET", "HEAD", "OPTIONS"):
             return True
-        user = request.user
-        if getattr(user, "is_superuser", False):
-            return True
-        role = get_normalized_role(user)
-        if role in _ROLES_ESCRITURA_MEDICO:
-            return True
-        # Staff administrativo (no operadores LIMS que a veces tienen is_staff).
-        if getattr(user, "is_staff", False) and role not in ROLES_LIMS_OPERADOR:
-            return True
-        return False
+        return _puede_gestionar_medico(request.user)
+
+
+class CanDownloadFirmaMedico(IsAuthenticated):
+    """
+    Descarga de bytes de firma: solo operadores que gestionan médicos.
+
+    No hereda el GET abierto de CanWriteMedico (catálogo para turnos/pedidos).
+    Pacientes y roles sin gestión de ficha → 403 aunque vean el listado.
+    """
+
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        return _puede_gestionar_medico(request.user)
 
 
 class MedicoViewSet(viewsets.ModelViewSet):
@@ -55,6 +73,7 @@ class MedicoViewSet(viewsets.ModelViewSet):
     - Lectura (list, retrieve): autenticados
     - Create/update: admin, secretaría, laboratorio, bioquímico (+ staff EMR)
     - Destroy: solo admin / superuser / staff EMR (no lab/bio)
+    - Descarga de firma: mismos roles de escritura (no paciente ni GET genérico)
     """
 
     queryset = Medico.objects.select_related("especialidad", "user").all()
@@ -93,7 +112,12 @@ class MedicoViewSet(viewsets.ModelViewSet):
         serializer.save()
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    @action(detail=True, methods=["get"], url_path="firma/download")
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path="firma/download",
+        permission_classes=[CanDownloadFirmaMedico],
+    )
     def firma_download(self, request, pk=None):
         """Descarga autenticada de la firma (sin exponer /media/), patrón C6.2."""
         from api.views import _clinical_file_download_response

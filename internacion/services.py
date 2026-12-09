@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -12,6 +13,9 @@ from django.utils import timezone
 from turnos.models import Atencion, EvolucionInternacion
 
 logger = logging.getLogger(__name__)
+
+# Ventana de análisis ambulatorios previos al ingreso que se muestran en la cama.
+LAB_AMBULATORIO_DIAS_PREVIOS_INGRESO = 180
 
 
 class InternacionClinicalError(Exception):
@@ -155,10 +159,10 @@ class InternacionClinicalService:
         from laboratorio.models import SolicitudExamen
         from laboratorio.models_microbiologia import EstudioMicrobiologia
         from laboratorio.origen_solicitud import (
-            AMBULATORIO_CEHTA,
-            AMBULATORIO_ICPL,
-            EXTERNO_CEHTA,
-            EXTERNO_ICPL,
+            GUARDIA,
+            ORIGENES_AMBULATORIO,
+            es_origen_ambulatorio,
+            label_origen_solicitud,
         )
         from laboratorio.solicitud_resumen_informe import (
             PREFETCH_SOLICITUD_RESUMEN_INFORME,
@@ -170,6 +174,17 @@ class InternacionClinicalService:
         inicio = internacion.fecha_ingreso
         fin = internacion.fecha_alta
         paciente_id = internacion.paciente_id
+        # Derivación guardia→cama: el episodio clínico empieza en la atención de origen.
+        # Los pedidos hechos en guardia suelen tener fecha_solicitud < fecha_ingreso.
+        atencion_origen_id = internacion.atencion_origen_id
+        if atencion_origen_id:
+            atencion_origen = getattr(internacion, 'atencion_origen', None)
+            if atencion_origen is None:
+                from turnos.models import Atencion as AtencionModel
+                atencion_origen = AtencionModel.objects.filter(pk=atencion_origen_id).first()
+            fecha_admision_origen = getattr(atencion_origen, 'fecha_admision', None)
+            if fecha_admision_origen and (inicio is None or fecha_admision_origen < inicio):
+                inicio = fecha_admision_origen
 
         evoluciones_qs = (
             EvolucionInternacion.objects.filter(atencion__internacion_id=internacion.pk)
@@ -179,20 +194,39 @@ class InternacionClinicalService:
         evoluciones = [InternacionClinicalService._serialize_evolucion(e) for e in evoluciones_qs]
         evo_hoy = InternacionClinicalService.obtener_evolucion_diaria_hoy(internacion.pk)
 
-        origenes_no_internacion = {
-            AMBULATORIO_CEHTA,
-            AMBULATORIO_ICPL,
-            EXTERNO_CEHTA,
-            EXTERNO_ICPL,
-        }
+        inicio_ambulatorio = (
+            inicio - timedelta(days=LAB_AMBULATORIO_DIAS_PREVIOS_INGRESO) if inicio else None
+        )
+
+        def _ambito_origen(origen: str | None) -> str:
+            if es_origen_ambulatorio(origen):
+                return 'AMBULATORIO'
+            if origen == GUARDIA:
+                return 'GUARDIA'
+            return 'INTERNACION'
+
+        def _scope_pedidos(campo_fecha: str, extra_origen: Q) -> Q:
+            """Guardia/internación del episodio + ambulatorio reciente del paciente."""
+            episodio = Q(**{f'{campo_fecha}__gte': inicio}) if inicio else Q(pk__in=[])
+            ambulatorio = (
+                Q(**{f'{campo_fecha}__gte': inicio_ambulatorio}) if inicio_ambulatorio else Q(pk__in=[])
+            )
+            if fin:
+                episodio &= Q(**{f'{campo_fecha}__lte': fin})
+                ambulatorio &= Q(**{f'{campo_fecha}__lte': fin})
+            es_amb = Q(origen_solicitud__in=ORIGENES_AMBULATORIO)
+            return ((episodio | extra_origen) & ~es_amb) | (ambulatorio & es_amb)
+
+        vinculo_origen = (
+            Q(consulta_hc__atencion_id=atencion_origen_id) if atencion_origen_id else Q(pk__in=[])
+        )
         lab_qs = (
-            SolicitudExamen.objects.filter(paciente_id=paciente_id, fecha_solicitud__gte=inicio)
-            .exclude(origen_solicitud__in=origenes_no_internacion)
+            SolicitudExamen.objects.filter(paciente_id=paciente_id)
+            .filter(_scope_pedidos('fecha_solicitud', vinculo_origen))
             .prefetch_related(*PREFETCH_SOLICITUD_RESUMEN_INFORME)
             .order_by('-fecha_solicitud')
+            .distinct()
         )
-        if fin:
-            lab_qs = lab_qs.filter(fecha_solicitud__lte=fin)
 
         estados_con_resultado = {'INFORMADO_PARCIAL', 'LISTO_PARA_VALIDAR', 'FINALIZADO'}
         laboratorio = []
@@ -211,6 +245,9 @@ class InternacionClinicalService:
                 'id': sol.pk,
                 'numero': sol.numero,
                 'estado': sol.estado,
+                'origen_solicitud': sol.origen_solicitud,
+                'origen_display': label_origen_solicitud(sol.origen_solicitud),
+                'ambito': _ambito_origen(sol.origen_solicitud),
                 'fecha_solicitud': fecha.isoformat() if fecha else None,
                 'fecha_programada_toma': (
                     fecha_prog.isoformat() if fecha_prog else None
@@ -228,18 +265,14 @@ class InternacionClinicalService:
                 'resultados': resultados,
             })
 
-        # Pedidos de microbiología del episodio (misma ventana / filtro de origen).
         micro_qs = (
-            EstudioMicrobiologia.objects.filter(
-                paciente_id=paciente_id, created_at__gte=inicio
-            )
-            .exclude(origen_solicitud__in=origenes_no_internacion)
+            EstudioMicrobiologia.objects.filter(paciente_id=paciente_id)
+            .filter(_scope_pedidos('created_at', vinculo_origen))
             .select_related('tipo_cultivo', 'tipo_muestra_micro')
             .prefetch_related('informes')
             .order_by('-created_at')
+            .distinct()
         )
-        if fin:
-            micro_qs = micro_qs.filter(created_at__lte=fin)
 
         microbiologia = []
         for est_micro in micro_qs:
@@ -263,6 +296,9 @@ class InternacionClinicalService:
                 'id': est_micro.pk,
                 'numero': est_micro.numero,
                 'estado': est_micro.estado,
+                'origen_solicitud': est_micro.origen_solicitud,
+                'origen_display': label_origen_solicitud(est_micro.origen_solicitud),
+                'ambito': _ambito_origen(est_micro.origen_solicitud),
                 'fecha_solicitud': fecha.isoformat() if fecha else None,
                 'fecha_programada_toma': (
                     fecha_prog.isoformat() if fecha_prog else None
@@ -276,19 +312,26 @@ class InternacionClinicalService:
                 'tiene_informe_final': tiene_final,
             })
 
-        est_filter = Q(paciente_id=paciente_id)
         if inicio:
-            est_filter &= Q(fecha_solicitud__gte=inicio) | Q(
+            est_scope = Q(fecha_solicitud__gte=inicio) | Q(
                 fecha_solicitud__isnull=True, created_at__gte=inicio
             )
+        else:
+            est_scope = Q(pk__in=[])
         if fin:
-            est_filter &= Q(fecha_solicitud__lte=fin) | Q(
+            est_scope &= Q(fecha_solicitud__lte=fin) | Q(
                 fecha_solicitud__isnull=True, created_at__lte=fin
             )
+        if atencion_origen_id:
+            est_scope = est_scope | Q(atencion_id=atencion_origen_id) | Q(
+                consulta_hc__atencion_id=atencion_origen_id
+            )
         est_qs = (
-            EstudioComplementario.objects.filter(est_filter)
+            EstudioComplementario.objects.filter(paciente_id=paciente_id)
+            .filter(est_scope)
             .select_related('tipo_estudio')
             .order_by('-fecha_solicitud', '-id')
+            .distinct()
         )
 
         estudios = []

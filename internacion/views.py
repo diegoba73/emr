@@ -539,7 +539,13 @@ class InternacionViewSet(viewsets.ModelViewSet):
         """Insumos para revista de sala: evoluciones SOAP, laboratorio y estudios."""
         internacion = self.get_object()
         internacion = Internacion.objects.select_related(
-            'paciente', 'medico', 'cama', 'cama__sector', 'diagnostico_cie', 'tipo_dieta'
+            'paciente',
+            'medico',
+            'cama',
+            'cama__sector',
+            'diagnostico_cie',
+            'tipo_dieta',
+            'atencion_origen',
         ).get(pk=internacion.pk)
         return Response(InternacionClinicalService.construir_contexto_revista(internacion))
 

@@ -252,7 +252,11 @@ def _acomp_eab_excluidos_de_tubo(solicitud: SolicitudExamen, examenes) -> frozen
     Acompañamientos que con EAB (estándar o quirófano) **no** abren tubo propio:
     se informan en la jeringa de gases (mismo analizador).
 
-    - Siempre (si hay gases): Na/K/Cl, CA_ION, GLU, LACT (+ legacy).
+    - Siempre (si hay gases): Na/K/Cl, CA_ION, GLU (suero) — se omiten del
+      agrupado de tubos y se anclan a la jeringa en el mapa ensayo→muestra.
+    - LACT / LACPLA / legacy CAIE/CAIISE: **no** van aquí; pasan por el bucle
+      de ``resolver_tubos_para_solicitud`` y ``_remap_heparina_suelta_a_jeringa_eab``
+      para figurar en ``TuboOrdenGrupo.examenes`` sin etiqueta heparina extra.
     - HTO: también en jeringa salvo hemograma real (panel o más componentes),
       que sí justifica EDTA.
     - Sin EAB en la orden: no excluye nada → el ionograma solo sigue en suero.
@@ -273,15 +277,9 @@ def _acomp_eab_excluidos_de_tubo(solicitud: SolicitudExamen, examenes) -> frozen
     except Exception:
         paneles = set()
 
-    # Paquete del equipo de gases: nunca suero/heparina suelta propios con EAB.
-    excluir: set[str] = set(
-        codigos
-        & (
-            _CODIGOS_IONO_ACOMP_EAB
-            | frozenset({"GLU"})
-            | _CODIGOS_HEPARINA_COMPARTEN_EAB
-        )
-    )
+    # Paquete suero del equipo de gases: nunca tubo suero propio con EAB.
+    # Heparina suelta (LACT/…) se remapea en el agrupado, no se excluye.
+    excluir: set[str] = set(codigos & (_CODIGOS_IONO_ACOMP_EAB | frozenset({"GLU"})))
 
     # HTO de acompañamiento: no EDTA propio sin hemograma real.
     if "HTO" in codigos:

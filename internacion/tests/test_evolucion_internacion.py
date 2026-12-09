@@ -247,10 +247,12 @@ class EvolucionInternacionTestCase(APITestCase):
         self.assertEqual(response.data['paciente_id'], self.paciente.pk)
         self.assertIsNotNone(response.data['evolucion_hoy'])
         self.assertEqual(response.data['evolucion_hoy']['analisis'], 'Mejora clínica')
-        self.assertEqual(len(response.data['laboratorio']), 1)
-        self.assertEqual(response.data['laboratorio'][0]['id'], solicitud.pk)
-        self.assertTrue(response.data['laboratorio'][0]['es_de_hoy'])
-        lab = response.data['laboratorio'][0]
+        labs_por_id = {item['id']: item for item in response.data['laboratorio']}
+        self.assertEqual(set(labs_por_id), {solicitud.pk, ambulatoria.pk})
+        self.assertEqual(labs_por_id[ambulatoria.pk]['ambito'], 'AMBULATORIO')
+        lab = labs_por_id[solicitud.pk]
+        self.assertEqual(lab['ambito'], 'INTERNACION')
+        self.assertTrue(lab['es_de_hoy'])
         self.assertIn('fecha_programada_toma', lab)
         self.assertEqual(
             lab['fecha_programada_toma'],
@@ -263,12 +265,136 @@ class EvolucionInternacionTestCase(APITestCase):
         self.assertEqual(lab['resultados'][0]['tipo_examen'], tipo_examen.id)
         self.assertEqual(lab['resultados'][0]['tipo_examen_codigo'], tipo_examen.codigo)
         self.assertEqual(lab['resultados'][0]['valor_obtenido'], '110')
-        self.assertEqual(len(response.data['microbiologia']), 1)
-        micro = response.data['microbiologia'][0]
-        self.assertEqual(micro['id'], estudio_micro.pk)
+        self.assertEqual(len(response.data['microbiologia']), 2)
+        micro = next(m for m in response.data['microbiologia'] if m['id'] == estudio_micro.pk)
+        self.assertEqual(micro['ambito'], 'INTERNACION')
         self.assertEqual(micro['estado'], 'PENDIENTE')
         self.assertEqual(micro['cultivo_nombre'], 'Urocultivo')
         self.assertEqual(len(response.data['estudios']), 1)
+
+    def test_contexto_revista_incluye_labs_de_guardia_al_derivar(self):
+        """Pedidos de la atención de guardia deben verse en la cama del mismo episodio."""
+        from datetime import timedelta
+
+        from historias_clinicas.models import Consulta, HistoriaClinica
+        from laboratorio.models import TipoMuestra, TipoExamen, SolicitudExamen
+        from laboratorio.origen_solicitud import GUARDIA
+
+        suffix = unique_suffix()
+        # setUp ya dejó al paciente internado: liberar para poder abrir guardia primero.
+        self.internacion.activo = False
+        self.internacion.fecha_alta = timezone.now()
+        self.internacion.save(update_fields=['activo', 'fecha_alta'])
+        self.cama.estado = 'DISPONIBLE'
+        self.cama.save(update_fields=['estado'])
+
+        atencion_guardia = Atencion.objects.create(
+            paciente=self.paciente,
+            medico_principal=self.medico,
+            contexto_atencion=Atencion.ContextoAtencion.GUARDIA,
+            tipo_atencion=Atencion.ContextoAtencion.GUARDIA,
+            estado_clinico=Atencion.EstadoClinico.ABIERTA,
+        )
+        Atencion.objects.filter(pk=atencion_guardia.pk).update(
+            fecha_admision=timezone.now() - timedelta(hours=6),
+        )
+        atencion_guardia.refresh_from_db()
+        hc, _ = HistoriaClinica.objects.get_or_create(paciente=self.paciente)
+        consulta = Consulta.objects.create(
+            historia_clinica=hc,
+            medico=self.medico,
+            atencion=atencion_guardia,
+            fecha_hora_consulta=atencion_guardia.fecha_admision,
+            motivo_consulta_detalle='Dolor precordial',
+        )
+        tipo_muestra = TipoMuestra.objects.create(
+            codigo=f'SGG{suffix}'[:20],
+            nombre='Sangre',
+        )
+        tipo_examen = TipoExamen.objects.create(
+            codigo=f'TRO{suffix}'[:20],
+            nombre='Troponina',
+            tipo_muestra_requerida=tipo_muestra,
+            precio=10,
+            activo=True,
+        )
+        solicitud_guardia = SolicitudExamen.objects.create(
+            paciente=self.paciente,
+            medico_interno=self.medico,
+            origen_solicitud=GUARDIA,
+            estado='EN_PROCESO',
+            consulta_hc=consulta,
+        )
+        solicitud_guardia.tipos_examen.add(tipo_examen)
+        SolicitudExamen.objects.filter(pk=solicitud_guardia.pk).update(
+            fecha_solicitud=timezone.now() - timedelta(hours=4),
+        )
+
+        internacion = Internacion.objects.create(
+            paciente=self.paciente,
+            cama=self.cama,
+            medico=self.medico,
+            diagnostico_ingreso='SCA',
+            activo=True,
+            atencion_origen=atencion_guardia,
+        )
+        self.cama.estado = 'OCUPADA'
+        self.cama.save(update_fields=['estado'])
+
+        self.client.force_authenticate(user=self.user)
+        url = f'/api/internacion/internaciones/{internacion.pk}/contexto-revista/'
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        labs_por_id = {item['id']: item for item in response.data['laboratorio']}
+        self.assertIn(solicitud_guardia.pk, labs_por_id)
+        self.assertEqual(labs_por_id[solicitud_guardia.pk]['ambito'], 'GUARDIA')
+
+    def test_contexto_revista_ambulatorio_solo_dentro_de_ventana(self):
+        from datetime import timedelta
+
+        from internacion.services import LAB_AMBULATORIO_DIAS_PREVIOS_INGRESO
+        from laboratorio.models import TipoMuestra, TipoExamen, SolicitudExamen
+        from laboratorio.origen_solicitud import AMBULATORIO_ICPL
+
+        suffix = unique_suffix()
+        tipo_muestra = TipoMuestra.objects.create(codigo=f'SNA{suffix}'[:20], nombre='Sangre')
+        tipo_examen = TipoExamen.objects.create(
+            codigo=f'TSH{suffix}'[:20],
+            nombre='TSH',
+            tipo_muestra_requerida=tipo_muestra,
+            precio=10,
+            activo=True,
+        )
+        ingreso = self.internacion.fecha_ingreso
+        reciente = SolicitudExamen.objects.create(
+            paciente=self.paciente,
+            medico_interno=self.medico,
+            origen_solicitud=AMBULATORIO_ICPL,
+            estado='FINALIZADO',
+        )
+        vieja = SolicitudExamen.objects.create(
+            paciente=self.paciente,
+            medico_interno=self.medico,
+            origen_solicitud=AMBULATORIO_ICPL,
+            estado='FINALIZADO',
+        )
+        for sol in (reciente, vieja):
+            sol.tipos_examen.add(tipo_examen)
+        SolicitudExamen.objects.filter(pk=reciente.pk).update(
+            fecha_solicitud=ingreso - timedelta(days=30),
+        )
+        SolicitudExamen.objects.filter(pk=vieja.pk).update(
+            fecha_solicitud=ingreso - timedelta(days=LAB_AMBULATORIO_DIAS_PREVIOS_INGRESO + 5),
+        )
+
+        self.client.force_authenticate(user=self.user)
+        url = f'/api/internacion/internaciones/{self.internacion.pk}/contexto-revista/'
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        labs_por_id = {item['id']: item for item in response.data['laboratorio']}
+        self.assertIn(reciente.pk, labs_por_id)
+        self.assertEqual(labs_por_id[reciente.pk]['ambito'], 'AMBULATORIO')
+        self.assertNotIn(vieja.pk, labs_por_id)
 
     def test_contexto_revista_orden_manana_no_es_de_hoy(self):
         from datetime import timedelta

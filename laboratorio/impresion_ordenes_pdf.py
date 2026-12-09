@@ -765,27 +765,46 @@ FIRMA_ADJ_MAX_W = FIRMA_ADJ_W
 FIRMA_ADJ_MAX_H = FIRMA_ADJ_H
 # Hueco entre base de la imagen y línea del nombre (evita solapado).
 FIRMA_PEDIDO_GAP_NOMBRE = 6 * mm
-_FIRMA_ALPHA_TRIM_MIN = 16
 _FIRMA_TRIM_PAD_PX = 8
 _FIRMA_RENDER_DPI = 200.0
 _FIRMA_ALPHA_INK_MIN = 18
 _FIRMA_ALPHA_BOOST = 1.85
 
 
-def _firma_trim_rgba(im):
-    """Recorta márgenes transparentes/claros; devuelve RGBA."""
+def _firma_mask_tinta(im):
+    """
+    Máscara de tinta visible: luminosidad oscura ∩ alfa suficiente.
+
+    - Blanco opaco → no tinta (aunque alfa=255).
+    - RGB negro con alfa 0 → no tinta (nunca convertir transparente en trazo).
+    - Trazo oscuro opaco o semitransparente → tinta.
+    - JPG/PNG opacos: alfa constante 255; manda la luminosidad.
+    """
     from PIL import ImageChops
 
     im = im.convert("RGBA")
     alpha = im.getchannel("A")
-    bbox = alpha.point(lambda p: 255 if p >= _FIRMA_ALPHA_TRIM_MIN else 0).getbbox()
-    if bbox is None:
-        rgb = im.convert("RGB")
-        mask = None
-        for band in rgb.split():
-            m = band.point(lambda p: 255 if p < 245 else 0)
-            mask = m if mask is None else ImageChops.lighter(mask, m)
-        bbox = mask.getbbox() if mask is not None else None
+    # Cualquier canal oscuro cuenta (sellos/tintado), no solo gris.
+    lum = None
+    for band in im.convert("RGB").split():
+        m = band.point(lambda p: 0 if p >= 245 else min(255, int((255 - p) * 1.2)))
+        lum = m if lum is None else ImageChops.lighter(lum, m)
+
+    def _alpha_gate(p: int) -> int:
+        if p < _FIRMA_ALPHA_INK_MIN:
+            return 0
+        return 255 if p >= 220 else min(255, int(p * _FIRMA_ALPHA_BOOST))
+
+    gate = alpha.point(_alpha_gate)
+    # multiply: hace falta oscuridad y cobertura; transparente anula RGB.
+    return ImageChops.multiply(lum, gate)
+
+
+def _firma_trim_rgba(im):
+    """Recorta márgenes sin tinta (misma máscara que el aplanado)."""
+    im = im.convert("RGBA")
+    mask = _firma_mask_tinta(im)
+    bbox = mask.getbbox() if mask is not None else None
     if bbox is None:
         return im
     x0, y0, x1, y1 = bbox
@@ -801,21 +820,11 @@ def _firma_trim_rgba(im):
 
 
 def _firma_opacar_trazo(im):
-    """Aplana alpha sobre blanco con trazo casi negro (evita firmas grises lavadas)."""
+    """Aplana sobre blanco: trazo oscuro; fondo claro (opaco o transparente)."""
     from PIL import Image
 
     im = im.convert("RGBA")
-    alpha = im.getchannel("A")
-
-    def _boost(p: int) -> int:
-        if p < _FIRMA_ALPHA_INK_MIN:
-            return 0
-        return 255 if p >= 220 else min(255, int(p * _FIRMA_ALPHA_BOOST))
-
-    mask = alpha.point(_boost)
-    if mask.getbbox() is None:
-        rgb = im.convert("L")
-        mask = rgb.point(lambda p: 0 if p >= 245 else min(255, int((255 - p) * 1.2)))
+    mask = _firma_mask_tinta(im)
     ink = Image.new("RGB", im.size, (20, 20, 20))
     bg = Image.new("RGB", im.size, (255, 255, 255))
     return Image.composite(ink, bg, mask)

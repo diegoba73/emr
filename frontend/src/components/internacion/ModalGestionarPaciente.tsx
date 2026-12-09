@@ -40,6 +40,8 @@ import { formatFechaHoraDisplay } from '../../utils/dateFieldFormat';
 import { origenLimsDesdeSectorInternacion } from '../../utils/limsOrigenSolicitud';
 import AtencionDetailDrawer from '../../modules/atenciones/components/AtencionDetailDrawer';
 import RevistaInternacionWorkspace from './RevistaInternacionWorkspace';
+import InternacionLaboratorioPanel from './InternacionLaboratorioPanel';
+import InternacionEstudiosPanel from './InternacionEstudiosPanel';
 import FormulariosHcInternacion from './FormulariosHcInternacion';
 
 const sectorNombreCama = (cama: Cama | null): string => {
@@ -664,8 +666,21 @@ const ModalGestionarPaciente: React.FC<ModalGestionarPacienteProps> = ({
   const atencionHoyId = revistaContexto?.evolucion_hoy?.atencion_id ?? null;
 
   return (
-    <Dialog open={open} onClose={isEditing ? undefined : onClose} maxWidth="xl" fullWidth>
-      <DialogTitle>
+    <Dialog
+      open={open}
+      onClose={isEditing ? undefined : onClose}
+      maxWidth="xl"
+      fullWidth
+      PaperProps={{
+        sx: {
+          height: { xs: '100%', sm: '90vh' },
+          maxHeight: { xs: '100%', sm: '90vh' },
+          display: 'flex',
+          flexDirection: 'column',
+        },
+      }}
+    >
+      <DialogTitle sx={{ flexShrink: 0 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Typography variant="h6">
             Gestionar Paciente - {cama.nombre} ({typeof cama.sector === 'object' ? cama.sector.nombre : cama.sector_nombre || 'N/A'})
@@ -687,13 +702,17 @@ const ModalGestionarPaciente: React.FC<ModalGestionarPacienteProps> = ({
       <Tabs
         value={tab}
         onChange={(_e, value) => setTab(value)}
-        sx={{ px: 3, borderBottom: 1, borderColor: 'divider' }}
+        variant="scrollable"
+        allowScrollButtonsMobile
+        sx={{ px: 3, borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}
       >
         <Tab label="Datos del paciente" />
         <Tab label="Formularios HC" />
         <Tab label="Revista de sala" />
+        <Tab label="Laboratorio" />
+        <Tab label="Estudios" />
       </Tabs>
-      <DialogContent>
+      <DialogContent sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {loadingData ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
             <CircularProgress />
@@ -1130,14 +1149,10 @@ const ModalGestionarPaciente: React.FC<ModalGestionarPacienteProps> = ({
                 error={revistaError}
                 canOperateClinica={canOperateClinica && !isEditing}
                 canWriteSoap={canWriteSoap && !isEditing}
-                canPedirLaboratorioEstudios={canWriteSoap && !isEditing}
                 canWriteEnfermeria={canWriteEnfermeria && !isEditing}
                 canWriteKinesiologia={canWriteKinesiologia && !isEditing}
                 atencionHoyId={atencionHoyId}
                 ensuringAtencion={loading}
-                paciente={pacienteSeleccionado}
-                medicoId={internacion?.medico ?? editedData.medico ?? null}
-                origenLimsInicial={origenLimsDesdeSectorInternacion(sectorNombreCama(cama))}
                 onEnsureAtencion={ensureRevistaAtencion}
                 onRefresh={() => {
                   if (internacionIdActual) {
@@ -1158,10 +1173,43 @@ const ModalGestionarPaciente: React.FC<ModalGestionarPacienteProps> = ({
                 }
               />
             )}
+
+            {tab === 3 && (
+              <InternacionLaboratorioPanel
+                contexto={revistaContexto}
+                loading={loadingRevista}
+                error={revistaError}
+                canPedir={canWriteSoap && !isEditing}
+                paciente={pacienteSeleccionado}
+                medicoId={internacion?.medico ?? editedData.medico ?? null}
+                origenLimsInicial={origenLimsDesdeSectorInternacion(sectorNombreCama(cama))}
+                onRefresh={() => {
+                  if (internacionIdActual) {
+                    loadRevistaContexto(internacionIdActual);
+                  }
+                }}
+              />
+            )}
+
+            {tab === 4 && (
+              <InternacionEstudiosPanel
+                contexto={revistaContexto}
+                loading={loadingRevista}
+                error={revistaError}
+                canPedir={canWriteSoap && !isEditing}
+                paciente={pacienteSeleccionado}
+                medicoId={internacion?.medico ?? editedData.medico ?? null}
+                onRefresh={() => {
+                  if (internacionIdActual) {
+                    loadRevistaContexto(internacionIdActual);
+                  }
+                }}
+              />
+            )}
           </>
         )}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ flexShrink: 0 }}>
         {isEditing ? (
           <>
             <Button
