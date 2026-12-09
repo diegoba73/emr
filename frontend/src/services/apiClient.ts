@@ -3,7 +3,7 @@
  * Garantiza configuración consistente de CSRF, credenciales y manejo de errores.
  */
 import axios, { AxiosInstance } from 'axios';
-import { getCSRFToken } from '../utils/csrf';
+import { ensureCSRFToken } from '../utils/csrf';
 import { resolveApiBaseUrl } from './apiBaseUrl';
 
 const API_BASE_URL = resolveApiBaseUrl();
@@ -37,15 +37,8 @@ apiClient.interceptors.request.use(
     }
     const method = (config.method || '').toLowerCase();
     if (['post', 'put', 'patch', 'delete'].includes(method)) {
-      let csrfToken = getCSRFToken();
-      if (!csrfToken) {
-        try {
-          await fetch(`${API_BASE_URL}/`, { method: 'GET', credentials: 'include' });
-          csrfToken = getCSRFToken();
-        } catch (error) {
-          console.warn('No se pudo obtener el token CSRF:', error);
-        }
-      }
+      // Los interceptores de request corren en orden inverso: aquí baseURL aún no fue re-apuntado.
+      const csrfToken = await ensureCSRFToken(resolveApiBaseUrl() || config.baseURL || API_BASE_URL);
       if (csrfToken) {
         config.headers['X-CSRFToken'] = csrfToken;
       }

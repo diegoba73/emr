@@ -36,6 +36,7 @@ export default function MisTurnos() {
   const [error, setError] = useState('');
   const [fecha, setFecha] = useState(dateKey(new Date()));
   const [porDia, setPorDia] = useState(user?.rol === 'medico');
+  const rol = user?.rol;
 
   const refresh = useCallback(async (opts?: { silent?: boolean }) => {
     setNow(Date.now());
@@ -47,7 +48,7 @@ export default function MisTurnos() {
       if (puedeTurnos) {
         setTurnos(await allPages<Turno>('/turnos/'));
       }
-      if (user?.rol === 'paciente') {
+      if (rol === 'paciente') {
         setRecepcionHoy(await api<RecepcionHoy>('/recepcion/hoy/'));
       } else {
         setRecepcionHoy(null);
@@ -59,7 +60,7 @@ export default function MisTurnos() {
     } finally {
       if (!opts?.silent) setLoading(false);
     }
-  }, [puedeTurnos, user?.rol]);
+  }, [puedeTurnos, rol]);
 
   useFocusEffect(
     useCallback(() => {

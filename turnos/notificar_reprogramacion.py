@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 from dataclasses import dataclass
 from datetime import timezone as dt_timezone
 from typing import Any
@@ -17,6 +16,8 @@ from zoneinfo import ZoneInfo
 import requests
 from django.conf import settings
 from django.utils import timezone
+
+from core.telefonos import normalize_whatsapp_phone
 
 logger = logging.getLogger(__name__)
 
@@ -39,17 +40,7 @@ class NotificacionReprogramacion:
         }
 
 
-def _normalize_whatsapp_phone(telefono: str | None) -> str | None:
-    if not telefono:
-        return None
-    digits = re.sub(r'\D', '', telefono)
-    if not digits:
-        return None
-    if digits.startswith('0'):
-        digits = '54' + digits[1:]
-    elif len(digits) <= 10 and not digits.startswith('54'):
-        digits = '54' + digits
-    return digits
+_normalize_whatsapp_phone = normalize_whatsapp_phone
 
 
 def _enlace_whatsapp_web(telefono: str, mensaje: str) -> str:

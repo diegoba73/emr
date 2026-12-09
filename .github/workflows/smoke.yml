@@ -41,6 +41,9 @@ jobs:
       - name: Django system check
         run: python manage.py check
 
+      - name: Redefiniciones def/class en el mismo ámbito
+        run: python scripts/check_redefiniciones.py
+
       - name: Pytest smoke — usuarios + auditoria
         run: pytest usuarios/tests/ auditoria/tests/ -q
 

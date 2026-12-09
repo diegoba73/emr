@@ -2,6 +2,7 @@
  * Servicio para gestión de infraestructura de internación (Sectores y Camas)
  */
 import { api } from './apiService';
+import { fetchAllItems } from './pagination';
 import { Sector, Cama, InternacionCama, TipoDieta } from '../types';
 
 // Tipo para respuestas paginadas de la API
@@ -21,9 +22,7 @@ interface PaginatedResponse<T> {
  */
 export const getSectores = async (): Promise<Sector[]> => {
   try {
-    const response = await api.get<Sector[] | PaginatedResponse<Sector>>('/internacion/sectores/');
-    const data = response.data as PaginatedResponse<Sector> | Sector[];
-    return (data as PaginatedResponse<Sector>).results || (data as Sector[]);
+    return await fetchAllItems<Sector>('/internacion/sectores/');
   } catch (error) {
     console.error('Error fetching sectores:', error);
     throw error;
@@ -77,12 +76,7 @@ export const deleteSector = async (id: number): Promise<void> => {
  */
 export const getCamas = async (sector?: string | number): Promise<Cama[]> => {
   try {
-    const url = sector 
-      ? `/internacion/camas/?sector=${sector}`
-      : '/internacion/camas/';
-    const response = await api.get<Cama[] | PaginatedResponse<Cama>>(url);
-    const data = response.data as PaginatedResponse<Cama> | Cama[];
-    return (data as PaginatedResponse<Cama>).results || (data as Cama[]);
+    return await fetchAllItems<Cama>('/internacion/camas/', sector ? { sector } : undefined);
   } catch (error) {
     console.error('Error fetching camas:', error);
     throw error;
@@ -173,9 +167,7 @@ export const deleteCama = async (id: number): Promise<void> => {
  */
 export const getInternacionesActivas = async (): Promise<InternacionCama[]> => {
   try {
-    const response = await api.get<InternacionCama[] | PaginatedResponse<InternacionCama>>('/internacion/internaciones/');
-    const data = response.data as PaginatedResponse<InternacionCama> | InternacionCama[];
-    return (data as PaginatedResponse<InternacionCama>).results || (data as InternacionCama[]);
+    return await fetchAllItems<InternacionCama>('/internacion/internaciones/');
   } catch (error) {
     console.error('Error fetching internaciones activas:', error);
     throw error;

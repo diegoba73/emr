@@ -27,11 +27,15 @@ export function useLiveRefresh(
     revisionIntervalMs = TURNOS_REVISION_INTERVAL_MS,
   } = options || {};
   const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
   const getRevisionRef = useRef(getRevision);
-  getRevisionRef.current = getRevision;
   const inFlight = useRef(false);
   const lastRevision = useRef<string | null>(null);
+
+  // Antes del efecto de polling: en el mismo commit los refs ya tienen el último callback.
+  useEffect(() => {
+    refreshRef.current = refresh;
+    getRevisionRef.current = getRevision;
+  });
 
   useEffect(() => {
     if (!enabled) return;

@@ -21,6 +21,9 @@ export DB_NAME=:memory:
 echo "==> Backend: manage.py check"
 "$PYTHON" manage.py check
 
+echo "==> Backend: redefiniciones def/class"
+"$PYTHON" scripts/check_redefiniciones.py
+
 echo "==> Backend: pytest usuarios/tests/ auditoria/tests/"
 "$PYTHON" -m pytest usuarios/tests/ auditoria/tests/ -q
 

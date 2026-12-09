@@ -19,45 +19,19 @@ import {
 } from '../types';
 import { apiClient as api, API_BASE_URL } from './apiClient';
 import { getSafeApiErrorMessage } from '../utils/apiError';
+import { fetchAllItems, toApiRelativeUrl } from './pagination';
 
-/**
- * Normaliza una URL absoluta a una ruta relativa para usar con la instancia de api
- * que ya tiene baseURL configurado. Evita duplicar /api/ en la URL.
- * 
- * @param url - URL absoluta o relativa (ej: 'http://localhost:8000/api/medicos/?page=2')
- * @returns Ruta relativa (ej: '/medicos/?page=2')
- */
-const normalizeUrl = (url: string): string => {
-  if (!url) return '';
-
-  // DRF "next" suele ser absoluto (http://backend:8000/api/... o el host público).
-  // Con REACT_APP_API_URL=/api hay que quedarse solo con pathname+search.
-  let pathPart = url;
-  if (pathPart.startsWith('http://') || pathPart.startsWith('https://')) {
-    try {
-      const parsed = new URL(pathPart);
-      pathPart = `${parsed.pathname}${parsed.search}`;
-    } catch {
-      // ignore parse errors; fall through
-    }
-  }
-
-  // baseURL del cliente ya incluye /api → quitar el prefijo /api
-  if (pathPart.startsWith('/api/') || pathPart === '/api') {
-    pathPart = pathPart.replace(/^\/api/, '') || '/';
-  }
-
-  if (!pathPart.startsWith('/')) {
-    pathPart = `/${pathPart}`;
-  }
-
-  return pathPart;
-};
+const normalizeUrl = toApiRelativeUrl;
 
 // Re-exportar la instancia api para compatibilidad
 export { api };
 
 // Pacientes
+/**
+ * @deprecated Sin consumidores. Devuelve solo la PRIMERA página (20 registros por defecto).
+ * Usar `apiService.getPacientes({ page, page_size, search })` de `api.ts` (sobre paginado)
+ * o `buscarPacientes` para búsqueda remota.
+ */
 export const getPacientes = async (): Promise<Paciente[]> => {
   try {
     const response = await api.get('/pacientes/');
@@ -117,30 +91,8 @@ export const deletePaciente = async (id: number): Promise<void> => {
 };
 
 // Médicos - SIEMPRE obtener TODOS los registros
-export const getMedicos = async (): Promise<Medico[]> => {
-  try {
-    const response = await api.get('/medicos/', { params: { page_size: 500 } });
-    // Si hay paginación, obtener todas las páginas
-    if (response.data.results) {
-      let allMedicos = [...response.data.results];
-      let nextUrl = response.data.next;
-      
-      // Obtener todas las páginas si existen
-      while (nextUrl) {
-        const relativeUrl = normalizeUrl(nextUrl);
-        const nextResponse = await api.get(relativeUrl);
-        allMedicos = [...allMedicos, ...nextResponse.data.results];
-        nextUrl = nextResponse.data.next;
-      }
-      
-      return allMedicos;
-    }
-    // Si no hay paginación, retornar directamente
-    return Array.isArray(response.data) ? response.data : [];
-  } catch (error) {
-    throw error;
-  }
-};
+export const getMedicos = async (): Promise<Medico[]> =>
+  fetchAllItems<Medico>('/medicos/', { page_size: 500 });
 
 // Turnos
 export const getTurnos = async (): Promise<Turno[]> => {
@@ -289,10 +241,7 @@ export const getArchivosMedicos = async (): Promise<ArchivoMedico[]> => {
 export const getArchivosPorPaciente = async (pacienteId: number): Promise<ArchivoMedico[]> => {
   try {
     // Usar parámetro paciente_id para compatibilidad
-    const response = await api.get(`/archivos-medicos/archivos/`, {
-      params: { paciente_id: pacienteId }
-    });
-    return response.data.results || response.data || [];
+    return await fetchAllItems<ArchivoMedico>('/archivos-medicos/archivos/', { paciente_id: pacienteId });
   } catch {
     throw new Error('No se pudieron cargar los archivos del paciente.');
   }
@@ -300,10 +249,7 @@ export const getArchivosPorPaciente = async (pacienteId: number): Promise<Archiv
 
 export const getArchivosPorConsulta = async (consultaId: number): Promise<ArchivoMedico[]> => {
   try {
-    const response = await api.get(`/archivos-medicos/archivos/`, {
-      params: { consulta: consultaId },
-    });
-    return response.data.results || response.data || [];
+    return await fetchAllItems<ArchivoMedico>('/archivos-medicos/archivos/', { consulta: consultaId });
   } catch {
     throw new Error('No se pudieron cargar los archivos de la consulta.');
   }
@@ -311,10 +257,7 @@ export const getArchivosPorConsulta = async (consultaId: number): Promise<Archiv
 
 export const getArchivosPorAtencion = async (atencionId: number): Promise<ArchivoMedico[]> => {
   try {
-    const response = await api.get(`/archivos-medicos/archivos/`, {
-      params: { atencion_id: atencionId },
-    });
-    return response.data.results || response.data || [];
+    return await fetchAllItems<ArchivoMedico>('/archivos-medicos/archivos/', { atencion_id: atencionId });
   } catch {
     throw new Error('No se pudieron cargar los archivos de la atención.');
   }
@@ -572,21 +515,8 @@ export const deleteMedico = async (id: number): Promise<void> => {
   }
 };
 
-export const getProfesionales = async (): Promise<import('../types').Profesional[]> => {
-  const response = await api.get('/profesionales/', { params: { page_size: 500 } });
-  if (response.data.results) {
-    let all = [...response.data.results];
-    let nextUrl = response.data.next;
-    while (nextUrl) {
-      const relativeUrl = normalizeUrl(nextUrl);
-      const nextResponse = await api.get(relativeUrl);
-      all = [...all, ...nextResponse.data.results];
-      nextUrl = nextResponse.data.next;
-    }
-    return all;
-  }
-  return response.data;
-};
+export const getProfesionales = async (): Promise<import('../types').Profesional[]> =>
+  fetchAllItems<import('../types').Profesional>('/profesionales/', { page_size: 500 });
 
 export const createProfesional = async (
   data: Partial<import('../types').Profesional> & { especialidad_id?: number }
@@ -608,25 +538,8 @@ export const deleteProfesional = async (id: number): Promise<void> => {
 };
 
 // Diagnósticos CIE-10 - CRUD (médicos y admin) - SIEMPRE obtener TODOS
-export const getDiagnosticosCIE10 = async (): Promise<DiagnosticoCIE10[]> => {
-  try {
-    const response = await api.get('/diagnosticos-cie10/');
-    // Si hay paginación, obtener todas las páginas
-    if (response.data.results) {
-      let allItems = [...response.data.results];
-      let nextUrl = response.data.next;
-      while (nextUrl) {
-        const nextResponse = await api.get(normalizeUrl(nextUrl));
-        allItems = [...allItems, ...nextResponse.data.results];
-        nextUrl = nextResponse.data.next;
-      }
-      return allItems;
-    }
-    return Array.isArray(response.data) ? response.data : [];
-  } catch (error) {
-    throw error;
-  }
-};
+export const getDiagnosticosCIE10 = async (): Promise<DiagnosticoCIE10[]> =>
+  fetchAllItems<DiagnosticoCIE10>('/diagnosticos-cie10/');
 
 // Búsqueda de diagnósticos CIE-10
 export const buscarDiagnosticosCIE10 = async (query: string): Promise<DiagnosticoCIE10[]> => {
@@ -684,25 +597,8 @@ export const deleteDiagnosticoCIE10 = async (id: number): Promise<void> => {
 };
 
 // Estudios Diagnósticos - CRUD (médicos y admin) - SIEMPRE obtener TODOS
-export const getEstudiosDiagnostico = async (): Promise<EstudioDiagnostico[]> => {
-  try {
-    const response = await api.get('/estudios-diagnosticos/');
-    // Si hay paginación, obtener todas las páginas
-    if (response.data.results) {
-      let allItems = [...response.data.results];
-      let nextUrl = response.data.next;
-      while (nextUrl) {
-        const nextResponse = await api.get(normalizeUrl(nextUrl));
-        allItems = [...allItems, ...nextResponse.data.results];
-        nextUrl = nextResponse.data.next;
-      }
-      return allItems;
-    }
-    return Array.isArray(response.data) ? response.data : [];
-  } catch (error) {
-    throw error;
-  }
-};
+export const getEstudiosDiagnostico = async (): Promise<EstudioDiagnostico[]> =>
+  fetchAllItems<EstudioDiagnostico>('/estudios-diagnosticos/');
 
 export const createEstudioDiagnostico = async (data: Partial<EstudioDiagnostico>): Promise<EstudioDiagnostico> => {
   try {
@@ -731,25 +627,8 @@ export const deleteEstudioDiagnostico = async (id: number): Promise<void> => {
 };
 
 // Procedimientos Catálogo - CRUD (médicos y admin) - SIEMPRE obtener TODOS
-export const getProcedimientosCatalogo = async (): Promise<ProcedimientoCatalogo[]> => {
-  try {
-    const response = await api.get('/procedimientos-catalogo/');
-    // Si hay paginación, obtener todas las páginas
-    if (response.data.results) {
-      let allItems = [...response.data.results];
-      let nextUrl = response.data.next;
-      while (nextUrl) {
-        const nextResponse = await api.get(normalizeUrl(nextUrl));
-        allItems = [...allItems, ...nextResponse.data.results];
-        nextUrl = nextResponse.data.next;
-      }
-      return allItems;
-    }
-    return Array.isArray(response.data) ? response.data : [];
-  } catch (error) {
-    throw error;
-  }
-};
+export const getProcedimientosCatalogo = async (): Promise<ProcedimientoCatalogo[]> =>
+  fetchAllItems<ProcedimientoCatalogo>('/procedimientos-catalogo/');
 
 export const createProcedimientoCatalogo = async (data: Partial<ProcedimientoCatalogo>): Promise<ProcedimientoCatalogo> => {
   try {
@@ -853,25 +732,8 @@ export const deleteCirugiaAbordaje = async (id: number) => {
 };
 
 // Medicamentos - CRUD (médicos y admin) - SIEMPRE obtener TODOS
-export const getMedicamentos = async (): Promise<Medicamento[]> => {
-  try {
-    const response = await api.get('/medicamentos/');
-    // Si hay paginación, obtener todas las páginas
-    if (response.data.results) {
-      let allItems = [...response.data.results];
-      let nextUrl = response.data.next;
-      while (nextUrl) {
-        const nextResponse = await api.get(normalizeUrl(nextUrl));
-        allItems = [...allItems, ...nextResponse.data.results];
-        nextUrl = nextResponse.data.next;
-      }
-      return allItems;
-    }
-    return Array.isArray(response.data) ? response.data : [];
-  } catch (error) {
-    throw error;
-  }
-};
+export const getMedicamentos = async (): Promise<Medicamento[]> =>
+  fetchAllItems<Medicamento>('/medicamentos/');
 
 export const createMedicamento = async (data: Partial<Medicamento>): Promise<Medicamento> => {
   try {
@@ -900,25 +762,8 @@ export const deleteMedicamento = async (id: number): Promise<void> => {
 };
 
 // Especialidades - CRUD (médicos y admin) - SIEMPRE obtener TODAS
-export const getEspecialidades = async (): Promise<Especialidad[]> => {
-  try {
-    const response = await api.get('/especialidades/');
-    // Si hay paginación, obtener todas las páginas
-    if (response.data.results) {
-      let allItems = [...response.data.results];
-      let nextUrl = response.data.next;
-      while (nextUrl) {
-        const nextResponse = await api.get(normalizeUrl(nextUrl));
-        allItems = [...allItems, ...nextResponse.data.results];
-        nextUrl = nextResponse.data.next;
-      }
-      return allItems;
-    }
-    return Array.isArray(response.data) ? response.data : [];
-  } catch (error) {
-    throw error;
-  }
-};
+export const getEspecialidades = async (): Promise<Especialidad[]> =>
+  fetchAllItems<Especialidad>('/especialidades/');
 
 export const createEspecialidad = async (data: Partial<Especialidad>): Promise<Especialidad> => {
   try {
@@ -947,24 +792,8 @@ export const deleteEspecialidad = async (id: number): Promise<void> => {
 };
 
 // Recursos físicos (consultorios, salas, hemodinamia, quirófanos) — solo admin escribe
-export const getRecursos = async (): Promise<Recurso[]> => {
-  try {
-    const response = await api.get('/recursos/', { params: { page_size: 500 } });
-    if (response.data.results) {
-      let allItems = [...response.data.results];
-      let nextUrl = response.data.next;
-      while (nextUrl) {
-        const nextResponse = await api.get(normalizeUrl(nextUrl));
-        allItems = [...allItems, ...nextResponse.data.results];
-        nextUrl = nextResponse.data.next;
-      }
-      return allItems;
-    }
-    return Array.isArray(response.data) ? response.data : [];
-  } catch (error) {
-    throw error;
-  }
-};
+export const getRecursos = async (): Promise<Recurso[]> =>
+  fetchAllItems<Recurso>('/recursos/', { page_size: 500 });
 
 export const createRecurso = async (data: Partial<Recurso>): Promise<Recurso> => {
   try {
@@ -994,17 +823,9 @@ export const deleteRecurso = async (id: number): Promise<void> => {
 };
 
 // Internación - Gestión de Camas
-export const getCamas = async (sector?: string): Promise<Cama[]> => {
-  try {
-    const url = sector 
-      ? `/internacion/camas/?sector=${sector}`
-      : '/internacion/camas/';
-    const response = await api.get(url);
-    return response.data.results || response.data;
-  } catch (error) {
-    throw error;
-  }
-};
+/** Todas las camas (de un sector si se indica); recorre páginas: el tablero no debe truncar. */
+export const getCamas = async (sector?: string): Promise<Cama[]> =>
+  fetchAllItems<Cama>('/internacion/camas/', sector ? { sector } : undefined);
 
 export const getCama = async (id: number): Promise<Cama> => {
   try {
@@ -1015,14 +836,8 @@ export const getCama = async (id: number): Promise<Cama> => {
   }
 };
 
-export const getSectores = async (): Promise<Sector[]> => {
-  try {
-    const response = await api.get('/internacion/sectores/');
-    return response.data.results || response.data;
-  } catch (error) {
-    throw error;
-  }
-};
+export const getSectores = async (): Promise<Sector[]> =>
+  fetchAllItems<Sector>('/internacion/sectores/');
 
 export const createInternacion = async (data: {
   paciente: number;
@@ -1062,14 +877,9 @@ export const getInternacion = async (id: number): Promise<InternacionCama> => {
   return response.data;
 };
 
-export const getInternaciones = async (params?: { paciente?: number; historico?: boolean }): Promise<InternacionCama[]> => {
-  try {
-    const response = await api.get('/internacion/internaciones/', { params });
-    return response.data.results || response.data;
-  } catch (error) {
-    throw error;
-  }
-};
+/** Internaciones activas, o el historial de un paciente; recorre todas las páginas. */
+export const getInternaciones = async (params?: { paciente?: number; historico?: boolean }): Promise<InternacionCama[]> =>
+  fetchAllItems<InternacionCama>('/internacion/internaciones/', params);
 
 export interface InternacionEvolucionesResponse {
   internacion_id: number;
@@ -1137,37 +947,5 @@ export const getTiposDocumento = async (): Promise<Array<{ value: string; label:
   }
 };
 
-export const getTiposExamen = async (): Promise<TipoExamen[]> => {
-  try {
-    
-    const response = await api.get('/laboratorio/tipos-examen/');
-    
-    
-    // Si hay paginación, obtener todas las páginas
-    if (response.data.results) {
-      
-      let allItems = [...response.data.results];
-      let nextUrl = response.data.next;
-      let pageCount = 1;
-      
-      while (nextUrl) {
-        pageCount++;
-        
-        // Normalizar la URL para evitar duplicar /api/
-        const relativeUrl = normalizeUrl(nextUrl);
-        
-        const nextResponse = await api.get(relativeUrl);
-        allItems = [...allItems, ...nextResponse.data.results];
-        nextUrl = nextResponse.data.next;
-      }
-      
-      return allItems;
-    }
-    
-    const result = Array.isArray(response.data) ? response.data : [];
-    return result;
-  } catch (error: unknown) {
-    const err = error as { message?: string; response?: { status?: number; data?: unknown } };
-    throw error;
-  }
-};
+export const getTiposExamen = async (): Promise<TipoExamen[]> =>
+  fetchAllItems<TipoExamen>('/laboratorio/tipos-examen/');

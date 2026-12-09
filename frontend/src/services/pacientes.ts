@@ -2,6 +2,7 @@ import { apiService } from './api';
 import { Paciente } from '../types';
 import { AxiosResponse } from 'axios';
 import { api } from './apiService';
+import { getApiErrorInfo, isDniValidationError } from './httpError';
 
 export interface PacienteFormData {
   nombre: string;
@@ -22,6 +23,23 @@ export interface PacientesResponse {
   next?: string | null;
   previous?: string | null;
   results: Paciente[];
+}
+
+/**
+ * Error de alta/edición: `DNI_DUPLICADO` si el backend rechazó el campo `dni` (400);
+ * si no, el mensaje del servidor. Siempre conserva `response`, `status` y `fieldErrors`.
+ */
+function rethrowPacienteError(error: any, fallback: string): Error {
+  const info = getApiErrorInfo(error);
+  const message = isDniValidationError(error)
+    ? 'DNI_DUPLICADO'
+    : error?.response?.data?.detail || error?.message || fallback;
+  return Object.assign(new Error(message), {
+    response: error?.response,
+    status: info.status,
+    code: info.code,
+    fieldErrors: info.fieldErrors,
+  });
 }
 
 /**
@@ -89,15 +107,7 @@ class PacientesService {
       const paciente = await apiService.createPaciente(data);
       return paciente;
     } catch (error: any) {
-      // Re-lanzar el error para que el componente pueda manejarlo
-      const errorMessage = error.response?.data?.detail || error.message || 'Error al crear paciente';
-      
-      // Si es un error de DNI duplicado, lanzar un error específico
-      if (error.response?.status === 400 && errorMessage.toLowerCase().includes('dni')) {
-        throw new Error('DNI_DUPLICADO');
-      }
-      
-      throw new Error(errorMessage);
+      throw rethrowPacienteError(error, 'Error al crear paciente');
     }
   }
 
@@ -112,14 +122,7 @@ class PacientesService {
       const paciente = await apiService.updatePaciente(id, data);
       return paciente;
     } catch (error: any) {
-      const errorMessage = error.response?.data?.detail || error.message || 'Error al actualizar paciente';
-      
-      // Si es un error de DNI duplicado, lanzar un error específico
-      if (error.response?.status === 400 && errorMessage.toLowerCase().includes('dni')) {
-        throw new Error('DNI_DUPLICADO');
-      }
-      
-      throw new Error(errorMessage);
+      throw rethrowPacienteError(error, 'Error al actualizar paciente');
     }
   }
 
@@ -140,9 +143,10 @@ export const pacientesService = new PacientesService();
 export default pacientesService;
 
 /**
- * Helper function to get pacientes using axios
+ * @deprecated Sin consumidores. Devuelve la respuesta cruda de UNA página (sobre paginado
+ * `{count,next,results}` aunque el tipo diga `Paciente[]`). Usar `apiService.getPacientes`
+ * (página explícita) o `apiService.buscarPacientes` (búsqueda remota).
  * @param all - For médicos, if true, gets all pacientes (uses ?all=true)
- * @returns Axios response with pacientes data
  */
 export const getPacientes = (all = false) => {
   const params = all ? { all: true } : {};

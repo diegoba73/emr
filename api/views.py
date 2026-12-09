@@ -1134,6 +1134,7 @@ class MedicamentoViewSet(viewsets.ModelViewSet):
 
 
 class TurnoViewSet(viewsets.ModelViewSet):
+    """ViewSet legacy (no enrutado en api/urls; activo: turnos.views.TurnoViewSet)."""
     queryset = Turno.objects.select_related('paciente', 'medico', 'recurso').prefetch_related('atencion', 'atencion__consulta_ambulatoria', 'atencion__registro_procedimiento', 'atencion__registro_quirurgico')
     serializer_class = TurnoSerializer
     permission_classes = [IsAuthenticated]  # Usuarios autenticados pueden acceder
@@ -1205,21 +1206,6 @@ class TurnoViewSet(viewsets.ModelViewSet):
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
 
-    def update(self, request, *args, **kwargs):
-        partial = kwargs.pop('partial', False)
-        instance = self.get_object()
-        serializer = self.get_serializer(instance, data=request.data, partial=partial)
-        serializer.is_valid(raise_exception=True)
-        try:
-            self.perform_update(serializer)
-        except PermissionDenied as e:
-            return Response({'error': str(e)}, status=status.HTTP_403_FORBIDDEN)
-        except ValidationError as e:
-            return Response(getattr(e, 'detail', {'error': str(e)}), status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            return Response({'error': f'Error interno actualizando turno: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(serializer.data)
-    
     def perform_create(self, serializer):
         """
         Restricciones para crear turnos:
@@ -2414,7 +2400,8 @@ class InternacionViewSet(viewsets.ModelViewSet):
                     queryset = queryset.none()
             elif rol_upper == 'ENFERMERIA':
                 # Enfermería puede ver todas las internaciones activas
-                queryset = queryset.filter(activo=True)
+                # (el modelo legacy no tiene ``activo``: usa ``estado``).
+                queryset = queryset.filter(estado='ACTIVA')
             elif rol_upper == 'ADMIN':
                 # Admins ven todas
                 pass
@@ -2440,23 +2427,25 @@ class InternacionViewSet(viewsets.ModelViewSet):
     def dar_alta(self, request, pk=None):
         """Dar alta a una internación"""
         internacion = self.get_object()
-        
-        if internacion.estado != 'ACTIVA':
-            return Response(
-                {'error': 'Solo se puede dar alta a internaciones activas'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        # Actualizar estado y fecha de alta
-        internacion.estado = 'ALTA_MEDICA'
-        internacion.fecha_alta = request.data.get('fecha_alta')
-        internacion.observaciones = request.data.get('observaciones', '')
-        internacion.save()
-        
-        # Liberar la cama
-        cama = internacion.cama
-        cama.estado = 'DISPONIBLE'
-        cama.save()
+
+        with transaction.atomic():
+            internacion = Internacion.objects.select_for_update().get(pk=internacion.pk)
+            if internacion.estado != 'ACTIVA':
+                return Response(
+                    {'error': 'Solo se puede dar alta a internaciones activas'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Actualizar estado y fecha de alta
+            internacion.estado = 'ALTA_MEDICA'
+            internacion.fecha_alta = request.data.get('fecha_alta')
+            internacion.observaciones = request.data.get('observaciones', '')
+            internacion.save()
+
+            # Liberar la cama
+            cama = internacion.cama
+            cama.estado = 'DISPONIBLE'
+            cama.save()
         
         serializer = self.get_serializer(internacion)
         return Response(serializer.data)

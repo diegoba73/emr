@@ -2,6 +2,12 @@
  * Hooks de React Query para turnos, pacientes y archivos médicos.
  * Extienden el uso de React Query (actualmente solo en atenciones) a otros dominios.
  * Permiten cache, refetch automático y estados de loading/error consistentes.
+ *
+ * Estado (auditoría 2026-12-09): `useTurnosQuery`, `usePacientesQuery` y `useArchivosMedicosQuery`
+ * no tienen consumidores. Leen UNA sola página (20 o hasta 1000) y `useTurnosQuery` hace polling
+ * propio: si se adoptan, no combinarlos con `DataContext.turnos`/`useLiveRefresh` en la misma
+ * pantalla (polling duplicado) y paginar con `services/pagination.ts`. Los `useInvalidate*` sí
+ * son seguros de usar.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiService } from '../services/api';

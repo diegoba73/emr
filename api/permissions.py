@@ -44,7 +44,29 @@ class LimsCatalogReadPermission(permissions.BasePermission):
         return False
 
 
-class LimsTipoMuestraCatalogPermission(permissions.BasePermission):
+class _LimsCatalogoLecturaEscrituraPermission(permissions.BasePermission):
+    """
+    Política común de catálogos LIMS: lectura por `_roles_read`; POST/PUT/PATCH por
+    `_roles_write`; DELETE denegado (salvo superuser). Cada subclase fija sus roles.
+    """
+
+    _roles_read = ROLES_LIMS_CATALOG_READ
+    _roles_write = ROLES_LIMS_WRITE
+
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated:
+            return False
+        if request.user.is_superuser:
+            return True
+        role = get_normalized_role(request.user)
+        if request.method in permissions.SAFE_METHODS:
+            return role in self._roles_read
+        if request.method in ('POST', 'PUT', 'PATCH'):
+            return role in self._roles_write
+        return False
+
+
+class LimsTipoMuestraCatalogPermission(_LimsCatalogoLecturaEscrituraPermission):
     """
     Catálogo de tipos de muestra LIMS (sangre, orina, etc.).
     Lectura: roles clínicos con acceso LIMS. Escritura: admin, laboratorio y bioquímico.
@@ -53,20 +75,8 @@ class LimsTipoMuestraCatalogPermission(permissions.BasePermission):
     _roles_read = ROLES_LIMS_CATALOG_READ
     _roles_write = ROLES_LIMS_WRITE
 
-    def has_permission(self, request, view):
-        if not request.user.is_authenticated:
-            return False
-        if request.user.is_superuser:
-            return True
-        role = get_normalized_role(request.user)
-        if request.method in permissions.SAFE_METHODS:
-            return role in self._roles_read
-        if request.method in ('POST', 'PUT', 'PATCH'):
-            return role in self._roles_write
-        return False
 
-
-class LimsTipoExamenCatalogPermission(permissions.BasePermission):
+class LimsTipoExamenCatalogPermission(_LimsCatalogoLecturaEscrituraPermission):
     """
     Catálogo de tipos de examen LIMS.
     Lectura: roles clínicos con acceso LIMS. Escritura: admin, laboratorio y bioquímico.
@@ -74,18 +84,6 @@ class LimsTipoExamenCatalogPermission(permissions.BasePermission):
 
     _roles_read = ROLES_LIMS_CATALOG_READ
     _roles_write = ROLES_LIMS_WRITE
-
-    def has_permission(self, request, view):
-        if not request.user.is_authenticated:
-            return False
-        if request.user.is_superuser:
-            return True
-        role = get_normalized_role(request.user)
-        if request.method in permissions.SAFE_METHODS:
-            return role in self._roles_read
-        if request.method in ('POST', 'PUT', 'PATCH'):
-            return role in self._roles_write
-        return False
 
 
 def usuario_puede_ver_solicitud_lims(user, solicitud) -> bool:
@@ -1217,7 +1215,7 @@ class LimsMuestraTransaccionalPermission(permissions.BasePermission):
         return False
 
 
-class LimsMicrobiologiaCatalogPermission(permissions.BasePermission):
+class LimsMicrobiologiaCatalogPermission(_LimsCatalogoLecturaEscrituraPermission):
     """
     Catálogo de microbiología (medios, microorganismos, antibióticos).
     Lectura: roles clínicos con acceso LIMS.
@@ -1227,18 +1225,6 @@ class LimsMicrobiologiaCatalogPermission(permissions.BasePermission):
 
     _roles_read = ROLES_LIMS_CATALOG_READ
     _roles_write = ROLES_LIMS_WRITE
-
-    def has_permission(self, request, view):
-        if not request.user.is_authenticated:
-            return False
-        if request.user.is_superuser:
-            return True
-        role = get_normalized_role(request.user)
-        if request.method in permissions.SAFE_METHODS:
-            return role in self._roles_read
-        if request.method in ("POST", "PUT", "PATCH"):
-            return role in self._roles_write
-        return False
 
 
 class LimsMicrobiologiaPermission(permissions.BasePermission):

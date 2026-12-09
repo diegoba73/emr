@@ -214,9 +214,11 @@ export default function NuevaOrdenLab() {
     }
   }, []);
 
-  useEffect(() => {
-    if (step === 'items') void loadCatalogo(contexto, searchCat);
-  }, [step, contexto, loadCatalogo]);
+  // Cada entrada al paso de ítems recarga el catálogo del contexto vigente.
+  const irAItems = (ctx: ContextoLab) => {
+    setStep('items');
+    void loadCatalogo(ctx, searchCat);
+  };
 
   const elegirPaciente = (p: PacienteLabMovil) => {
     setPaciente(p);
@@ -224,17 +226,16 @@ export default function NuevaOrdenLab() {
     const ids = new Set(contextosPermitidos.map((c) => c.id));
     const ctx = ids.has(sugerido) ? sugerido : contextosPermitidos[0]?.id || 'AMBULATORIO';
     setContexto(ctx);
-    setStep(soloAmbulatorio ? 'items' : 'contexto');
     setError('');
     setSelected({});
     setRestriccionesEnsayos({});
+    if (soloAmbulatorio) irAItems(ctx);
+    else setStep('contexto');
   };
 
   useEffect(() => {
-    if (!paciente?.id) {
-      setRestriccionesEnsayos({});
-      return;
-    }
+    // Sin paciente las restricciones ya están vacías (estado inicial; elegirPaciente las limpia).
+    if (!paciente?.id) return;
     const origen = CONTEXTO_A_ORIGEN[contexto] || 'AMBULATORIO_CEHTA';
     let cancelled = false;
     void api<Record<string, { bloqueado: boolean; mensaje: string | null }>>(
@@ -411,7 +412,7 @@ export default function NuevaOrdenLab() {
               ))}
             </View>
           </Card>
-          <Action title="Continuar" onPress={() => setStep('items')} />
+          <Action title="Continuar" onPress={() => irAItems(contexto)} />
           <Action title="Cambiar paciente" secondary onPress={() => setStep('paciente')} />
         </>
       )}
@@ -544,7 +545,7 @@ export default function NuevaOrdenLab() {
             />
           </Card>
           <Action title={busy ? 'Enviando…' : 'Enviar a laboratorio'} disabled={busy} onPress={() => void enviar()} />
-          <Action title="Seguir editando" secondary disabled={busy} onPress={() => setStep('items')} />
+          <Action title="Seguir editando" secondary disabled={busy} onPress={() => irAItems(contexto)} />
         </>
       )}
     </Page>
