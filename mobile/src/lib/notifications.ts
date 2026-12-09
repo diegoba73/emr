@@ -154,7 +154,8 @@ export function pushUnavailableInExpoGo(): boolean {
   return expoGo;
 }
 
-export async function enableReminders() {
+/** Registra el celular; `servicioActivo` false = registrado pero el servidor todavía no envía avisos. */
+export async function enableReminders(): Promise<{ servicioActivo: boolean }> {
   try {
     if (expoGo) {
       throw new Error(
@@ -192,11 +193,7 @@ export async function enableReminders() {
       token,
       plataforma: Platform.OS,
     });
-    if (!result.servicio_activo) {
-      throw new Error(
-        'Celular registrado. El servicio de avisos todavía no está habilitado por la administración (MOBILE_PUSH_ENABLED).'
-      );
-    }
+    return { servicioActivo: Boolean(result.servicio_activo) };
   } catch (error) {
     logPushDiagnostic('enableReminders', error);
     if (error instanceof Error) {

@@ -25,7 +25,11 @@ def cobertura_completa_para_reserva(paciente) -> tuple[bool, str]:
         return False, 'No hay ficha de paciente vinculada.'
     os_obj = getattr(paciente, 'obra_social', None)
     if os_obj is None:
-        return False, 'Completá tu obra social en la ficha antes de reservar.'
+        return (
+            False,
+            'No tenés una obra social cargada en tu ficha. Si tenés cobertura, pedí en secretaría '
+            'que la carguen.',
+        )
     if es_particular(os_obj):
         return True, ''
 
@@ -54,13 +58,13 @@ def cobertura_completa_para_reserva(paciente) -> tuple[bool, str]:
         return (
             False,
             'Tu ficha de obra social está incompleta: falta el número de afiliado. '
-            'Completalo en registro/ajustes o contactá a secretaría.',
+            'Pedí en secretaría que lo completen.',
         )
     if not plan:
         return (
             False,
             'Tu ficha de obra social está incompleta: falta el plan. '
-            'Completalo en registro/ajustes o contactá a secretaría.',
+            'Pedí en secretaría que lo completen.',
         )
     return True, ''
 

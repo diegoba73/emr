@@ -12,13 +12,13 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const run = async (fn: () => Promise<void>, text: string) => {
+  const run = async (fn: () => Promise<void | string>, text: string) => {
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      await fn();
-      setMessage(text);
+      const custom = await fn();
+      setMessage(custom || text);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo completar la operación.');
     } finally {
@@ -57,7 +57,7 @@ export default function Settings() {
               </>
             )
           ) : null}
-          {perfil.cobertura_completa === false && perfil.cobertura_mensaje ? (
+          {perfil.cobertura_completa === false && perfil.cobertura_mensaje && !esParticular ? (
             <Notice tone="warn">{perfil.cobertura_mensaje}</Notice>
           ) : null}
           <Small>
@@ -100,7 +100,10 @@ export default function Settings() {
                     );
                     return;
                   }
-                  await enableReminders();
+                  const { servicioActivo } = await enableReminders();
+                  if (!servicioActivo) {
+                    return 'Tu celular quedó registrado. Los avisos con la app cerrada se activan en cuanto la clínica habilite el servicio; no tenés que hacer nada más.';
+                  }
                 },
                 expoGoPush
                   ? 'Si sentiste la vibración, los llamados del médico van a avisarte igual.'
