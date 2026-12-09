@@ -28,6 +28,20 @@ MINUTOS_24H = Decimal("1440")
 FACTOR_CA_MG_DL_A_MMOL_L = Decimal("4.008")
 # CKD-EPI 2021 creatinine (Inker et al.): adultos ≥18 años.
 CKD_EPI_2021_EDAD_MIN = 18
+# Aliases frecuentes (import / UI) → M/F. «O»/otro no aplican a CKD-EPI.
+_SEXO_CKD_EPI_ALIASES: dict[str, str] = {
+    "M": "M",
+    "F": "F",
+    "MASCULINO": "M",
+    "FEMENINO": "F",
+    "MALE": "M",
+    "FEMALE": "F",
+    "HOMBRE": "M",
+    "MUJER": "F",
+    "H": "M",  # a veces «Hombre»
+    "1": "M",
+    "2": "F",
+}
 CODIGOS_LIPIDO_MEDIDOS = frozenset({"COL_TOT", "HDL", "TG"})
 CODIGOS_LIPIDO_CALCULADOS = frozenset(
     {"LDL", "VLDL", "COL_NO_LDL", "COL_RESID", "RATIO_CT_HDL"}
@@ -274,18 +288,77 @@ def calc_rar(aldosterona: Decimal, actividad_renina: Decimal) -> Decimal | None:
     return _q(aldosterona / actividad_renina, 1)
 
 
+def normalizar_sexo_ckd_epi(sexo: str | None) -> str | None:
+    """Devuelve ``M``/``F`` o ``None`` si CKD-EPI no aplica (vacío, O, desconocido)."""
+    raw = (sexo or "").strip().upper()
+    if not raw:
+        return None
+    if raw in _SEXO_CKD_EPI_ALIASES:
+        return _SEXO_CKD_EPI_ALIASES[raw]
+    if raw.startswith("MASC") or raw.startswith("MALE") or raw.startswith("HOMB"):
+        return "M"
+    if raw.startswith("FEM") or raw.startswith("MUJ"):
+        return "F"
+    return None
+
+
+def edad_anos_para_tfg(edad_anos: Any) -> int | None:
+    """Coerce edad a int ≥0; ``None`` si no usable."""
+    if edad_anos is None or edad_anos == "":
+        return None
+    try:
+        n = int(edad_anos)
+    except (TypeError, ValueError):
+        try:
+            n = int(Decimal(str(edad_anos)))
+        except Exception:
+            return None
+    if n < 0:
+        return None
+    return n
+
+
+def motivo_tfg_no_calculable(
+    creati_mg_dl: Decimal | None,
+    edad_anos: Any,
+    sexo: str | None,
+) -> str | None:
+    """
+    Texto corto de por qué TFG no se puede calcular, o ``None`` si sí se puede.
+    No reemplaza ``RESULTADO_NO_CALCULABLE`` persistido; sirve para UI/diagnóstico.
+    """
+    if creati_mg_dl is None:
+        return "Falta creatininemia (CREATI)"
+    if creati_mg_dl <= 0:
+        return "Creatininemia debe ser > 0"
+    edad = edad_anos_para_tfg(edad_anos)
+    if edad is None:
+        return "Falta fecha de nacimiento en la ficha del paciente"
+    if edad < CKD_EPI_2021_EDAD_MIN:
+        return f"CKD-EPI solo aplica desde {CKD_EPI_2021_EDAD_MIN} años (edad {edad})"
+    if normalizar_sexo_ckd_epi(sexo) is None:
+        sexo_txt = (sexo or "").strip()
+        if not sexo_txt:
+            return "Falta sexo M/F en la ficha del paciente"
+        if sexo_txt.upper() in ("O", "OTRO", "OTHER"):
+            return "Sexo «Otro» no aplica a CKD-EPI (se requiere M o F)"
+        return "Sexo de ficha no usable para CKD-EPI (se requiere M o F)"
+    return None
+
+
 def calc_tfg_ckd_epi_2021(
     creati_mg_dl: Decimal, edad_anos: int, sexo: str
 ) -> Decimal | None:
     """
     eGFR CKD-EPI 2021 (creatinina, sin factor de raza), mL/min/1.73 m².
 
-    Solo adultos (≥18). Sexo ``M``/``F``; otros → no calculable.
+    Solo adultos (≥18). Sexo ``M``/``F`` (y aliases); otros → no calculable.
     """
-    sexo_n = (sexo or "").strip().upper()
-    if sexo_n not in ("M", "F"):
+    sexo_n = normalizar_sexo_ckd_epi(sexo)
+    if sexo_n is None:
         return None
-    if edad_anos is None or edad_anos < CKD_EPI_2021_EDAD_MIN:
+    edad = edad_anos_para_tfg(edad_anos)
+    if edad is None or edad < CKD_EPI_2021_EDAD_MIN:
         return None
     if creati_mg_dl <= 0:
         return None
@@ -303,7 +376,7 @@ def calc_tfg_ckd_epi_2021(
     one = Decimal("1")
     min_term = min(ratio, one) ** alpha
     max_term = max(ratio, one) ** Decimal("-1.200")
-    age_term = Decimal("0.9938") ** int(edad_anos)
+    age_term = Decimal("0.9938") ** int(edad)
     egfr = Decimal("142") * min_term * max_term * age_term * sex_factor
     return _q(egfr, 0)
 
@@ -478,10 +551,9 @@ def calcular_derivados(
 
     # TFG: creatininemia + demografía (edad/sexo) del paciente.
     if creati is not None:
+        edad = edad_anos_para_tfg(edad_anos)
         tfg = (
-            calc_tfg_ckd_epi_2021(creati, edad_anos, sexo)
-            if edad_anos is not None
-            else None
+            calc_tfg_ckd_epi_2021(creati, edad, sexo) if edad is not None else None
         )
         if tfg is not None:
             out["TFG"] = (quantize_valor_numerico(tfg), _fmt(tfg, 0))
@@ -544,6 +616,38 @@ def codigos_insumos_de_overrideables(
     return faltan
 
 
+def recalcular_derivados_ordenes_abiertas_paciente(
+    paciente,
+    *,
+    actor=None,
+    view: str = "paciente_demografia",
+) -> int:
+    """
+    Recalcula parámetros derivados (p. ej. TFG) en órdenes abiertas del paciente.
+
+    Útil cuando se completa/corrige sexo o fecha de nacimiento en la ficha y el
+    TFG había quedado en «No calculable…». No toca órdenes FINALIZADO/CANCELADO
+    ni resultados ya validados (misma guarda que ``aplicar_calculos_derivados_solicitud``).
+    """
+    from laboratorio.models import SolicitudExamen
+
+    if paciente is None or getattr(paciente, "pk", None) is None:
+        return 0
+    estados_abiertos = ("EN_PROCESO", "INFORMADO_PARCIAL", "LISTO_PARA_VALIDAR")
+    sols = (
+        SolicitudExamen.objects.filter(paciente_id=paciente.pk, estado__in=estados_abiertos)
+        .filter(resultados__tipo_examen__codigo="TFG")
+        .distinct()
+        .only("id", "paciente_id", "estado", "numero")
+    )
+    total = 0
+    for sol in sols:
+        total += aplicar_calculos_derivados_solicitud(
+            sol, solo_calculados=True, actor=actor, view=view
+        )
+    return total
+
+
 def aplicar_calculos_derivados_solicitud(
     solicitud, *, solo_calculados: bool = True, actor=None, view: str = "calculos_derivados"
 ) -> int:
@@ -570,7 +674,13 @@ def aplicar_calculos_derivados_solicitud(
             num = _dec(res.valor_obtenido)
         valores[codigo] = num
 
-    paciente = getattr(solicitud, "paciente", None)
+    # Releer ficha: evita demografía stale en cache FK tras refresh_from_db.
+    paciente_id = getattr(solicitud, "paciente_id", None)
+    paciente = None
+    if paciente_id is not None:
+        from pacientes.models import Paciente
+
+        paciente = Paciente.objects.filter(pk=paciente_id).first()
     edad_anos = getattr(paciente, "edad", None) if paciente is not None else None
     sexo = getattr(paciente, "sexo", None) if paciente is not None else None
     derivados_all = calcular_derivados(valores, edad_anos=edad_anos, sexo=sexo)

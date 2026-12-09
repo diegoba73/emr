@@ -17,8 +17,67 @@ export const CKD_EPI_2021_EDAD_MIN = 18;
 /** Estimable Zeisler (CAIE). CA_ION medido no se estima por fórmula. */
 export const CODIGOS_OVERRIDEABLES_ESTIMADOS = new Set(['CAIE']);
 
+const SEXO_CKD_EPI_ALIASES: Record<string, 'M' | 'F'> = {
+  M: 'M',
+  F: 'F',
+  MASCULINO: 'M',
+  FEMENINO: 'F',
+  MALE: 'M',
+  FEMALE: 'F',
+  HOMBRE: 'M',
+  MUJER: 'F',
+  H: 'M',
+  '1': 'M',
+  '2': 'F',
+};
+
 export function esResultadoNoCalculable(valor?: string | null): boolean {
   return valor?.trim() === RESULTADO_NO_CALCULABLE;
+}
+
+/** Normaliza sexo de ficha a M/F para CKD-EPI; null si no aplica (vacío/O/otro). */
+export function normalizarSexoCkdEpi(sexo?: string | null): 'M' | 'F' | null {
+  const raw = (sexo || '').trim().toUpperCase();
+  if (!raw) return null;
+  if (SEXO_CKD_EPI_ALIASES[raw]) return SEXO_CKD_EPI_ALIASES[raw];
+  if (raw.startsWith('MASC') || raw.startsWith('MALE') || raw.startsWith('HOMB')) return 'M';
+  if (raw.startsWith('FEM') || raw.startsWith('MUJ')) return 'F';
+  return null;
+}
+
+export function edadAnosParaTfg(edadAnos?: number | string | null): number | null {
+  if (edadAnos == null || edadAnos === '') return null;
+  const n = typeof edadAnos === 'number' ? edadAnos : Number(String(edadAnos).replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.trunc(n);
+}
+
+/**
+ * Motivo legible si TFG no se puede calcular (UI). No cambia el texto persistido
+ * «No calculable con estos datos».
+ */
+export function motivoTfgNoCalculable(opts: {
+  creati?: number | null;
+  edadAnos?: number | string | null;
+  sexo?: string | null;
+}): string | null {
+  const creati = opts.creati;
+  if (creati == null) return 'Falta creatininemia (CREATI)';
+  if (!Number.isFinite(creati) || creati <= 0) return 'Creatininemia debe ser > 0';
+  const edad = edadAnosParaTfg(opts.edadAnos);
+  if (edad == null) return 'Falta fecha de nacimiento en la ficha del paciente';
+  if (edad < CKD_EPI_2021_EDAD_MIN) {
+    return `CKD-EPI solo aplica desde ${CKD_EPI_2021_EDAD_MIN} años (edad ${edad})`;
+  }
+  if (normalizarSexoCkdEpi(opts.sexo) == null) {
+    const sexoTxt = (opts.sexo || '').trim();
+    if (!sexoTxt) return 'Falta sexo M/F en la ficha del paciente';
+    if (['O', 'OTRO', 'OTHER'].includes(sexoTxt.toUpperCase())) {
+      return 'Sexo «Otro» no aplica a CKD-EPI (se requiere M o F)';
+    }
+    return 'Sexo de ficha no usable para CKD-EPI (se requiere M o F)';
+  }
+  return null;
 }
 
 export const CODIGOS_CALCULADOS = new Set([
@@ -169,16 +228,17 @@ export function calcRar(aldosterona: number, actividadRenina: number): number | 
 
 /**
  * eGFR CKD-EPI 2021 (creatinina, sin raza), mL/min/1.73 m².
- * Adultos ≥18; sexo M/F.
+ * Adultos ≥18; sexo M/F (y aliases).
  */
 export function calcTfgCkdEpi2021(
   creatiMgDl: number,
   edadAnos: number,
   sexo: string | null | undefined
 ): number | null {
-  const sexoN = (sexo || '').trim().toUpperCase();
-  if (sexoN !== 'M' && sexoN !== 'F') return null;
-  if (!Number.isFinite(edadAnos) || edadAnos < CKD_EPI_2021_EDAD_MIN) return null;
+  const sexoN = normalizarSexoCkdEpi(sexo);
+  if (!sexoN) return null;
+  const edad = edadAnosParaTfg(edadAnos);
+  if (edad == null || edad < CKD_EPI_2021_EDAD_MIN) return null;
   if (!Number.isFinite(creatiMgDl) || creatiMgDl <= 0) return null;
 
   const kappa = sexoN === 'F' ? 0.7 : 0.9;
@@ -187,7 +247,7 @@ export function calcTfgCkdEpi2021(
   const ratio = creatiMgDl / kappa;
   const minTerm = Math.pow(Math.min(ratio, 1), alpha);
   const maxTerm = Math.pow(Math.max(ratio, 1), -1.2);
-  const ageTerm = Math.pow(0.9938, Math.trunc(edadAnos));
+  const ageTerm = Math.pow(0.9938, edad);
   return roundHalfUp(142 * minTerm * maxTerm * ageTerm * sexFactor, 0);
 }
 
@@ -370,11 +430,8 @@ export function calcularDerivados(
   }
 
   if (creati != null) {
-    const edad = ctx?.edadAnos;
-    const tfg =
-      edad != null && Number.isFinite(edad)
-        ? calcTfgCkdEpi2021(creati, edad, ctx?.sexo)
-        : null;
+    const edad = edadAnosParaTfg(ctx?.edadAnos);
+    const tfg = edad != null ? calcTfgCkdEpi2021(creati, edad, ctx?.sexo) : null;
     if (tfg != null) {
       out.TFG = { numerico: tfg, informe: fmt(tfg, 0) };
     } else {

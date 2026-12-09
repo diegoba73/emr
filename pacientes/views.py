@@ -574,7 +574,10 @@ class PacienteViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         self._deny_operativo_solo_lectura()
         self._deny_paciente_mutations()
-        before = safe_model_snapshot(self.get_object()) if _AUDIT_AVAILABLE else None
+        actual = self.get_object()
+        prev_sexo = actual.sexo
+        prev_fnac = actual.fecha_nacimiento
+        before = safe_model_snapshot(actual) if _AUDIT_AVAILABLE else None
         instance = serializer.save(modificado_por=self.request.user)
         if _AUDIT_AVAILABLE:
             try:
@@ -587,6 +590,23 @@ class PacienteViewSet(viewsets.ModelViewSet):
                 )
             except Exception:
                 logger.exception("Audit log_update failed for Paciente %s", instance.pk)
+        # TFG CKD-EPI depende de sexo/edad: si cambian, recalcular órdenes abiertas.
+        if instance.sexo != prev_sexo or instance.fecha_nacimiento != prev_fnac:
+            try:
+                from laboratorio.calculos_derivados import (
+                    recalcular_derivados_ordenes_abiertas_paciente,
+                )
+
+                recalcular_derivados_ordenes_abiertas_paciente(
+                    instance,
+                    actor=self.request.user,
+                    view="PacienteViewSet.perform_update",
+                )
+            except Exception:
+                logger.exception(
+                    "Recálculo TFG tras demografía falló para Paciente %s",
+                    instance.pk,
+                )
 
 
 

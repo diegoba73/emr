@@ -278,6 +278,27 @@ class TestCalculosDerivados(TestCase):
         self.assertIsNone(calc_tfg_ckd_epi_2021(Decimal("1.0"), 12, "M"))
         self.assertIsNone(calc_tfg_ckd_epi_2021(Decimal("1.0"), 40, "O"))
 
+    def test_tfg_acepta_aliases_sexo(self):
+        from laboratorio.calculos_derivados import (
+            motivo_tfg_no_calculable,
+            normalizar_sexo_ckd_epi,
+        )
+
+        self.assertEqual(normalizar_sexo_ckd_epi("Femenino"), "F")
+        self.assertEqual(normalizar_sexo_ckd_epi("masculino"), "M")
+        self.assertEqual(
+            calc_tfg_ckd_epi_2021(Decimal("1.0"), 50, "Femenino"),
+            Decimal("69"),
+        )
+        self.assertIn(
+            "sexo",
+            (motivo_tfg_no_calculable(Decimal("1.0"), 50, "") or "").lower(),
+        )
+        self.assertIn(
+            "nacimiento",
+            (motivo_tfg_no_calculable(Decimal("1.0"), None, "F") or "").lower(),
+        )
+
     def test_insumos_de_tfg(self):
         self.assertEqual(codigos_insumos_de_calculados(["TFG"]), ["CREATI"])
         self.assertEqual(codigos_insumos_de_calculados(["TFG", "CREATI"]), [])

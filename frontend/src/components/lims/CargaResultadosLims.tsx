@@ -90,6 +90,8 @@ import {
   formatAbsolutoMm3,
   FORMULA_LEUCO_CODIGOS,
   esResultadoNoCalculable,
+  motivoTfgNoCalculable,
+  normalizarSexoCkdEpi,
 } from '../../utils/calculosDerivados';
 import { getSysmexUnidad } from '../../utils/sysmexHemograma';
 import {
@@ -1057,6 +1059,40 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     return formatFechaHoraDisplay(orden.fecha_solicitud);
   }, [orden.fecha_solicitud]);
 
+  const demografiaTfgLabel = useMemo(() => {
+    const edad = orden.paciente_edad;
+    const sexoN = normalizarSexoCkdEpi(orden.paciente_sexo);
+    const sexoLabel =
+      sexoN === 'F' ? 'Femenino' : sexoN === 'M' ? 'Masculino' : orden.paciente_sexo?.trim() || 'sin sexo M/F';
+    const edadLabel =
+      edad != null && Number.isFinite(edad) ? `${edad} años` : 'sin fecha de nacimiento';
+    return `${edadLabel} · ${sexoLabel}`;
+  }, [orden.paciente_edad, orden.paciente_sexo]);
+
+  const avisoTfgNoCalculable = useMemo(() => {
+    const tfgRow = resultados.find((r) => (r.tipo_examen_codigo || '').toUpperCase() === 'TFG');
+    if (!tfgRow) return null;
+    const draftTfg = draft[tfgRow.id];
+    const valorTfg = (draftTfg?.valor || tfgRow.valor_obtenido || '').trim();
+    if (!esResultadoNoCalculable(valorTfg)) return null;
+    const creatiRow = resultados.find((r) => (r.tipo_examen_codigo || '').toUpperCase() === 'CREATI');
+    const creatiN = creatiRow
+      ? draftValorClinicoNumerico(creatiRow, draft, tiposExamenMap, dilucionOpts)
+      : null;
+    return motivoTfgNoCalculable({
+      creati: creatiN,
+      edadAnos: orden.paciente_edad,
+      sexo: orden.paciente_sexo,
+    });
+  }, [
+    resultados,
+    draft,
+    tiposExamenMap,
+    dilucionOpts,
+    orden.paciente_edad,
+    orden.paciente_sexo,
+  ]);
+
   const fechaExtraccionLabel = useMemo(() => {
     if (orden.fecha_toma_muestra) {
       return formatFechaHoraDisplay(orden.fecha_toma_muestra);
@@ -1461,7 +1497,16 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           <strong>Diagnóstico:</strong> {diagnosticoLabel}
         </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          <strong>Demografía (TFG CKD-EPI):</strong> {demografiaTfgLabel}
+        </Typography>
       </Box>
+      {avisoTfgNoCalculable && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Filtrado glomerular no calculable: {avisoTfgNoCalculable}. Completá sexo M/F y fecha de
+          nacimiento en la ficha; al guardar demografía o creatininemia se recalcula.
+        </Alert>
+      )}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
         <Typography variant="subtitle2">Resultados anteriores del paciente</Typography>
         <Button size="small" disabled={loadingHistorial} onClick={actualizarHistorial}>

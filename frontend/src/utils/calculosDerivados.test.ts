@@ -123,6 +123,13 @@ describe('calculosDerivados Corte A', () => {
     expect(calcTfgCkdEpi2021(1.0, 40, 'O')).toBeNull();
   });
 
+  it('TFG acepta aliases de sexo (Masculino/Femenino)', () => {
+    expect(calcTfgCkdEpi2021(1.0, 50, 'Femenino')).toBe(69);
+    expect(calcTfgCkdEpi2021(1.0, 50, 'masculino')).toBe(
+      calcTfgCkdEpi2021(1.0, 50, 'M')
+    );
+  });
+
   it('RAC incompleto o creatinuria cero no calculable', () => {
     expect(calcularDerivados({ MICROALB: 30 }).RAC?.informe).toBe(RESULTADO_NO_CALCULABLE);
     expect(calcularDerivados({ MICROALB: 30, CREA_U: 0 }).RAC?.informe).toBe(

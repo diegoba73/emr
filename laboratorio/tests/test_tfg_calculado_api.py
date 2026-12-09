@@ -131,3 +131,52 @@ def test_agregar_tfg_suelto_trae_creati(db):
     agregar_examenes_a_solicitud(sol, examenes_ids=[tfg.pk], user=actor)
     codigos = set(sol.resultados.values_list("tipo_examen__codigo", flat=True))
     assert {"TFG", "CREATI"} <= codigos
+
+
+@pytest.mark.django_db
+def test_completar_sexo_en_ficha_recalcula_tfg(db):
+    """Si CREATI ya estaba y faltaba sexo, al completar la ficha se recalcula TFG."""
+    from laboratorio.calculos_derivados import recalcular_derivados_ordenes_abiertas_paciente
+
+    call_command("seed_catalogo_solicitud_papel", stdout=StringIO())
+    paciente = Paciente.objects.create(
+        dni="PRUEBA-TFG4",
+        nombre="Prueba",
+        apellido="TFG4",
+        sexo="",
+        fecha_nacimiento=date(1976, 1, 1),
+    )
+    actor = User.objects.create_user(username="prueba-tfg4", rol="bioquimico")
+    client = APIClient()
+    client.force_authenticate(actor)
+    sol = SolicitudExamen.objects.create(
+        paciente=paciente,
+        estado="EN_PROCESO",
+        origen_solicitud="AMBULATORIO_CEHTA",
+    )
+    TipoExamen.objects.filter(codigo="CREATI").update(requiere_muestra=False)
+    creati = ResultadoExamen.objects.create(
+        solicitud=sol, tipo_examen=TipoExamen.objects.get(codigo="CREATI")
+    )
+    tfg = ResultadoExamen.objects.create(
+        solicitud=sol, tipo_examen=TipoExamen.objects.get(codigo="TFG")
+    )
+    response = client.post(
+        f"/api/lab/solicitudes/{sol.pk}/cargar-resultados/",
+        {
+            "resultados": [
+                {"id": creati.pk, "valor": "1.0", "valor_numerico": "1.0"},
+            ]
+        },
+        format="json",
+    )
+    assert response.status_code == 200, response.data
+    tfg.refresh_from_db()
+    assert tfg.valor_obtenido == RESULTADO_NO_CALCULABLE
+
+    paciente.sexo = "F"
+    paciente.save(update_fields=["sexo"])
+    recalcular_derivados_ordenes_abiertas_paciente(paciente, actor=actor)
+    tfg.refresh_from_db()
+    assert tfg.valor_numerico == Decimal("69")
+    assert tfg.valor_obtenido == "69"
