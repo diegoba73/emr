@@ -28,7 +28,9 @@ def usuario_perfil(db):
     profile, _ = UserProfile.objects.get_or_create(user=user)
     profile.ciudad = 'Trelew'
     profile.save()
-    return user
+    # La señal post_save deja cacheado en `user.profile` el perfil vacío recién creado;
+    # en un request real el usuario se carga fresco. Releer evita el caché del test.
+    return User.objects.get(pk=user.pk)
 
 
 @pytest.mark.django_db

@@ -459,6 +459,7 @@ def test_hemodinamia_cirugia_crea_rq_no_rp(
     assert not RegistroProcedimiento.objects.filter(pk=e.atencion_id).exists()
 
 
+@pytest.mark.postgres
 @pytest.mark.django_db(transaction=True)
 def test_concurrencia_realizar_no_duplica(
     paciente, proc_quir, admin_user, medico_con_user, anestesista, recurso_quirofano,

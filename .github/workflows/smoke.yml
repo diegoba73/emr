@@ -1,5 +1,5 @@
 # Smoke mínimo SYNESIS EMR/LIMS — backend (SQLite in-memory) + frontend (Jest + build).
-# PostgreSQL: no requerido; smoke focal documentado como manual/opcional en DOC_TESTS.md.
+# A11 (auditoría 2026-12-10): suite amplia SQLite + job PostgreSQL aislado + checks móvil.
 
 name: Smoke
 
@@ -49,6 +49,88 @@ jobs:
 
       - name: Pytest smoke — filtro microbiologia estudio_id
         run: pytest laboratorio/tests/test_microbiologia_estudio_id_filter.py -q
+
+      - name: Migraciones sin cambios pendientes (A10/A11)
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Pytest suite amplia (testpaths de pytest.ini; tests @postgres se saltean con motivo)
+        run: pytest -q -rs --tb=short
+
+  # A11 (auditoría 2026-12-10): constraints, select_for_update y concurrencia real.
+  # Base efímera del servicio CI: nunca datos reales.
+  backend-postgres:
+    name: backend-postgres
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: synesis_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB_ENGINE: django.db.backends.postgresql
+      DB_NAME: synesis_ci
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_HOST: localhost
+      DB_PORT: "5432"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Pytest PostgreSQL — concurrencia y flujos críticos
+        run: >-
+          pytest -q --tb=short
+          internacion/tests/test_concurrencia_pg.py
+          estudios/tests/
+          laboratorio/tests/test_lims_flujo_critico.py
+          laboratorio/tests/test_resultados_muestras_api.py
+          auditoria/tests/
+          api/tests/test_registro_medico_secretaria_atomico.py
+
+  mobile-checks:
+    name: mobile-checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install mobile dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
 
   frontend-checks:
     name: frontend-checks

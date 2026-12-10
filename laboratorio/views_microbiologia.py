@@ -13,6 +13,7 @@ from django.utils import timezone
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from laboratorio.entrega_publica_http import cabeceras_entrega_publica
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -981,7 +982,7 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
     )
     def informe_entrega_por_token(self, request, token=None):
         """Descarga pública PDF micro (path, sin query: WhatsApp lo autolinkea)."""
-        return self.informe_entrega(request)
+        return cabeceras_entrega_publica(self._informe_entrega_respuesta(request))
 
     @action(
         detail=False,
@@ -992,6 +993,9 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
     )
     def informe_entrega(self, request):
         """Descarga pública del PDF micro con token (path o `?t=`)."""
+        return cabeceras_entrega_publica(self._informe_entrega_respuesta(request))
+
+    def _informe_entrega_respuesta(self, request):
         from django.http import HttpResponse
 
         from laboratorio.informe_entrega_token import (

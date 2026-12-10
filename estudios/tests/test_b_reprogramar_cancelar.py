@@ -332,6 +332,7 @@ def test_api_turnos_cancelar_estudio_rechazado(admin_client, estudio_confirmado)
     assert 'Estudios y procedimientos' in str(r.data)
 
 
+@pytest.mark.postgres
 @pytest.mark.django_db(transaction=True)
 def test_competencia_sala_entre_estudios(
     paciente, tipo_estudio, admin_user, recurso_sala, medico,

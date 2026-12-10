@@ -66,9 +66,15 @@ class TestTimelineLimsVisibilidadMedico:
             if ev.get("type") == "solicitud" and ev.get("meta", {}).get("solicitud_examen_id")
         }
 
-    def test_medico_sin_vinculo_solo_ve_propias_en_timeline(self):
+    def test_medico_sin_vinculo_ve_todas_las_ordenes_en_timeline(self):
+        """Regla confirmada por el usuario (2026-12-10): todos los médicos leen todas
+        las órdenes LIMS (usuario_puede_ver_solicitud_lims, desde d00daee)."""
         events = build_paciente_timeline(self.paciente.id, user=self.user_medico)
-        assert self._lab_ids(events) == {self.sol_propia.id}
+        assert self._lab_ids(events) == {
+            self.sol_propia.id,
+            self.sol_ajena.id,
+            self.sol_externa.id,
+        }
 
     def test_medico_con_vinculo_ve_labs_de_otros_en_timeline(self):
         Atencion.objects.create(

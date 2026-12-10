@@ -237,7 +237,9 @@ class TestCancelarTurno(APITestCase):
         )
         assert r.status_code == status.HTTP_403_FORBIDDEN
 
-    def test_paciente_propio_puede_cancelar(self):
+    def test_paciente_propio_no_cancela_normal(self):
+        """usuarios-y-permisos.md §turnos: paciente «Cancelar normal: no (403)»; solo rechaza
+        reprogramaciones de staff (requiere_aceptacion_paciente)."""
         user = User.objects.create_user(
             username='te_can_pac', email='te_can_pac@test.com', password='x', rol='paciente',
         )
@@ -250,9 +252,9 @@ class TestCancelarTurno(APITestCase):
             {'motivo': 'No puedo asistir'},
             format='json',
         )
-        assert r.status_code == status.HTTP_200_OK, r.data
+        assert r.status_code == status.HTTP_403_FORBIDDEN, r.data
         turno.refresh_from_db()
-        assert turno.estado == Turno.Estado.CANCELADO
+        assert turno.estado == Turno.Estado.RESERVADO
 
     def test_medico_ajeno_no_puede_cancelar(self):
         medico_b = Medico.objects.create(
@@ -1003,7 +1005,8 @@ class TestReprogramarTurno(APITestCase):
         )
         assert r.status_code == status.HTTP_403_FORBIDDEN
 
-    def test_paciente_propio_no_puede_reprogramar(self):
+    def test_paciente_propio_reprograma_consulta_con_48h(self):
+        """usuarios-y-permisos.md §turnos: paciente dueño reprograma consulta 1× si ≥48 h."""
         user = User.objects.create_user(
             username='te_rep_pac', email='te_rep_pac@test.com', password='x', rol='paciente',
         )
@@ -1017,7 +1020,7 @@ class TestReprogramarTurno(APITestCase):
             self._payload_reprog(turno, nuevo_inicio, nuevo_fin),
             format='json',
         )
-        assert r.status_code == status.HTTP_403_FORBIDDEN
+        assert r.status_code == status.HTTP_200_OK, r.data
 
     def test_paciente_no_puede_reprogramar_ajeno(self):
         otro = Paciente.objects.create(dni='TE-REP-OT', nombre='Otro', apellido='Pac')

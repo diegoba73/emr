@@ -264,6 +264,72 @@ class TestInstrumentosIntegracion(TestCase):
         )
         self.assertEqual(r.status_code, status.HTTP_200_OK)
 
+    def _post_sesion(self, url, data, *, con_csrf):
+        """POST con sesión real (cookies) y verificación CSRF activa, como un navegador."""
+        from django.middleware.csrf import _get_new_csrf_string, _mask_cipher_secret
+
+        c = APIClient(enforce_csrf_checks=True)
+        c.force_login(self.lab)
+        kwargs = {}
+        if con_csrf:
+            secret = _get_new_csrf_string()
+            c.cookies["csrftoken"] = secret
+            kwargs["HTTP_X_CSRFTOKEN"] = _mask_cipher_secret(secret)
+        return c.post(url, data, format="json", **kwargs)
+
+    def test_a06_sesion_sin_csrf_rechazada(self):
+        _sol, m = self._orden_con_tubo(self.glu)
+        r = self._post_sesion(
+            "/api/lab/instrumentos/ingesta/",
+            {
+                "interfaz_id": self.if_cm.id,
+                "sample_id": m.codigo_barra,
+                "resultados": [{"codigo_instrumento": "GLU", "valor": "101"}],
+            },
+            con_csrf=False,
+        )
+        self.assertEqual(r.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(
+            ResultadoExamen.objects.filter(solicitud=_sol, valor_obtenido="101").exists()
+        )
+
+    def test_a06_sesion_web_con_csrf_sigue_funcionando(self):
+        _sol, m = self._orden_con_tubo(self.glu)
+        r = self._post_sesion(
+            "/api/lab/instrumentos/consulta-trabajo/",
+            {"interfaz_id": self.if_cm.id, "sample_id": m.codigo_barra},
+            con_csrf=True,
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.content)
+
+    @override_settings(LIMS_INSTRUMENT_TOKEN="secret-inst-token")
+    def test_a06_token_invalido_rechazado(self):
+        _sol, m = self._orden_con_tubo(self.glu)
+        anon = APIClient(enforce_csrf_checks=True)
+        r = anon.post(
+            "/api/lab/instrumentos/consulta-trabajo/",
+            {"interfaz_id": self.if_cm.id, "sample_id": m.codigo_barra},
+            format="json",
+            HTTP_X_LIMS_INSTRUMENT_TOKEN="otro-token",
+        )
+        self.assertIn(r.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    @override_settings(LIMS_INSTRUMENT_TOKEN="secret-inst-token")
+    def test_a06_token_valido_no_necesita_csrf(self):
+        _sol, m = self._orden_con_tubo(self.glu)
+        anon = APIClient(enforce_csrf_checks=True)
+        r = anon.post(
+            "/api/lab/instrumentos/ingesta/",
+            {
+                "interfaz_id": self.if_cm.id,
+                "sample_id": m.codigo_barra,
+                "resultados": [{"codigo_instrumento": "GLU", "valor": "101"}],
+            },
+            format="json",
+            HTTP_X_LIMS_INSTRUMENT_TOKEN="secret-inst-token",
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.content)
+
     def test_medico_no_lista_interfaces(self):
         self.client.force_authenticate(user=self.medico_user)
         r = self.client.get("/api/lab/instrumentos/interfaces/")

@@ -9,7 +9,7 @@ from .models import Solicitud
 from integracion_lims import lims_service
 from auditoria.audit_service import log_create, log_update, log_event
 from auditoria.snapshot import safe_model_snapshot
-from api.permissions import get_normalized_role
+from api.permissions import ROLES_SECRETARIA_LAB, get_normalized_role
 from .permissions import SolicitudPermission, is_admin
 from .serializers import (
     SolicitudSerializer,
@@ -97,6 +97,8 @@ class SolicitudViewSet(viewsets.ModelViewSet):
 
         role = get_normalized_role(user)
 
+        # Auditoría 2026-12-10: 6966f87 usó ROLES_SECRETARIA_LAB sin importarlo
+        # (NameError → 500 para todo no-admin). Mismo set que SolicitudPermission.
         if role in ROLES_SECRETARIA_LAB:
             return queryset
 

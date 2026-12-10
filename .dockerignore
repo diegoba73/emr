@@ -70,3 +70,22 @@ docs/_build/
 
 # La aplicación móvil no forma parte de la imagen Django.
 /mobile/
+
+# --- A13 (auditoría 2026-12-10): no copiar a la imagen datos locales, exportaciones
+# con PHI, cookies de sesión, binarios de la app ni scripts temporales.
+# Patrones anclados a la raíz: data/*.xlsx, catálogos y assets de la app se conservan.
+/cookies*.txt
+/reportes/
+/backups/
+/backup_*.sql
+/tmp/
+/tmp_*
+/_tmp*
+/_scratch_*/
+/PROMPT_*.txt
+/*.aab
+/*.apk
+/*.pdf
+/*.png
+/*.xlsx
+/docs_synesis_gpt_knowledge/

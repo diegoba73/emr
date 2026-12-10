@@ -1,6 +1,7 @@
 """ViewSets de interfaz de analizadores."""
 from __future__ import annotations
 
+from rest_framework.authentication import SessionAuthentication
 from rest_framework import status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -8,7 +9,6 @@ from rest_framework.views import APIView
 from api.permissions import LimsInstrumentPermission
 from laboratorio.destroy_protected import ProtectedDestroyMixin
 from laboratorio.instrumentos_auth import (
-    CsrfExemptSessionAuthentication,
     InstrumentTokenAuthentication,
     actor_usuario,
 )
@@ -70,7 +70,9 @@ class MensajeInstrumentoViewSet(viewsets.ReadOnlyModelViewSet):
 class InstrumentoGatewayView(APIView):
     """consulta-trabajo / ingesta: token de gateway o sesión LIMS."""
 
-    authentication_classes = [InstrumentTokenAuthentication, CsrfExemptSessionAuthentication]
+    # A06: la vía de sesión (web) exige CSRF como el resto de la API; el gateway
+    # sigue entrando por token (X-LIMS-Instrument-Token), que no usa cookies.
+    authentication_classes = [InstrumentTokenAuthentication, SessionAuthentication]
     permission_classes = [LimsInstrumentPermission]
 
     def _resolver(self, data):

@@ -6,6 +6,7 @@ import logging
 from django.http import HttpResponse
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
+from laboratorio.entrega_publica_http import cabeceras_entrega_publica
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
@@ -1554,7 +1555,7 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
     )
     def informe_entrega_por_token(self, request, token=None):
         """Descarga pública del PDF (path). WhatsApp autolinkea mejor sin `?t=`."""
-        return self._responder_informe_entrega(token or '')
+        return cabeceras_entrega_publica(self._responder_informe_entrega(token or ''))
 
     @action(
         detail=False,
@@ -1565,7 +1566,9 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
     )
     def informe_entrega(self, request):
         """Compat: descarga pública con `?t=` (enlaces viejos)."""
-        return self._responder_informe_entrega((request.query_params.get('t') or '').strip())
+        return cabeceras_entrega_publica(
+            self._responder_informe_entrega((request.query_params.get('t') or '').strip())
+        )
 
     @action(detail=True, methods=['get'], url_path='etiqueta')
     def etiqueta(self, request, pk=None):

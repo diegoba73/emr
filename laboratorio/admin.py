@@ -3,6 +3,9 @@ Admin panel para la app laboratorio.
 """
 from django.contrib import admin
 from django.utils.html import format_html
+
+from auditoria.audit_service import log_create, log_event, log_update
+from auditoria.snapshot import safe_model_snapshot
 from .models import (
     TipoMuestra,
     TipoExamen,
@@ -15,6 +18,53 @@ from .models import (
     Muestra,
     EventoMuestra,
 )
+
+
+class AdminAuditadoMixin:
+    """
+    A01 (auditoría 2026-12-10): trazabilidad de altas/cambios/bajas hechos desde
+    /admin/. NO bloquea ni cambia permisos (restricción de compatibilidad); deja
+    AuditEvent con actor, snapshot antes/después (PHI redactada por snapshot),
+    campos modificados y, para resultados, si estaba validado al editarse.
+    El requisito de reapertura con motivo queda pendiente de aprobación.
+    """
+
+    def save_model(self, request, obj, form, change):
+        previo = self.model._default_manager.get(pk=obj.pk) if change and obj.pk else None
+        form._admin_audit_before = safe_model_snapshot(previo) if previo is not None else None
+        form._admin_audit_validado_previo = bool(
+            previo is not None and getattr(previo, 'validado_por_id', None)
+        )
+        super().save_model(request, obj, form, change)
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        metadata = {
+            'origen': 'django_admin',
+            'campos_modificados': list(form.changed_data),
+        }
+        if getattr(form, '_admin_audit_validado_previo', False):
+            metadata['editado_estando_validado'] = True
+        kw = dict(actor=request.user, entity=form.instance, module='laboratorio', metadata=metadata)
+        if change:
+            log_update(before=getattr(form, '_admin_audit_before', None), **kw)
+        else:
+            log_create(**kw)
+
+    def delete_model(self, request, obj):
+        before, pk, label = safe_model_snapshot(obj), obj.pk, obj._meta.label
+        super().delete_model(request, obj)
+        log_event(action='DELETE', actor=request.user, entity_type=label, entity_id=str(pk),
+                  before=before, after=None, module='laboratorio',
+                  metadata={'origen': 'django_admin'})
+
+    def delete_queryset(self, request, queryset):
+        items = [(safe_model_snapshot(o), o.pk, o._meta.label) for o in queryset]
+        super().delete_queryset(request, queryset)
+        for before, pk, label in items:
+            log_event(action='DELETE', actor=request.user, entity_type=label, entity_id=str(pk),
+                      before=before, after=None, module='laboratorio',
+                      metadata={'origen': 'django_admin', 'accion_masiva': True})
 
 
 @admin.register(AreaLaboratorio)
@@ -84,7 +134,7 @@ class PanelExamenAdmin(admin.ModelAdmin):
 
 
 @admin.register(SolicitudExamen)
-class SolicitudExamenAdmin(admin.ModelAdmin):
+class SolicitudExamenAdmin(AdminAuditadoMixin, admin.ModelAdmin):
     list_display = (
         'numero',
         'paciente',
@@ -166,7 +216,7 @@ class SolicitudExamenAdmin(admin.ModelAdmin):
 
 
 @admin.register(ResultadoExamen)
-class ResultadoExamenAdmin(admin.ModelAdmin):
+class ResultadoExamenAdmin(AdminAuditadoMixin, admin.ModelAdmin):
     list_display = (
         'solicitud',
         'tipo_examen',

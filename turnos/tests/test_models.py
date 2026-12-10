@@ -234,7 +234,7 @@ class TestTurnoModel:
 
         str_repr = str(turno)
         assert f"Turno #{turno.id}" in str_repr
-        assert "González" in str_repr or "María" in str_repr
+        assert "GONZÁLEZ" in str_repr.upper() or "MARÍA" in str_repr.upper()  # nombres normalizados a mayúsculas
         assert "Quirófano TM-1" in str_repr
 
 
@@ -381,6 +381,6 @@ class TestAtencionModel:
 
         str_repr = str(atencion)
         assert f"Atención #{atencion.id}" in str_repr
-        assert "Castro" in str_repr or "Diego" in str_repr
+        assert "CASTRO" in str_repr.upper() or "DIEGO" in str_repr.upper()  # nombres normalizados a mayúsculas
         assert "Jiménez" in str_repr or "Carmen" in str_repr
         assert "Abierta" in str_repr

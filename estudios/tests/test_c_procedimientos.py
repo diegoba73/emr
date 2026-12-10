@@ -368,6 +368,7 @@ def test_marcar_realizado_rollback_si_falla_auditoria(
     ).exists()
 
 
+@pytest.mark.postgres
 @pytest.mark.django_db(transaction=True)
 def test_concurrencia_marcar_realizado_no_duplica(
     paciente, proc_no_quir, admin_user, medico_con_user, recurso_sala,

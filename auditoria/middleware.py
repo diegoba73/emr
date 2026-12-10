@@ -5,6 +5,7 @@ from typing import Callable
 
 from django.http import HttpRequest, HttpResponse
 
+from .client_ip import resolver_ip_cliente
 from .context import ip_address_var, request_id_var, user_agent_var
 
 
@@ -22,11 +23,9 @@ class RequestContextMiddleware:
 
     @staticmethod
     def _get_client_ip(request: HttpRequest) -> str | None:
-        xff = request.META.get("HTTP_X_FORWARDED_FOR")
-        if xff:
-            # first IP is the original client
-            return xff.split(",")[0].strip() or None
-        return request.META.get("REMOTE_ADDR") or None
+        # A02: XFF solo detrás de proxy confiable, entrada más a la derecha no-proxy,
+        # IP inválida → None (ver auditoria/client_ip.py).
+        return resolver_ip_cliente(request.META)
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
         rid = str(uuid.uuid4())

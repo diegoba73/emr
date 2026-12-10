@@ -154,6 +154,7 @@ def test_sync_fallo_revierte_asignacion(
     assert s.turno_id is None
 
 
+@pytest.mark.postgres
 @pytest.mark.django_db(transaction=True)
 def test_asignaciones_concurrentes_sin_divergencia(
     paciente, tipo_estudio, admin_user, recurso_sala, medico,

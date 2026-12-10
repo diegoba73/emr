@@ -334,6 +334,10 @@ class TestMicroPdfInforme(TestCase):
         )
         self.assertEqual(r2.status_code, status.HTTP_200_OK)
         self.assertTrue(r2.content.startswith(b"%PDF"))
+        # A07: mismas cabeceras en las dos rutas; el PDF sigue inline (ver/imprimir).
+        for resp in (r, r2):
+            self.assertIn("no-store", resp["Cache-Control"])
+            self.assertEqual(resp["Referrer-Policy"], "no-referrer")
 
     def test_entrega_publica_token_invalido(self):
         self.client.logout()

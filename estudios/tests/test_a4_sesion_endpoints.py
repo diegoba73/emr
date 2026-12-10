@@ -252,6 +252,7 @@ def test_espejo_cero_vigentes_null_conserva_fk(
     assert s1.turno_id == t.pk
 
 
+@pytest.mark.postgres
 @pytest.mark.django_db(transaction=True)
 def test_concurrente_dos_sesiones_espejo_final(
     paciente, tipo_estudio, admin_user, recurso_sala, medico,

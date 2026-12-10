@@ -7,19 +7,20 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Autocomplete,
   Box,
-  Button,
   Checkbox,
   Chip,
   Divider,
   FormControlLabel,
-  IconButton,
   Paper,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   Typography,
   createFilterOptions,
+  useTheme,
 } from '@mui/material';
-import { Add, DeleteOutline } from '@mui/icons-material';
+import { Add, CheckCircle, Search } from '@mui/icons-material';
 import toast from 'react-hot-toast';
 import type {
   LimsPanelExamen,
@@ -51,16 +52,6 @@ import { materialesPedidoEfectivos } from '../../utils/limsMaterialesPedidoCatal
 const ORINA_GRILLA_CODIGOS: readonly string[] = ORINA_SOLICITUD_PAPEL_CODIGOS;
 
 const ORINA_EN_PAPEL = new Set<string>(ORINA_GRILLA_CODIGOS);
-
-/** Códigos que se muestran al abrir el selector sin tipear (Sangre es el default). */
-const MATERIALES_FRECUENTES_FALLBACK = [
-  'ORINA',
-  'MATERIA_FECAL',
-  'ESPUTO',
-  'HISOP_NAS',
-  'HISOP_RECT',
-  'HISOP_AMB',
-] as const;
 
 const filterMaterialesBase = createFilterOptions<MaterialPedidoLims>({
   // Incluye cultivo asociado: tipiar «hemocultivo» encuentra Sangre.
@@ -184,6 +175,57 @@ function resolverMuestraMicro(
     if (exact) return exact;
   }
   return sugerirMuestraPorCultivo(cultivo.codigo, tiposMuestra) || tiposMuestra[0] || null;
+}
+
+/**
+ * Color de identificación por material (solapa, borde y encabezado).
+ * Depende del modo: en oscuro (fondo ~#1a1f2e) van tonos claros; el resto en blanco.
+ */
+export function colorMaterial(codigo: string, mode: 'light' | 'dark' = 'light'): string {
+  const c = (codigo || '').toUpperCase();
+  const dark = mode === 'dark';
+  if (c === 'SANGRE') return dark ? '#ff7b7b' : '#c62828';
+  if (c.startsWith('ORINA')) return dark ? '#ffd54f' : '#9a6b00';
+  // Marrón claro (no amarillo) en oscuro; marrón medio legible sobre blanco.
+  if (c === 'MATERIA_FECAL') return dark ? '#e0b48a' : '#8d5524';
+  // Resto de materiales: todos iguales (blanco en oscuro, gris oscuro en claro).
+  return dark ? '#ffffff' : '#455a64';
+}
+
+/** Texto sobre un fondo relleno con el color del material. */
+function textoSobreColorMaterial(mode: 'light' | 'dark'): string {
+  return mode === 'dark' ? '#111111' : '#ffffff';
+}
+
+/**
+ * Orden fijo de los botones de material (y de las solapas). Todos se muestran como
+ * botón; el resto del catálogo va en «Otro material…» y queda después, en su orden.
+ */
+const ORDEN_MATERIALES_PRINCIPALES = [
+  'SANGRE',
+  'ORINA',
+  // Materia fecal no va como botón (poco pedida; se confundía con hisopado rectal):
+  // sigue disponible en «Otro material…».
+  'ESPUTO',
+  'HISOP_NAS',
+  'HISOP_RECT',
+  'HISOP_AMB',
+  'LCR',
+];
+
+function prioridadMaterial(codigo: string): number {
+  const i = ORDEN_MATERIALES_PRINCIPALES.indexOf((codigo || '').toUpperCase());
+  return i === -1 ? ORDEN_MATERIALES_PRINCIPALES.length : i;
+}
+
+export function ordenarPorPrioridadMaterial<T>(items: T[], codigo: (x: T) => string): T[] {
+  return items
+    .map((x, idx) => ({ x, idx }))
+    .sort(
+      (a, b) =>
+        prioridadMaterial(codigo(a.x)) - prioridadMaterial(codigo(b.x)) || a.idx - b.idx
+    )
+    .map(({ x }) => x);
 }
 
 function newBlockId(): string {
@@ -358,7 +400,11 @@ export default function SolicitudAnalisisMaterialesForm({
     { id: newBlockId(), materialKey: 'SANGRE' },
   ]);
   const [agregarInput, setAgregarInput] = useState<Record<string, string>>({});
-  const [materialInput, setMaterialInput] = useState<Record<string, string>>({});
+  const [otroMaterialInput, setOtroMaterialInput] = useState('');
+  const modo = useTheme().palette.mode;
+  const colorDe = (codigo: string) => colorMaterial(codigo, modo);
+  const textoRelleno = textoSobreColorMaterial(modo);
+  const [activeMaterial, setActiveMaterial] = useState<string>('SANGRE');
 
   const panelIdByCodigo = useMemo(() => {
     const m = new Map<string, number>();
@@ -419,31 +465,46 @@ export default function SolicitudAnalisisMaterialesForm({
     examsToClear.forEach((id) => onToggleExamen(id));
   };
 
-  const setBlockMaterial = (blockId: string, key: string) => {
-    const prev = blocks.find((b) => b.id === blockId);
-    if (prev?.materialKey && prev.materialKey !== key) {
-      clearMaterialSelection(prev.materialKey);
-    }
-    setBlocks((list) =>
-      list.map((b) => (b.id === blockId ? { ...b, materialKey: key } : b))
-    );
-  };
-
   const removeBlock = (blockId: string) => {
     const prev = blocks.find((b) => b.id === blockId);
     if (prev?.materialKey) clearMaterialSelection(prev.materialKey);
-    setBlocks((list) => {
-      if (list.length <= 1) {
-        return [{ id: newBlockId(), materialKey: 'SANGRE' }];
-      }
-      return list.filter((b) => b.id !== blockId);
-    });
+    setBlocks((list) => list.filter((b) => b.id !== blockId));
   };
 
-  const addBlock = () => {
-    const id = newBlockId();
-    setBlocks((list) => [...list, { id, materialKey: '' }]);
-    setMaterialInput((prev) => ({ ...prev, [id]: '' }));
+  /** Agrega una tarjeta para el material (si ya está, no duplica). */
+  const addMaterial = (key: string) => {
+    if (!key) return;
+    if (!materialesUsados.has(key)) {
+      setBlocks((list) => [...list, { id: newBlockId(), materialKey: key }]);
+    }
+    setActiveMaterial(key);
+  };
+
+  const removeMaterial = (key: string) => {
+    const block = blocks.find((b) => b.materialKey === key);
+    if (block) removeBlock(block.id);
+    if (activeMaterial === key) {
+      const resto = blocks.filter((b) => b.materialKey !== key);
+      setActiveMaterial(resto[0]?.materialKey || '');
+    }
+  };
+
+  // Solapa activa válida (si se quitó el material activo, cae en el primero).
+  const materialActivoVisible = materialesUsados.has(activeMaterial)
+    ? activeMaterial
+    : blocks[0]?.materialKey || '';
+
+  /** Cantidad tildada por material (contador de la solapa). */
+  const contarDeMaterial = (key: string): number => {
+    const mat = findMat(key);
+    if (!mat) return 0;
+    const { panelIds, examenIds } = idsDeMaterial(mat, paneles, examenes);
+    let n =
+      panelIds.filter((id) => selectedPanelesIds.has(id)).length +
+      examenIds.filter((id) => selectedExamenesIds.has(id)).length;
+    const cultivo = cultivoDeMaterial(mat, cultivos);
+    if (cultivo && microItems.some((i) => i.tipo_cultivo_id === cultivo.id)) n += 1;
+    return n;
   };
 
   const selectedCultivoIds = useMemo(
@@ -509,9 +570,59 @@ export default function SolicitudAnalisisMaterialesForm({
   const totalClinico = selectedPanelesIds.size + selectedExamenesIds.size;
   const totalMicro = microItems.length;
 
-  const esFrecuente = (m: MaterialPedidoLims) =>
-    Boolean(m.frecuente) ||
-    (MATERIALES_FRECUENTES_FALLBACK as readonly string[]).includes(m.codigo);
+  /** Lista legible de lo tildado (resumen fijo abajo, quitar con la ×). */
+  const seleccionados = useMemo(() => {
+    const out: {
+      key: string;
+      kind: 'panel' | 'examen' | 'micro';
+      label: string;
+      onDelete: () => void;
+    }[] = [];
+    paneles.forEach((p) => {
+      if (selectedPanelesIds.has(p.id)) {
+        out.push({ key: `p-${p.id}`, kind: 'panel', label: p.nombre, onDelete: () => onTogglePanel(p.id) });
+      }
+    });
+    examenes.forEach((e) => {
+      if (selectedExamenesIds.has(e.id)) {
+        out.push({ key: `e-${e.id}`, kind: 'examen', label: e.nombre, onDelete: () => onToggleExamen(e.id) });
+      }
+    });
+    microItems.forEach((i) => {
+      out.push({
+        key: `m-${i.key}`,
+        kind: 'micro',
+        label: i.cultivo_nombre,
+        onDelete: () =>
+          onChangeMicroItems?.(microItems.filter((x) => x.key !== i.key)),
+      });
+    });
+    return out;
+  }, [
+    paneles,
+    examenes,
+    microItems,
+    selectedPanelesIds,
+    selectedExamenesIds,
+    onTogglePanel,
+    onToggleExamen,
+    onChangeMicroItems,
+  ]);
+
+  /** Botones fijos (ORDEN_MATERIALES_PRINCIPALES) + los ya agregados; el resto en «Otro material…». */
+  const materialesVisibles = ordenarPorPrioridadMaterial(
+    materiales.filter(
+      (m) =>
+        prioridadMaterial(m.codigo) < ORDEN_MATERIALES_PRINCIPALES.length ||
+        materialesUsados.has(m.codigo)
+    ),
+    (m) => m.codigo
+  );
+  // Solapas en el mismo orden (principales primero, luego en el orden agregado).
+  const bloquesOrdenados = ordenarPorPrioridadMaterial(blocks, (b) => b.materialKey);
+  const otrosMateriales = materiales.filter(
+    (m) => !materialesVisibles.some((v) => v.codigo === m.codigo)
+  );
 
   const toggleCultivoMaterial = (mat: MaterialPedidoLims) => {
     if (!onChangeMicroItems || disabled) return;
@@ -572,19 +683,150 @@ export default function SolicitudAnalisisMaterialesForm({
 
   return (
     <Stack spacing={2.5}>
-      <Typography variant="body2" color="text.secondary">
-        Por cada material pedís Lab. Clínico y, si aplica, Microbiología en la misma tarjeta.
-        Por defecto Sangre; al abrir el selector aparecen los frecuentes y el resto se busca tipando.
-      </Typography>
+      <Box data-testid="selector-materiales">
+        <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
+          1 · ¿Qué material?{' '}
+          <Typography component="span" variant="caption" color="text.secondary">
+            (podés elegir más de uno)
+          </Typography>
+        </Typography>
+        <Stack
+          direction="row"
+          flexWrap="wrap"
+          useFlexGap
+          spacing={1}
+          alignItems="center"
+        >
+          {materialesVisibles.map((m) => {
+            const activo = materialesUsados.has(m.codigo);
+            return (
+              <Chip
+                key={m.codigo}
+                data-testid={`material-chip-${m.codigo}`}
+                label={m.nombre}
+                icon={activo ? <CheckCircle /> : <Add />}
+                color={activo ? 'primary' : 'default'}
+                variant={activo ? 'filled' : 'outlined'}
+                disabled={disabled}
+                onClick={activo ? undefined : () => addMaterial(m.codigo)}
+                onDelete={activo ? () => removeMaterial(m.codigo) : undefined}
+                sx={{
+                  fontSize: '0.95rem',
+                  height: 36,
+                  px: 0.5,
+                  ...(activo
+                    ? {
+                        bgcolor: colorDe(m.codigo),
+                        color: textoRelleno,
+                        '& .MuiChip-icon, & .MuiChip-deleteIcon': { color: textoRelleno },
+                        '&:hover': { bgcolor: colorDe(m.codigo) },
+                      }
+                    : { borderColor: colorDe(m.codigo), color: colorDe(m.codigo) }),
+                }}
+              />
+            );
+          })}
+          {otrosMateriales.length > 0 && (
+            <Autocomplete
+              size="small"
+              sx={{ minWidth: 220, flex: '1 1 220px', maxWidth: 320 }}
+              options={otrosMateriales}
+              value={null}
+              disabled={disabled}
+              inputValue={otroMaterialInput}
+              onInputChange={(_e, v) => setOtroMaterialInput(v)}
+              onChange={(_e, value) => {
+                if (value) addMaterial(value.codigo);
+                setOtroMaterialInput('');
+              }}
+              getOptionLabel={(o) => o.nombre}
+              isOptionEqualToValue={(a, b) => a.codigo === b.codigo}
+              filterOptions={filterMaterialesBase}
+              renderInput={(params) => (
+                <TextField {...params} label="Otro material…" placeholder="Tipiá para buscar" />
+              )}
+              noOptionsText="Sin coincidencias"
+            />
+          )}
+        </Stack>
+      </Box>
 
-      {blocks.map((block, index) => {
+      {blocks.length === 0 && (
+        <Typography variant="body2" color="text.secondary">
+          Elegí al menos un material para ver los análisis.
+        </Typography>
+      )}
+
+      {blocks.length > 0 && (
+        <Box>
+          <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.5 }}>
+            2 · Marcá los análisis de cada material
+          </Typography>
+          <Tabs
+            value={materialActivoVisible}
+            onChange={(_e, v: string) => setActiveMaterial(v)}
+            variant="scrollable"
+            scrollButtons="auto"
+            allowScrollButtonsMobile
+            data-testid="solapas-materiales"
+            TabIndicatorProps={{
+              style: { backgroundColor: colorDe(materialActivoVisible), height: 4 },
+            }}
+            sx={{ borderBottom: 1, borderColor: 'divider', minHeight: 44 }}
+          >
+            {bloquesOrdenados.map((b) => {
+              const m = findMat(b.materialKey);
+              const color = colorDe(b.materialKey);
+              const n = contarDeMaterial(b.materialKey);
+              const activa = b.materialKey === materialActivoVisible;
+              return (
+                <Tab
+                  key={b.id}
+                  value={b.materialKey}
+                  data-testid={`solapa-${b.materialKey}`}
+                  sx={{
+                    minHeight: 44,
+                    textTransform: 'none',
+                    fontWeight: 700,
+                    fontSize: '0.95rem',
+                    color: color,
+                    '&.Mui-selected': { color: color },
+                    bgcolor: activa ? `${color}14` : 'transparent',
+                    borderTopLeftRadius: 8,
+                    borderTopRightRadius: 8,
+                  }}
+                  label={
+                    <Stack direction="row" spacing={0.75} alignItems="center">
+                      <Box
+                        component="span"
+                        sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: color }}
+                      />
+                      <span>{m?.nombre || b.materialKey}</span>
+                      <Chip
+                        size="small"
+                        label={n}
+                        sx={{
+                          height: 20,
+                          fontWeight: 700,
+                          bgcolor: n > 0 ? color : 'action.selected',
+                          color: n > 0 ? textoRelleno : 'text.secondary',
+                        }}
+                      />
+                    </Stack>
+                  }
+                />
+              );
+            })}
+          </Tabs>
+        </Box>
+      )}
+
+      {blocks.map((block) => {
+        if (block.materialKey !== materialActivoVisible) return null;
         const matDef = findMat(block.materialKey);
         const grid = matDef ? gridForMaterial(matDef, paneles, examenes) : [];
         const sangreRows =
           matDef?.ui_preset === 'sangre' ? buildSangreRows(paneles, examenes) : null;
-        const opcionesMaterial = materiales.filter(
-          (m) => m.codigo === block.materialKey || !materialesUsados.has(m.codigo)
-        );
         const agregarOpts = block.materialKey
           ? agregarOpciones(block.materialKey, agregarInput[block.id] || '')
           : [];
@@ -602,79 +844,26 @@ export default function SolicitudAnalisisMaterialesForm({
         );
 
         return (
-          <Paper key={block.id} variant="outlined" sx={{ p: { xs: 2, sm: 2.5 } }}>
-            <Stack
-              direction="row"
-              alignItems="center"
-              justifyContent="space-between"
-              sx={{ mb: 2 }}
+          <Paper
+            key={block.id}
+            variant="outlined"
+            data-testid={`panel-material-${block.materialKey}`}
+            sx={{
+              p: { xs: 2, sm: 2.5 },
+              mt: -2.5,
+              borderTop: 4,
+              borderTopColor: colorDe(block.materialKey),
+              borderTopLeftRadius: 0,
+              bgcolor: `${colorDe(block.materialKey)}08`,
+            }}
+          >
+            <Typography
+              variant="subtitle1"
+              fontWeight={800}
+              sx={{ mb: 1.5, color: colorDe(block.materialKey) }}
             >
-              <Typography variant="subtitle1" fontWeight={600}>
-                Material {index + 1}
-                {matDef ? ` — ${matDef.nombre}` : ''}
-              </Typography>
-              <IconButton
-                aria-label="Quitar material"
-                size="small"
-                onClick={() => removeBlock(block.id)}
-                disabled={disabled || (blocks.length <= 1 && block.materialKey === 'SANGRE')}
-              >
-                <DeleteOutline fontSize="small" />
-              </IconButton>
-            </Stack>
-
-            <Autocomplete
-              size="small"
-              sx={{ mb: 2.5, maxWidth: 560 }}
-              options={opcionesMaterial}
-              value={matDef || null}
-              disabled={disabled}
-              inputValue={materialInput[block.id] ?? matDef?.nombre ?? ''}
-              onInputChange={(_e, v, reason) => {
-                if (reason === 'reset' && matDef) {
-                  setMaterialInput((prev) => ({ ...prev, [block.id]: matDef.nombre }));
-                  return;
-                }
-                setMaterialInput((prev) => ({ ...prev, [block.id]: v }));
-              }}
-              onChange={(_e, value) => {
-                setBlockMaterial(block.id, value?.codigo || '');
-                setMaterialInput((prev) => ({
-                  ...prev,
-                  [block.id]: value?.nombre || '',
-                }));
-              }}
-              getOptionLabel={(o) => o.nombre}
-              isOptionEqualToValue={(a, b) => a.codigo === b.codigo}
-              filterOptions={(opts, state) => {
-                const q = (state.inputValue || '').trim();
-                if (!q) {
-                  // Al abrir sin texto: solo frecuentes (no Sangre: ya es el default).
-                  return opts.filter(
-                    (m) => esFrecuente(m) && m.codigo !== 'SANGRE'
-                  );
-                }
-                return filterMaterialesBase(opts, state);
-              }}
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label="Material de pedido"
-                  placeholder="Orina, esputo… o tipiá para buscar"
-                />
-              )}
-              noOptionsText={
-                (materialInput[block.id] || '').trim()
-                  ? 'Sin coincidencias'
-                  : 'Tipiá para buscar más materiales'
-              }
-            />
-
-            {!block.materialKey && (
-              <Typography variant="body2" color="text.secondary">
-                Elegí el material para ver Lab. Clínico y Microbiología.
-              </Typography>
-            )}
+              Análisis de {matDef?.nombre || 'material'}
+            </Typography>
 
             {block.materialKey && (
               <Stack spacing={2}>
@@ -716,16 +905,14 @@ export default function SolicitudAnalisisMaterialesForm({
                       <Box
                         sx={{
                           display: 'grid',
+                          // Sin scroll interno: un solo scroll (el del diálogo) evita que en
+                          // monitores chicos quede oculto «¿No está en la lista?».
                           gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
                           gap: 0,
                           border: 1,
                           borderColor: 'divider',
                           borderRadius: 1,
                           mb: 2,
-                          maxHeight: { xs: '42vh', sm: '52vh' },
-                          minHeight: { sm: 280 },
-                          overflowY: 'auto',
-                          overscrollBehavior: 'contain',
                         }}
                       >
                         {sangreRows
@@ -900,10 +1087,22 @@ export default function SolicitudAnalisisMaterialesForm({
                     </>
                   )}
                   {!soloMicro && (
-                    <Box>
-                      <Typography variant="body2" fontWeight={600} gutterBottom>
-                        Agregar examen clínico
-                      </Typography>
+                    <Box
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 1,
+                        border: 1,
+                        borderStyle: 'dashed',
+                        borderColor: 'primary.light',
+                        bgcolor: 'action.hover',
+                      }}
+                    >
+                      <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mb: 0.5 }}>
+                        <Search fontSize="small" color="primary" />
+                        <Typography variant="body2" fontWeight={700}>
+                          ¿No está en la lista? Buscalo y agregalo
+                        </Typography>
+                      </Stack>
                       <Typography
                         variant="caption"
                         color="text.secondary"
@@ -948,7 +1147,7 @@ export default function SolicitudAnalisisMaterialesForm({
                         renderInput={(params) => (
                           <TextField
                             {...params}
-                            label="Agregar examen o cultivo"
+                            label="Buscar examen o cultivo"
                             placeholder="Código, nombre o hemocultivo…"
                           />
                         )}
@@ -1060,17 +1259,11 @@ export default function SolicitudAnalisisMaterialesForm({
         );
       })}
 
-      <Button
-        startIcon={<Add />}
-        variant="outlined"
-        onClick={addBlock}
-        disabled={disabled || materialesUsados.size >= materiales.length}
-      >
-        Agregar material
-      </Button>
 
-      {onObservacionesChange && (
+      {/* Solo si hay pedido del área; si ya tiene texto se sigue mostrando para poder borrarlo. */}
+      {onObservacionesChange && (totalClinico > 0 || observaciones.trim() !== '') && (
         <TextField
+          inputProps={{ 'data-testid': 'obs-lab-clinico' }}
           fullWidth
           multiline
           minRows={2}
@@ -1082,8 +1275,11 @@ export default function SolicitudAnalisisMaterialesForm({
         />
       )}
 
-      {showMicroPorMaterial && onObservacionesMicroChange && (
+      {showMicroPorMaterial &&
+        onObservacionesMicroChange &&
+        (totalMicro > 0 || observacionesMicro.trim() !== '') && (
         <TextField
+          inputProps={{ 'data-testid': 'obs-microbiologia' }}
           fullWidth
           multiline
           minRows={2}
@@ -1094,20 +1290,52 @@ export default function SolicitudAnalisisMaterialesForm({
         />
       )}
 
-      <Typography variant="caption" color="text.secondary">
-        {totalClinico === 0 && totalMicro === 0
-          ? 'Seleccioná al menos un análisis clínico o un cultivo de microbiología.'
-          : [
-              totalClinico > 0
-                ? `${totalClinico} clínico${totalClinico === 1 ? '' : 's'}`
-                : null,
-              totalMicro > 0
-                ? `${totalMicro} cultivo${totalMicro === 1 ? '' : 's'}`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(' · ') + ' seleccionado(s).'}
-      </Typography>
+      <Paper
+        elevation={3}
+        data-testid="resumen-seleccion"
+        sx={{
+          position: 'sticky',
+          bottom: 0,
+          zIndex: 2,
+          p: 1.25,
+          borderTop: 2,
+          borderColor: totalClinico + totalMicro > 0 ? 'primary.main' : 'divider',
+        }}
+      >
+        <Typography variant="body2" fontWeight={700} sx={{ mb: seleccionados.length ? 0.75 : 0 }}>
+          {totalClinico === 0 && totalMicro === 0
+            ? 'Todavía no marcaste ningún análisis.'
+            : `Vas a pedir: ${[
+                totalClinico > 0
+                  ? `${totalClinico} análisis clínico${totalClinico === 1 ? '' : 's'}`
+                  : null,
+                totalMicro > 0
+                  ? `${totalMicro} cultivo${totalMicro === 1 ? '' : 's'}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}`}
+        </Typography>
+        {seleccionados.length > 0 && (
+          <Stack
+            direction="row"
+            flexWrap="wrap"
+            useFlexGap
+            spacing={0.5}
+            sx={{ maxHeight: 88, overflowY: 'auto' }}
+          >
+            {seleccionados.map((item) => (
+              <Chip
+                key={item.key}
+                size="small"
+                label={item.label}
+                color={item.kind === 'micro' ? 'secondary' : 'default'}
+                onDelete={disabled ? undefined : item.onDelete}
+              />
+            ))}
+          </Stack>
+        )}
+      </Paper>
     </Stack>
   );
 }

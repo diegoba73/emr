@@ -15,6 +15,7 @@ from catalogos.models import AreaInternacion, CamaInternacion, CentroFisico
 from historias_clinicas.models import Internacion
 from medicos.models import Especialidad, Medico
 from pacientes.models import Paciente
+from pacientes.models import ObraSocial
 
 User = get_user_model()
 
@@ -28,8 +29,8 @@ _FORBIDDEN_PACIENTE_KEYS = frozenset(
         "modificado_por",
         "creado_por_id",
         "modificado_por_id",
-        "obra_social",
-        "numero_afiliado",
+        # obra_social / numero_afiliado: se exponen a propósito (cobertura en agenda,
+        # guardia, internación). Decisión del usuario 2026-12-10 (auditoría D9).
         "fecha_registro",
         "ultima_actualizacion",
     }
@@ -80,7 +81,7 @@ def _paciente_con_phi(creator, dni):
         antecedentes_personales="Secreto",
         antecedentes_familiares="Secreto fam",
         observaciones="Secreto obs",
-        obra_social="OSDE",
+        obra_social=ObraSocial.objects.get_or_create(codigo="OSDE", defaults={"nombre": "OSDE"})[0],  # FK al catálogo (antes texto)
         numero_afiliado="AFF-INT",
         creado_por=creator,
         modificado_por=creator,

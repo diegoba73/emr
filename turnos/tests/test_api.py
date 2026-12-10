@@ -49,10 +49,16 @@ class TestTurnoAPI(APITestCase):
             especialidad=self.especialidad,
         )
 
+        # Reserva por portal exige cobertura (pacientes/cobertura_reserva.py): PARTICULAR alcanza.
+        from pacientes.models import ObraSocial
+
         self.paciente = Paciente.objects.create(
             dni='TA-1001',
             nombre='Juan',
             apellido='Pérez',
+            obra_social=ObraSocial.objects.get_or_create(
+                codigo='PARTICULAR', defaults={'nombre': 'Particular'}
+            )[0],
         )
 
         self.recurso = Recurso.objects.create(

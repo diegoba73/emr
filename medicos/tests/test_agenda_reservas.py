@@ -17,7 +17,12 @@ def agenda():
     other = Medico.objects.create(nombre='Med', apellido='Dos', matricula='AGENDA-2')
     admin = User.objects.create_user(username='agenda_admin', rol='admin')
     user = User.objects.create_user(username='agenda_pac', rol='paciente')
-    pac = Paciente.objects.create(user=user, nombre='Paciente', apellido='Agenda', dni='AG-P1')
+    # Reserva por portal exige cobertura (pacientes/cobertura_reserva.py): PARTICULAR alcanza.
+    from pacientes.models import ObraSocial
+    particular, _ = ObraSocial.objects.get_or_create(codigo='PARTICULAR', defaults={'nombre': 'Particular'})
+    pac = Paciente.objects.create(
+        user=user, nombre='Paciente', apellido='Agenda', dni='AG-P1', obra_social=particular
+    )
     fecha = timezone.localdate() + timedelta(days=7)
     inicio = timezone.make_aware(datetime.combine(fecha, time(9)))
     consultorio = Recurso.objects.create(

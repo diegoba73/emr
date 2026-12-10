@@ -10,6 +10,7 @@ from rest_framework.test import APIClient
 from medicos.models import Especialidad, Medico
 from pacientes.models import Paciente
 from turnos.models import Recurso, Turno
+from pacientes.models import ObraSocial
 
 User = get_user_model()
 
@@ -18,9 +19,8 @@ _FORBIDDEN_PACIENTE_KEYS = frozenset(
         "antecedentes_personales",
         "antecedentes_familiares",
         "observaciones",
-        "direccion",
-        "obra_social",
-        "numero_afiliado",
+        # direccion / obra_social / numero_afiliado: se exponen a propósito (cobertura
+        # y contacto en agenda, guardia, internación). Decisión del usuario 2026-12-10 (D9).
         "fecha_registro",
         "ultima_actualizacion",
         "user",
@@ -71,7 +71,7 @@ def _paciente_con_phi(creator, dni):
         fecha_nacimiento=date(1992, 8, 8),
         user=portal,
         direccion="Calle secreta",
-        obra_social="OSDE",
+        obra_social=ObraSocial.objects.get_or_create(codigo="OSDE", defaults={"nombre": "OSDE"})[0],  # FK al catálogo (antes texto)
         numero_afiliado="AFF-TUR",
         antecedentes_personales="Secreto",
         antecedentes_familiares="Secreto fam",

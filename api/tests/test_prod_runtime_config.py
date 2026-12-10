@@ -229,9 +229,12 @@ class TestEntrypointExecutable:
 
 class TestDockerComposeDev:
     def test_docker_compose_dev_usa_runserver(self):
+        import re
+
         content = _read('docker-compose.yml')
-        assert 'DJANGO_RUNTIME: "runserver"' in content
-        assert 'DJANGO_DEBUG: "true"' in content
+        # YAML admite el valor con o sin comillas (hoy: `DJANGO_RUNTIME: runserver`).
+        assert re.search(r'DJANGO_RUNTIME:\s*"?runserver"?\s*$', content, re.M)
+        assert re.search(r'DJANGO_DEBUG:\s*"?true"?\s*$', content, re.M)
 
 
 class TestDockerComposeProdExample:
@@ -406,8 +409,17 @@ class TestNginxProdExample:
         assert 'deny all' in media_block or 'return 404' in media_block
 
     def test_nginx_no_alias_publico_a_media(self, nginx_conf: str):
+        import re
+
         lowered = nginx_conf.lower()
-        assert 'alias' not in lowered
+        # Los únicos alias permitidos sirven archivos públicos fijos de /srv/emr/public/
+        # (APK y páginas legales de la app); nunca MEDIA_ROOT ni directorios.
+        aliases = re.findall(r'^\s*alias\s+([^;]+);', lowered, re.M)
+        for destino in aliases:
+            destino = destino.strip()
+            assert destino.startswith('/srv/emr/public/'), destino
+            assert 'media' not in destino, destino
+            assert not destino.endswith('/'), destino
         assert 'root /' not in lowered.replace('root /var/www/certbot', '')
 
     def test_nginx_no_autoindex(self, nginx_conf: str):

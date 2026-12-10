@@ -300,6 +300,10 @@ class TestEnvioInformeAPI(APITestCase):
             r2 = self.client.get(f"/api/lab/solicitudes/informe-entrega/{tok}/")
             self.assertEqual(r2.status_code, status.HTTP_200_OK)
             self.assertIn(b"%PDF", r2.content[:10])
+            # A07: el enlace es la credencial → sin caché compartida ni Referer.
+            for resp in (r, r2):
+                self.assertIn("no-store", resp["Cache-Control"])
+                self.assertEqual(resp["Referrer-Policy"], "no-referrer")
         eventos = [
             e
             for e in AuditEvent.objects.filter(

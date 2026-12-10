@@ -38,8 +38,8 @@ def build_paciente_timeline(paciente_id: int, user=None) -> list[dict[str, Any]]
     """Construye eventos normalizados para Patient 360 / portal.
 
     Si se pasa ``user``, los eventos LIMS se filtran con la misma regla de
-    lectura que ``GET /api/lab/solicitudes/{id}/`` (p. ej. médico: solo
-    órdenes con ``medico_interno.user`` = usuario). Evita enlaces rotos
+    lectura que ``GET /api/lab/solicitudes/{id}/`` (p. ej. médico: todas las
+    órdenes; paciente: solo las propias). Evita enlaces rotos
     desde la timeline.
     """
     from turnos.models import Atencion, Turno
