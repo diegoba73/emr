@@ -276,6 +276,12 @@ def _tabla_interpretacion_data(res: ResultadoExamen) -> dict[str, Any] | None:
 
 
 def _metodo_texto(res: ResultadoExamen) -> str | None:
+    # FGe: ecuación concreta del cálculo (calculo_meta) sobre el método genérico del catálogo.
+    meta = getattr(res, "calculo_meta", None) or {}
+    if isinstance(meta, dict):
+        ecuacion = (meta.get("ecuacion") or "").strip()
+        if ecuacion:
+            return f"Calculado ({ecuacion})"
     te = res.tipo_examen
     directo = (getattr(te, "metodo", None) or "").strip()
     if directo:

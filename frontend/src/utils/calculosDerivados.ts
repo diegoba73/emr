@@ -17,8 +17,15 @@ export const CKD_EPI_2021_EDAD_MIN = 18;
 /** Estimable Zeisler (CAIE). CA_ION medido no se estima por fórmula. */
 export const CODIGOS_OVERRIDEABLES_ESTIMADOS = new Set(['CAIE']);
 
+export const RESULTADO_FGE_SIN_TALLA =
+  'No calculado. Se requiere conocer la talla del paciente para aplicar la ecuación pediátrica CKiD U25.';
+
 export function esResultadoNoCalculable(valor?: string | null): boolean {
-  return valor?.trim() === RESULTADO_NO_CALCULABLE;
+  const t = valor?.trim() || '';
+  if (!t) return false;
+  if (t === RESULTADO_NO_CALCULABLE) return true;
+  if (t === RESULTADO_FGE_SIN_TALLA) return true;
+  return t.startsWith('No calculable') || t.startsWith('No calculado');
 }
 
 export const CODIGOS_CALCULADOS = new Set([
@@ -46,6 +53,7 @@ export const CODIGOS_CALCULADOS = new Set([
   'RAC',
   'RAR',
   'TFG',
+  'TFG_U25',
 ]);
 
 /** Medido (mg/dL) → calculado (mg/24 hs): conc × DIUR / 100. */
@@ -369,18 +377,8 @@ export function calcularDerivados(
     out.RAR = { numerico: null, informe: RESULTADO_NO_CALCULABLE };
   }
 
-  if (creati != null) {
-    const edad = ctx?.edadAnos;
-    const tfg =
-      edad != null && Number.isFinite(edad)
-        ? calcTfgCkdEpi2021(creati, edad, ctx?.sexo)
-        : null;
-    if (tfg != null) {
-      out.TFG = { numerico: tfg, informe: fmt(tfg, 0) };
-    } else {
-      out.TFG = { numerico: null, informe: RESULTADO_NO_CALCULABLE };
-    }
-  }
+  // FGe (TFG / TFG_U25): motor exclusivo en backend (edad a extracción + talla).
+  // El FE no recalcula para evitar divergencia NIDDK.
 
   const ca = valores.CA;
   const protT = valores.PROT_T;

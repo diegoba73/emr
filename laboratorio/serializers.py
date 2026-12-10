@@ -517,6 +517,7 @@ class ResultadoExamenSerializer(serializers.ModelSerializer):
             'estado_derivacion',
             'fecha_envio_derivacion',
             'observaciones_derivacion',
+            'calculo_meta',
         ]
         read_only_fields = [
             'id',
@@ -527,6 +528,7 @@ class ResultadoExamenSerializer(serializers.ModelSerializer):
             'tipo_examen_rango_referencia',
             'campos_detalle_snapshot',
             'tabla_interpretacion_snapshot',
+            'calculo_meta',
             'validado_por_nombre',
             'fecha_validacion',
             'muestra_id',
@@ -599,6 +601,21 @@ class SolicitudExamenSerializer(serializers.ModelSerializer):
         allow_blank=True,
     )
     paciente_edad = serializers.SerializerMethodField()
+    paciente_fecha_nacimiento = serializers.DateField(
+        source='paciente.fecha_nacimiento',
+        read_only=True,
+        allow_null=True,
+        required=False,
+    )
+    talla_m = serializers.DecimalField(
+        max_digits=4, decimal_places=3, read_only=True, allow_null=True
+    )
+    talla_fecha = serializers.DateField(read_only=True, allow_null=True)
+    talla_fuente = serializers.CharField(read_only=True, allow_blank=True)
+    fge_requiere_talla = serializers.SerializerMethodField()
+    fge_ofrece_ckid_complementario = serializers.SerializerMethodField()
+    fge_edad_anos_extraccion = serializers.SerializerMethodField()
+    talla_sugerida = serializers.SerializerMethodField()
     medico_display = serializers.CharField(read_only=True)
     medico_interno_nombre = serializers.SerializerMethodField()
     medico_email = serializers.SerializerMethodField()
@@ -643,6 +660,14 @@ class SolicitudExamenSerializer(serializers.ModelSerializer):
             'paciente_telefono',
             'paciente_sexo',
             'paciente_edad',
+            'paciente_fecha_nacimiento',
+            'talla_m',
+            'talla_fecha',
+            'talla_fuente',
+            'fge_requiere_talla',
+            'fge_ofrece_ckid_complementario',
+            'fge_edad_anos_extraccion',
+            'talla_sugerida',
             'medico_interno',
             'medico_interno_nombre',
             'medico_externo_nombre',
@@ -724,6 +749,14 @@ class SolicitudExamenSerializer(serializers.ModelSerializer):
             'paciente_telefono',
             'paciente_sexo',
             'paciente_edad',
+            'paciente_fecha_nacimiento',
+            'talla_m',
+            'talla_fecha',
+            'talla_fuente',
+            'fge_requiere_talla',
+            'fge_ofrece_ckid_complementario',
+            'fge_edad_anos_extraccion',
+            'talla_sugerida',
             'medico_display',
             'medico_interno_nombre',
             'medico_email',
@@ -823,6 +856,30 @@ class SolicitudExamenSerializer(serializers.ModelSerializer):
         if paciente is None:
             return None
         return getattr(paciente, "edad", None)
+
+    def _fge_ctx(self, obj):
+        cache = getattr(self, "_fge_ctx_cache", None)
+        if cache is None:
+            cache = {}
+            setattr(self, "_fge_ctx_cache", cache)
+        key = getattr(obj, "pk", id(obj))
+        if key not in cache:
+            from laboratorio.fge_talla import contexto_fge_solicitud
+
+            cache[key] = contexto_fge_solicitud(obj)
+        return cache[key]
+
+    def get_fge_requiere_talla(self, obj):
+        return bool(self._fge_ctx(obj).get("fge_requiere_talla"))
+
+    def get_fge_ofrece_ckid_complementario(self, obj):
+        return bool(self._fge_ctx(obj).get("fge_ofrece_ckid_complementario"))
+
+    def get_fge_edad_anos_extraccion(self, obj):
+        return self._fge_ctx(obj).get("fge_edad_anos_extraccion")
+
+    def get_talla_sugerida(self, obj):
+        return self._fge_ctx(obj).get("talla_sugerida")
 
     def get_paciente_nombre(self, obj):
         return format_apellido_nombre(getattr(obj, 'paciente', None))
