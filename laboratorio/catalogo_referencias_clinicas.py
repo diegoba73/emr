@@ -632,10 +632,15 @@ REFERENCIAS_POR_CODIGO: dict[str, ReferenciaClinicaDef] = {
         rmax="1.2",
     ),
     "TFG": _r(
-        metodo="Calculado CKD-EPI 2021 (creatinina)",
+        metodo="Calculado (CKD-EPI 2021 o CKiD U25 según edad a la extracción)",
         unidad="mL/min/1.73 m²",
-        ref="≥ 60 mL/min/1.73 m²",
+        ref="≥ 60 mL/min/1.73 m² (adultos)",
         rmin="60",
+    ),
+    "TFG_U25": _r(
+        metodo="Calculado CKiD U25 (creatinina); complementario 18–25 años",
+        unidad="mL/min/1.73 m²",
+        ref="",
     ),
     "AU": _r(
         metodo=_M_ENZ,

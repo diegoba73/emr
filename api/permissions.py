@@ -391,6 +391,9 @@ class LimsSolicitudExamenPermission(permissions.BasePermission):
             return False
         if action == 'cargar_resultados':
             return role in ROLES_LIMS_WRITE
+        if action == 'talla_fge':
+            # Talla para FGe (CKiD U25): mismo alcance que carga de resultados.
+            return role in ROLES_LIMS_WRITE
         if action == 'tomar_muestra':
             return role in ROLES_LIMS_WRITE
         if action == 'enviar_informe':
@@ -443,6 +446,9 @@ class LimsSolicitudExamenPermission(permissions.BasePermission):
             return role == 'admin'
 
         if action == 'cargar_resultados':
+            return role in ROLES_LIMS_WRITE
+
+        if action == 'talla_fge':
             return role in ROLES_LIMS_WRITE
 
         if action == 'tomar_muestra':

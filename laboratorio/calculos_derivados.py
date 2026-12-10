@@ -10,7 +10,8 @@ Orinas 24 hs — concentración + DIUR → excreción
 (PROT_U_24, NA/K/CL_U24, MICROALB_24, CA/MG/P/AU/UREA_U24, CREA_U24).
 RAC — se cargan MICROALB + CREA_U; RAC (mg/g) = (MICROALB / CREA_U) × 100.
 RAR — se cargan ALDOS + ARPLA; RAR = aldosterona ÷ actividad de renina.
-TFG — CREATI + edad/sexo del paciente; CKD-EPI 2021 (creatinina, sin raza).
+TFG / FGe — motor ``laboratorio.fge_calculos`` (CKD-EPI 2021 / CKiD U25 según edad
+a la extracción; talla de la orden cuando aplica).
 Calcio iónico estimado (CAIE) — Zeisler desde CA + PROT_T (mg/dL → mmol/L).
 CA_ION (K-ión / medido) no usa insumos Zeisler; con EAB viene del equipo.
 """
@@ -20,6 +21,17 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Iterable
 
 from laboratorio.entrada_resultados import quantize_valor_numerico
+from laboratorio.fge_calculos import (
+    CODIGO_TFG,
+    CODIGO_TFG_U25,
+    RESULTADO_FGE_MENOR_1,
+    RESULTADO_FGE_SIN_TALLA,
+    calc_ckd_epi_2021 as calc_tfg_ckd_epi_2021,
+    calcular_fge,
+    es_resultado_fge_no_calculable,
+    normalizar_sexo_fge as normalizar_sexo_ckd_epi,
+    requiere_talla_para_fge,
+)
 
 TG_MAX_FRIEDEWALD = Decimal("400")
 RESULTADO_NO_CALCULABLE = "No calculable con estos datos"
@@ -72,7 +84,7 @@ EXCRECION_POR_LITRO_A_24H: tuple[tuple[str, str, int], ...] = (
 )
 CODIGOS_RAC_CALCULADOS = frozenset({"RAC"})
 CODIGOS_RAR_CALCULADOS = frozenset({"RAR"})
-CODIGOS_TFG_CALCULADOS = frozenset({"TFG"})
+CODIGOS_TFG_CALCULADOS = frozenset({CODIGO_TFG, CODIGO_TFG_U25})
 # Estimable Zeisler (CAIE). CA_ION medido no es overrideable por fórmula.
 CODIGOS_OVERRIDEABLES_ESTIMADOS = frozenset({"CAIE"})
 # Pedido suelto de CAIE → incluir CA + PROT_T para Zeisler.
@@ -102,8 +114,9 @@ INSUMOS_POR_CODIGO_CALCULADO: dict[str, tuple[str, ...]] = {
     "RAC": ("MICROALB", "CREA_U"),
     # RAR (relación aldosterona / actividad de renina)
     "RAR": ("ALDOS", "ARPLA"),
-    # TFG / eGFR (CKD-EPI 2021); demografía desde ficha paciente
-    "TFG": ("CREATI",),
+    # FGe principal / complementario U25
+    CODIGO_TFG: ("CREATI",),
+    CODIGO_TFG_U25: ("CREATI",),
     # Orinas 24 hs
     "MICROALB_24": ("MICROALB", "DIUR"),
     "PROT_U_24": ("PROT_U_EQ", "DIUR"),
@@ -274,40 +287,6 @@ def calc_rar(aldosterona: Decimal, actividad_renina: Decimal) -> Decimal | None:
     return _q(aldosterona / actividad_renina, 1)
 
 
-def calc_tfg_ckd_epi_2021(
-    creati_mg_dl: Decimal, edad_anos: int, sexo: str
-) -> Decimal | None:
-    """
-    eGFR CKD-EPI 2021 (creatinina, sin factor de raza), mL/min/1.73 m².
-
-    Solo adultos (≥18). Sexo ``M``/``F``; otros → no calculable.
-    """
-    sexo_n = (sexo or "").strip().upper()
-    if sexo_n not in ("M", "F"):
-        return None
-    if edad_anos is None or edad_anos < CKD_EPI_2021_EDAD_MIN:
-        return None
-    if creati_mg_dl <= 0:
-        return None
-
-    if sexo_n == "F":
-        kappa = Decimal("0.7")
-        alpha = Decimal("-0.241")
-        sex_factor = Decimal("1.012")
-    else:
-        kappa = Decimal("0.9")
-        alpha = Decimal("-0.302")
-        sex_factor = Decimal("1")
-
-    ratio = creati_mg_dl / kappa
-    one = Decimal("1")
-    min_term = min(ratio, one) ** alpha
-    max_term = max(ratio, one) ** Decimal("-1.200")
-    age_term = Decimal("0.9938") ** int(edad_anos)
-    egfr = Decimal("142") * min_term * max_term * age_term * sex_factor
-    return _q(egfr, 0)
-
-
 def calc_ca_ion_zeisler_mg_dl(ca_mg_dl: Decimal, prot_g_dl: Decimal) -> Decimal | None:
     """Ca iónico estimado (mg/dL) por Zeisler desde calcio total y proteínas."""
     denom = prot_g_dl + Decimal("6.5")
@@ -345,6 +324,7 @@ def calcular_derivados(
     *,
     edad_anos: int | None = None,
     sexo: str | None = None,
+    # Compat: edad_anos/sexo siguen para tests legacy; FGe real usa calcular_fge en aplicar_*.
 ) -> dict[str, tuple[Decimal | None, str]]:
     out: dict[str, tuple[Decimal | None, str]] = {}
 
@@ -476,17 +456,18 @@ def calcular_derivados(
     elif aldos is not None or arpla is not None:
         out["RAR"] = (None, RESULTADO_NO_CALCULABLE)
 
-    # TFG: creatininemia + demografía (edad/sexo) del paciente.
+    # TFG legacy (tests / preview sin fecha extracción ni talla): solo CKD-EPI ≥18.
+    # El camino canónico LIMS usa ``calcular_fge`` en ``aplicar_calculos_derivados_solicitud``.
     if creati is not None:
         tfg = (
-            calc_tfg_ckd_epi_2021(creati, edad_anos, sexo)
+            calc_tfg_ckd_epi_2021(creati, edad_anos, sexo or "")
             if edad_anos is not None
             else None
         )
         if tfg is not None:
-            out["TFG"] = (quantize_valor_numerico(tfg), _fmt(tfg, 0))
+            out[CODIGO_TFG] = (quantize_valor_numerico(tfg), _fmt(tfg, 0))
         else:
-            out["TFG"] = (None, RESULTADO_NO_CALCULABLE)
+            out[CODIGO_TFG] = (None, RESULTADO_NO_CALCULABLE)
 
     ca = _dec(valores.get("CA"))
     prot_t = _dec(valores.get("PROT_T"))
@@ -544,12 +525,27 @@ def codigos_insumos_de_overrideables(
     return faltan
 
 
+def _asegurar_resultado_codigo(solicitud, by_codigo: dict[str, Any], codigo: str):
+    """Crea ResultadoExamen CALCULADO si falta (p. ej. TFG_U25 complementario)."""
+    if codigo in by_codigo:
+        return by_codigo[codigo]
+    from laboratorio.models import ResultadoExamen, TipoExamen
+
+    te = TipoExamen.objects.filter(codigo=codigo).first()
+    if te is None:
+        return None
+    res = ResultadoExamen.objects.create(solicitud=solicitud, tipo_examen=te)
+    by_codigo[codigo] = res
+    return res
+
+
 def aplicar_calculos_derivados_solicitud(
     solicitud, *, solo_calculados: bool = True, actor=None, view: str = "calculos_derivados"
 ) -> int:
     from auditoria.audit_service import log_update
     from auditoria.snapshot import safe_model_snapshot
     from laboratorio.models import ResultadoExamen
+    from laboratorio.orden_cabecera import fecha_extraccion_dt
     from laboratorio.resultados_clinicos import aplicar_carga_estructurada
 
     rows = list(
@@ -560,6 +556,7 @@ def aplicar_calculos_derivados_solicitud(
 
     by_codigo: dict[str, Any] = {}
     valores: dict[str, Decimal | None] = {}
+    unidad_creati = None
     for res in rows:
         codigo = (getattr(res.tipo_examen, "codigo", None) or "").strip().upper()
         if not codigo:
@@ -569,11 +566,47 @@ def aplicar_calculos_derivados_solicitud(
         if num is None:
             num = _dec(res.valor_obtenido)
         valores[codigo] = num
+        if codigo == "CREATI":
+            unidad_creati = (res.unidad or getattr(res.tipo_examen, "unidad_default", None) or "")
 
-    paciente = getattr(solicitud, "paciente", None)
-    edad_anos = getattr(paciente, "edad", None) if paciente is not None else None
+    paciente_id = getattr(solicitud, "paciente_id", None)
+    paciente = None
+    if paciente_id is not None:
+        from pacientes.models import Paciente
+
+        paciente = Paciente.objects.filter(pk=paciente_id).first()
     sexo = getattr(paciente, "sexo", None) if paciente is not None else None
-    derivados_all = calcular_derivados(valores, edad_anos=edad_anos, sexo=sexo)
+    fecha_nac = getattr(paciente, "fecha_nacimiento", None) if paciente is not None else None
+    # Compat tests: si no hay FNAC, algunos fixtures solo tenían edad property.
+    edad_fallback = getattr(paciente, "edad", None) if paciente is not None else None
+
+    derivados_all = calcular_derivados(
+        valores, edad_anos=edad_fallback, sexo=sexo
+    )
+    # FGe canónico (edad a extracción + talla de orden).
+    fge_out = {}
+    if CODIGO_TFG in by_codigo or valores.get("CREATI") is not None:
+        fecha_ext = fecha_extraccion_dt(solicitud)
+        fge_out = calcular_fge(
+            creatinina=valores.get("CREATI"),
+            unidad_creatinina=unidad_creati,
+            fecha_nacimiento=fecha_nac,
+            fecha_extraccion=fecha_ext,
+            sexo=sexo,
+            talla=getattr(solicitud, "talla_m", None),
+            unidad_talla="m",
+        )
+        for codigo, fres in fge_out.items():
+            derivados_all[codigo] = (
+                quantize_valor_numerico(fres.valor_numerico)
+                if fres.valor_numerico is not None
+                else None,
+                fres.valor_texto,
+            )
+        # Si había TFG_U25 y ya no corresponde, limpiar (órdenes abiertas no validadas).
+        if CODIGO_TFG_U25 in by_codigo and CODIGO_TFG_U25 not in fge_out:
+            derivados_all[CODIGO_TFG_U25] = (None, "")
+
     if solo_calculados:
         derivados = {k: v for k, v in derivados_all.items() if k in CODIGOS_CALCULADOS}
     else:
@@ -597,6 +630,10 @@ def aplicar_calculos_derivados_solicitud(
             if vacio or mismo_estimado:
                 derivados["CAIE"] = (num_est, texto_est)
 
+    # Asegurar fila TFG_U25 si el motor la emitió y la orden ya tiene TFG.
+    if CODIGO_TFG_U25 in derivados and CODIGO_TFG in by_codigo:
+        _asegurar_resultado_codigo(solicitud, by_codigo, CODIGO_TFG_U25)
+
     actualizados = 0
     for codigo, (num, texto) in derivados.items():
         res = by_codigo.get(codigo)
@@ -607,6 +644,10 @@ def aplicar_calculos_derivados_solicitud(
         before = safe_model_snapshot(res)
         item = {"valor": texto, "valor_obtenido": texto, "valor_numerico": num}
         aplicar_carga_estructurada(res, res.tipo_examen, item)
+        if codigo in fge_out:
+            res.calculo_meta = dict(fge_out[codigo].meta)
+        elif codigo == CODIGO_TFG_U25 and not texto:
+            res.calculo_meta = None
         res.save()
         log_update(
             actor=actor, entity=res, before=before, module="laboratorio",
@@ -616,3 +657,29 @@ def aplicar_calculos_derivados_solicitud(
         )
         actualizados += 1
     return actualizados
+
+
+def recalcular_derivados_ordenes_abiertas_paciente(
+    paciente,
+    *,
+    actor=None,
+    view: str = "paciente_demografia",
+) -> int:
+    """Recalcula derivados (FGe) en órdenes abiertas del paciente tras cambio demográfico."""
+    from laboratorio.models import SolicitudExamen
+
+    if paciente is None or getattr(paciente, "pk", None) is None:
+        return 0
+    estados_abiertos = ("EN_PROCESO", "INFORMADO_PARCIAL", "LISTO_PARA_VALIDAR")
+    sols = (
+        SolicitudExamen.objects.filter(paciente_id=paciente.pk, estado__in=estados_abiertos)
+        .filter(resultados__tipo_examen__codigo=CODIGO_TFG)
+        .distinct()
+        .only("id", "paciente_id", "estado", "numero", "talla_m")
+    )
+    total = 0
+    for sol in sols:
+        total += aplicar_calculos_derivados_solicitud(
+            sol, solo_calculados=True, actor=actor, view=view
+        )
+    return total

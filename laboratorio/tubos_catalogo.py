@@ -118,6 +118,7 @@ EXAMENES_CALCULADOS_SIN_TUBO = frozenset(
         "RAC",
         "RAR",
         "TFG",
+        "TFG_U25",
     }
 )
 

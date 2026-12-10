@@ -906,6 +906,58 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
                 return self.get_paginated_response(rows)
             return Response(rows)
     
+    @action(detail=True, methods=['post'], url_path='talla-fge')
+    def talla_fge(self, request, pk=None):
+        """
+        Carga/confirma talla (cm o m) para FGe CKiD U25 y recalcula derivados.
+        Body: { talla, unidad?: "cm"|"m", talla_fecha?: YYYY-MM-DD,
+                confirmar_sugerencia?: bool, fuente?: "LAB"|"SIGNOS_VITALES" }
+        """
+        from datetime import date as date_cls
+        from decimal import Decimal, InvalidOperation
+
+        from laboratorio.fge_talla import TallaFgeError, guardar_talla_solicitud
+
+        solicitud = self.get_object()
+        raw = request.data.get("talla", request.data.get("talla_m"))
+        if raw in (None, ""):
+            return Response(
+                {"error": "Indicá la talla del paciente (cm recomendado)."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            talla_val = Decimal(str(raw).replace(",", "."))
+        except (InvalidOperation, ValueError):
+            return Response(
+                {"error": "Talla numérica inválida."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        fecha_raw = request.data.get("talla_fecha")
+        talla_fecha = None
+        if fecha_raw:
+            try:
+                talla_fecha = date_cls.fromisoformat(str(fecha_raw)[:10])
+            except ValueError:
+                return Response(
+                    {"error": "talla_fecha debe ser YYYY-MM-DD."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        try:
+            guardar_talla_solicitud(
+                solicitud,
+                talla=talla_val,
+                unidad=request.data.get("unidad") or "cm",
+                talla_fecha=talla_fecha,
+                fuente=request.data.get("fuente") or "LAB",
+                actor=request.user,
+                confirmar_sugerencia=bool(request.data.get("confirmar_sugerencia")),
+            )
+        except TallaFgeError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        solicitud.refresh_from_db()
+        serializer = self.get_serializer(solicitud)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
     @action(detail=True, methods=['post'], url_path='cargar-resultados')
     def cargar_resultados(self, request, pk=None):
         """

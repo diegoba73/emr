@@ -32,6 +32,7 @@ import {
   patchOrdenInformeOrden,
   postCargarResultados,
   postSugerirConclusionHemograma,
+  postTallaFge,
   type IqcPrecheckResult,
 } from '../../services/limsApi';
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../../utils/apiError';
@@ -254,6 +255,8 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   const [draft, setDraft] = useState<Record<number, DraftCargaRow>>({});
   const [observacionesOrden, setObservacionesOrden] = useState('');
   const [saving, setSaving] = useState(false);
+  const [tallaCm, setTallaCm] = useState('');
+  const [guardandoTalla, setGuardandoTalla] = useState(false);
   const [iqcPrecheck, setIqcPrecheck] = useState<IqcPrecheckResult | null>(null);
   const [sugeriendo, setSugeriendo] = useState(false);
   const [sugerenciaMeta, setSugerenciaMeta] = useState<{
@@ -1198,6 +1201,14 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
             <Typography variant="caption" color="text.secondary" display="block">
               {r.tipo_examen_codigo}
             </Typography>
+            {typeof r.calculo_meta?.ecuacion === 'string' && r.calculo_meta.ecuacion && (
+              <Chip
+                size="small"
+                variant="outlined"
+                label={String(r.calculo_meta.ecuacion)}
+                sx={{ mt: 0.5, height: 22 }}
+              />
+            )}
             {chipCaIonEstimado && (
               <Chip
                 size="small"
@@ -1461,7 +1472,96 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           <strong>Diagnóstico:</strong> {diagnosticoLabel}
         </Typography>
+        {orden.fge_edad_anos_extraccion != null && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            <strong>Edad a la extracción (FGe):</strong>{' '}
+            {Number(orden.fge_edad_anos_extraccion).toFixed(1)} años
+            {orden.paciente_sexo ? ` · sexo ${orden.paciente_sexo}` : ''}
+          </Typography>
+        )}
       </Box>
+      {(orden.fge_requiere_talla || orden.fge_ofrece_ckid_complementario) && editable && (
+        <Alert
+          severity={orden.fge_requiere_talla && !orden.talla_m ? 'warning' : 'info'}
+          sx={{ mb: 2 }}
+        >
+          {orden.fge_requiere_talla
+            ? 'Para calcular el FGe con CKiD U25 (1–17 años) se requiere la talla del paciente.'
+            : 'Entre 18 y 25 años el FGe principal es CKD-EPI 2021; con talla se informa también CKiD U25 (complementario).'}
+          {orden.talla_m != null && Number(orden.talla_m) > 0 ? (
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              Talla cargada: {(Number(orden.talla_m) * 100).toFixed(0)} cm
+              {orden.talla_fecha ? ` (${formatFechaDisplay(orden.talla_fecha)})` : ''}
+              {orden.talla_fuente ? ` · ${orden.talla_fuente}` : ''}
+            </Typography>
+          ) : (
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mt: 1 }}>
+              <TextField
+                size="small"
+                label="Talla (cm)"
+                value={tallaCm}
+                onChange={(ev) => setTallaCm(ev.target.value.replace(/[^\d.,]/g, ''))}
+                sx={{ width: 120 }}
+              />
+              <Button
+                size="small"
+                variant="contained"
+                disabled={guardandoTalla || !tallaCm.trim()}
+                onClick={async () => {
+                  setGuardandoTalla(true);
+                  try {
+                    const updated = await postTallaFge(orden.id, {
+                      talla: tallaCm,
+                      unidad: 'cm',
+                    });
+                    toast.success('Talla guardada; FGe recalculado');
+                    onGuardado(updated);
+                    setTallaCm('');
+                  } catch (e) {
+                    toast.error(
+                      getSafeClinicalActionMessage(e, 'No se pudo guardar la talla.')
+                    );
+                  } finally {
+                    setGuardandoTalla(false);
+                  }
+                }}
+              >
+                {guardandoTalla ? 'Guardando…' : 'Guardar talla'}
+              </Button>
+              {orden.talla_sugerida?.talla_m != null && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={guardandoTalla}
+                  onClick={async () => {
+                    setGuardandoTalla(true);
+                    try {
+                      const cm = Number(orden.talla_sugerida!.talla_m) * 100;
+                      const updated = await postTallaFge(orden.id, {
+                        talla: cm,
+                        unidad: 'cm',
+                        talla_fecha: orden.talla_sugerida?.talla_fecha || undefined,
+                        confirmar_sugerencia: true,
+                      });
+                      toast.success('Talla de signos vitales confirmada');
+                      onGuardado(updated);
+                    } catch (e) {
+                      toast.error(
+                        getSafeClinicalActionMessage(e, 'No se pudo confirmar la talla.')
+                      );
+                    } finally {
+                      setGuardandoTalla(false);
+                    }
+                  }}
+                >
+                  Usar {(Number(orden.talla_sugerida.talla_m) * 100).toFixed(0)} cm (signos
+                  vitales)
+                </Button>
+              )}
+            </Box>
+          )}
+        </Alert>
+      )}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
         <Typography variant="subtitle2">Resultados anteriores del paciente</Typography>
         <Button size="small" disabled={loadingHistorial} onClick={actualizarHistorial}>

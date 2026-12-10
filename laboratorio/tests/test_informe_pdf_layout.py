@@ -147,6 +147,13 @@ class TestInformePdfLayout(TestCase):
         metodo = _metodo_texto(self.r_panel)
         self.assertEqual(metodo, "Enzimático colorimétrico")
 
+    def test_metodo_desde_calculo_meta_ecuacion(self):
+        self.te1.metodo = "Calculado (CKD-EPI 2021 o CKiD U25 según edad a la extracción)"
+        self.te1.save(update_fields=["metodo"])
+        self.r_panel.calculo_meta = {"ecuacion": "CKiD U25"}
+        self.r_panel.save(update_fields=["calculo_meta"])
+        self.assertEqual(_metodo_texto(self.r_panel), "Calculado (CKiD U25)")
+
     def test_referencia_sin_duplicar_unidad_en_valor(self):
         ref = _referencia_texto(self.r_panel)
         self.assertIn("70", ref or "")
