@@ -384,6 +384,23 @@ const OrdenLimsDetalle: React.FC = () => {
               DNI {orden.paciente_dni}
             </Typography>
           ) : null}
+          {(orden.paciente_edad != null || orden.paciente_sexo) && (
+            <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
+              ·{' '}
+              {orden.paciente_edad != null && Number.isFinite(orden.paciente_edad)
+                ? `${orden.paciente_edad} a`
+                : 'edad —'}
+              {orden.paciente_sexo
+                ? ` · ${
+                    orden.paciente_sexo === 'F'
+                      ? 'F'
+                      : orden.paciente_sexo === 'M'
+                        ? 'M'
+                        : orden.paciente_sexo
+                  }`
+                : ' · sexo —'}
+            </Typography>
+          )}
         </Typography>
         {!resultadosCompletos && progreso.conValor > 0 && (
           <Chip

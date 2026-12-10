@@ -278,6 +278,34 @@ class TestCalculosDerivados(TestCase):
         self.assertIsNone(calc_tfg_ckd_epi_2021(Decimal("1.0"), 12, "M"))
         self.assertIsNone(calc_tfg_ckd_epi_2021(Decimal("1.0"), 40, "O"))
 
+    def test_tfg_acepta_aliases_sexo(self):
+        # PR #15 portado sobre el motor FGe de #16 (laboratorio.fge_calculos).
+        from datetime import date
+
+        from laboratorio.calculos_derivados import normalizar_sexo_ckd_epi
+        from laboratorio.fge_calculos import CODIGO_TFG, calcular_fge
+
+        self.assertEqual(normalizar_sexo_ckd_epi("Femenino"), "F")
+        self.assertEqual(normalizar_sexo_ckd_epi("masculino"), "M")
+        self.assertEqual(
+            calc_tfg_ckd_epi_2021(Decimal("1.0"), 50, "Femenino"),
+            Decimal("69"),
+        )
+        sin_sexo = calcular_fge(
+            creatinina=Decimal("1.0"),
+            fecha_nacimiento=date(1975, 1, 1),
+            fecha_extraccion=date(2025, 6, 1),
+            sexo="",
+        )[CODIGO_TFG]
+        self.assertIn("sexo", (sin_sexo.meta.get("motivo") or "").lower())
+        sin_fnac = calcular_fge(
+            creatinina=Decimal("1.0"),
+            fecha_nacimiento=None,
+            fecha_extraccion=date(2025, 6, 1),
+            sexo="F",
+        )[CODIGO_TFG]
+        self.assertIn("nacimiento", (sin_fnac.meta.get("motivo") or "").lower())
+
     def test_insumos_de_tfg(self):
         self.assertEqual(codigos_insumos_de_calculados(["TFG"]), ["CREATI"])
         self.assertEqual(codigos_insumos_de_calculados(["TFG", "CREATI"]), [])
