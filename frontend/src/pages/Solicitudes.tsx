@@ -119,7 +119,10 @@ const Solicitudes: React.FC = () => {
               estados.map((estado) =>
                 listEstudiosMicrobiologia({
                   ...(estado ? { estado } : {}),
-                  ...(microSearch ? { search: microSearch } : {}),
+                  // Sin búsqueda libre filtramos el día en el servidor: el listado
+                  // va ordenado por número ascendente y, si se trae "todo", el tope
+                  // de páginas corta los estudios recientes (p. ej. finalizados de hoy).
+                  ...(microSearch ? { search: microSearch } : { fecha: fechaApi }),
                 })
               )
             );

@@ -1083,10 +1083,10 @@ class SiembraMicrobiologiaViewSet(viewsets.ModelViewSet):
             if role in ROLES_LIMS_WRITE:
                 pass
             elif role == "medico":
-                from laboratorio.access import filtrar_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                qs = filtrar_lectura_lims_medico(
-                    qs, user, solicitud_path="estudio__solicitud"
+                qs = filtrar_lectura_micro_medico(
+                    qs, user, estudio_path="estudio"
                 )
             else:
                 return qs.none()
@@ -1176,10 +1176,10 @@ class LecturaCultivoViewSet(viewsets.ModelViewSet):
             if role in ROLES_LIMS_WRITE:
                 pass
             elif role == "medico":
-                from laboratorio.access import filtrar_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                qs = filtrar_lectura_lims_medico(
-                    qs, user, solicitud_path="estudio__solicitud"
+                qs = filtrar_lectura_micro_medico(
+                    qs, user, estudio_path="estudio"
                 )
             else:
                 return qs.none()
@@ -1329,10 +1329,10 @@ class AisladoMicrobiologicoViewSet(viewsets.ModelViewSet):
             if role in ROLES_LIMS_WRITE:
                 pass
             elif role == "medico":
-                from laboratorio.access import filtrar_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                qs = filtrar_lectura_lims_medico(
-                    qs, user, solicitud_path="estudio__solicitud"
+                qs = filtrar_lectura_micro_medico(
+                    qs, user, estudio_path="estudio"
                 )
             else:
                 return qs.none()
@@ -1446,10 +1446,10 @@ class IdentificacionMicroorganismoViewSet(viewsets.ModelViewSet):
             if role in ROLES_LIMS_WRITE:
                 pass
             elif role == "medico":
-                from laboratorio.access import filtrar_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                qs = filtrar_lectura_lims_medico(
-                    qs, user, solicitud_path="aislado__estudio__solicitud"
+                qs = filtrar_lectura_micro_medico(
+                    qs, user, estudio_path="aislado__estudio"
                 )
             else:
                 return qs.none()
@@ -1600,10 +1600,10 @@ class AntibiogramaViewSet(viewsets.ModelViewSet):
             if role in ROLES_LIMS_WRITE:
                 pass
             elif role == "medico":
-                from laboratorio.access import filtrar_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                qs = filtrar_lectura_lims_medico(
-                    qs, user, solicitud_path="aislado__estudio__solicitud"
+                qs = filtrar_lectura_micro_medico(
+                    qs, user, estudio_path="aislado__estudio"
                 )
             else:
                 return qs.none()
@@ -1730,12 +1730,12 @@ class ResultadoAntibioticoViewSet(viewsets.ModelViewSet):
             if role in ROLES_LIMS_WRITE:
                 pass
             elif role == "medico":
-                from laboratorio.access import filtrar_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                qs = filtrar_lectura_lims_medico(
+                qs = filtrar_lectura_micro_medico(
                     qs,
                     user,
-                    solicitud_path="antibiograma__aislado__estudio__solicitud",
+                    estudio_path="antibiograma__aislado__estudio",
                 )
             else:
                 return qs.none()
@@ -1851,16 +1851,9 @@ class InformeMicrobiologiaViewSet(viewsets.ModelViewSet):
             else:
                 qs = qs.filter(estado="VALIDADO", tipo="FINAL")
             if role == "medico":
-                from laboratorio.access import q_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                q_via_solicitud = Q(estudio__solicitud__isnull=False) & q_lectura_lims_medico(
-                    user, solicitud_path="estudio__solicitud"
-                )
-                q_directo = Q(
-                    estudio__solicitud__isnull=True,
-                    estudio__medico_interno__user_id=user.pk,
-                )
-                qs = qs.filter(q_via_solicitud | q_directo).distinct()
+                qs = filtrar_lectura_micro_medico(qs, user, estudio_path="estudio")
             elif role not in ("laboratorio", "enfermeria") and role not in ROLES_SECRETARIA_ENTREGA_INFORME:
                 return qs.none()
         return _apply_estudio_id_query_filter(qs, self.request)
