@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import uuid
 
+from django.utils import timezone
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -175,6 +177,7 @@ class TestMicrobiologiaAuditoria(TestCase):
             r = self.client.post(
                 "/api/lab/microbiologia/estudios/",
                 {
+                    "fecha_programada_toma": timezone.localdate().isoformat(),
                     "solicitud_id": self.sol.pk,
                     "muestra_id": self.muestra.pk,
                     "tipo_estudio": "CULTIVO_RUTINA",

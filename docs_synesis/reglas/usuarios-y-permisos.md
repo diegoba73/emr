@@ -88,7 +88,9 @@ Detalle: `LimsSolicitudExamenPermission`, `DOC_FLUJOS_LIMS.md`.
 
 ## Pedidos de laboratorio (médicos)
 
-Los médicos con ficha vinculada ven **Pedir laboratorio** en el inicio.
+Los médicos con ficha vinculada ven **Pedir laboratorio** en el inicio (app móvil) y, en la web, el botón **Nuevo pedido** en el listado **Laboratorio** (`/solicitudes`), sin necesidad de turno ni consulta. Usa `NuevaOrdenLimsDialog` con el médico fijado y confirma por `POST /api/lab/pedidos-completos/`. La opción **Repetición / control** no se ofrece al médico (requiere create granular, solo `ROLES_LIMS_WRITE`).
+
+**Médico solicitante = usuario logueado.** Cuando el actor es `rol=medico`, el backend fija el solicitante a su propia ficha (`laboratorio.access.medico_solicitante_para_actor`): rechaza (400) un `medico_id` de otro médico y cualquier `medico_externo_nombre`. Aplica a `POST /api/lab/pedidos-completos/` (web, consulta de turno) y, como segunda barrera, a create/batch de microbiología. La app móvil ya usaba la ficha del usuario. Médico sin ficha vinculada: puede pedir sin solicitante interno, nunca a nombre de otro. La UI no ofrece al médico los orígenes «Ambulatorio externo». Laboratorio / bioquímico / admin / secretaría lab siguen eligiendo médico interno o externo.
 
 Flujo: buscar paciente → contexto (guardia / ambulatorio / internado) → favoritos, paquetes del contexto y búsqueda libre de exámenes/paneles → confirmar.
 

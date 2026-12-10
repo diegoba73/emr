@@ -58,7 +58,11 @@ def _filtros_orden(params) -> Q:
     if obra:
         q &= Q(obra_social_orden__icontains=obra) | (
             (Q(obra_social_orden__isnull=True) | Q(obra_social_orden=''))
-            & Q(paciente__obra_social__icontains=obra)
+            & (
+                # Paciente.obra_social es FK al catálogo ObraSocial (antes texto).
+                Q(paciente__obra_social__nombre__icontains=obra)
+                | Q(paciente__obra_social__codigo__icontains=obra)
+            )
         )
     codigo = (params.get('codigo') or params.get('examen') or '').strip()
     if codigo:
@@ -98,7 +102,10 @@ def qs_examenes(start, end, params, *, por_validacion: bool = False) -> QuerySet
             Q(solicitud__obra_social_orden__icontains=obra)
             | (
                 (Q(solicitud__obra_social_orden__isnull=True) | Q(solicitud__obra_social_orden=''))
-                & Q(solicitud__paciente__obra_social__icontains=obra)
+                & (
+                    Q(solicitud__paciente__obra_social__nombre__icontains=obra)
+                    | Q(solicitud__paciente__obra_social__codigo__icontains=obra)
+                )
             )
         )
     codigo = (params.get('codigo') or params.get('examen') or '').strip()
@@ -142,8 +149,8 @@ def resumen(start, end, params) -> dict[str, Any]:
         row['porcentaje'] = _pct(row['cantidad'], total_examenes)
 
     os_counts: dict[str, int] = {}
-    for row in ordenes.values('obra_social_orden', 'paciente__obra_social'):
-        label = _normalize_os_label(row['obra_social_orden'] or row['paciente__obra_social'])
+    for row in ordenes.values('obra_social_orden', 'paciente__obra_social__nombre'):
+        label = _normalize_os_label(row['obra_social_orden'] or row['paciente__obra_social__nombre'])
         os_counts[label] = os_counts.get(label, 0) + 1
     top_os = sorted(
         (
@@ -224,8 +231,8 @@ def por_obra_social(start, end, params) -> dict[str, Any]:
     ordenes = qs_ordenes(start, end, params)
     total = ordenes.count()
     counts: dict[str, int] = {}
-    for row in ordenes.values('obra_social_orden', 'paciente__obra_social'):
-        label = _normalize_os_label(row['obra_social_orden'] or row['paciente__obra_social'])
+    for row in ordenes.values('obra_social_orden', 'paciente__obra_social__nombre'):
+        label = _normalize_os_label(row['obra_social_orden'] or row['paciente__obra_social__nombre'])
         counts[label] = counts.get(label, 0) + 1
     items = sorted(
         (

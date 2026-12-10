@@ -490,7 +490,9 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="batch")
     def batch(self, request):
-        ser = EstudioMicrobiologiaBatchCreateSerializer(data=request.data)
+        ser = EstudioMicrobiologiaBatchCreateSerializer(
+            data=request.data, context=self.get_serializer_context()
+        )
         ser.is_valid(raise_exception=True)
         vd = ser.validated_data
         try:
@@ -691,6 +693,20 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
             return error
         ser = EstudioMicrobiologiaSerializer(estudio, context=self.get_serializer_context())
         return Response(ser.data, status=status.HTTP_200_OK)
+
+    def update(self, request, *args, **kwargs):
+        """PATCH/PUT: responde el estudio completo (no solo los campos editables).
+
+        La UI reemplaza el estudio con la respuesta (tira/sedimento, examen fresco);
+        con el serializer parcial perdía paciente, estado, siembras, etc.
+        """
+        response = super().update(request, *args, **kwargs)
+        if response.status_code == status.HTTP_200_OK:
+            estudio = self.get_queryset().get(pk=kwargs.get("pk"))
+            response.data = EstudioMicrobiologiaSerializer(
+                estudio, context=self.get_serializer_context()
+            ).data
+        return response
 
     def perform_update(self, serializer):
         _guard_estudio_micro_operable_entity(serializer.instance)

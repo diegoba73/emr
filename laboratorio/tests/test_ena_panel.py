@@ -13,6 +13,16 @@ from usuarios.models import User
 
 @pytest.fixture
 def ena_seed(db):
+    from laboratorio.models import TipoMuestra
+
+    # BD limpia: el ENA legacy (único) solo existe en bases viejas; se simula antes del seed.
+    suero, _ = TipoMuestra.objects.get_or_create(
+        codigo="SUERO", defaults={"nombre": "Suero", "activo": True}
+    )
+    TipoExamen.objects.get_or_create(
+        codigo="ENA",
+        defaults={"nombre": "ENA (legacy)", "tipo_muestra_requerida": suero, "activo": True},
+    )
     call_command("seed_catalogo_solicitud_papel", stdout=StringIO())
 
 

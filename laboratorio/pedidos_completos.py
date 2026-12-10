@@ -560,8 +560,13 @@ def crear_pedido_completo(
     except (Paciente.DoesNotExist, TypeError, ValueError) as exc:
         raise ValidationError({"paciente_id": "Paciente inexistente."}) from exc
 
-    medico = None
-    if medico_id is not None:
+    from laboratorio.access import medico_solicitante_para_actor
+
+    # Rol médico: siempre a su nombre (sin otro medico_id ni médico externo).
+    es_actor_medico, medico = medico_solicitante_para_actor(
+        user, medico_id=medico_id, medico_externo_nombre=medico_externo_nombre
+    )
+    if not es_actor_medico and medico_id is not None:
         try:
             medico = Medico.objects.get(pk=int(medico_id))
         except (Medico.DoesNotExist, TypeError, ValueError) as exc:

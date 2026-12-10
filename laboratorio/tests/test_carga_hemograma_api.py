@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -35,7 +36,6 @@ HEMO_TICKETS = {
 class TestCargaHemogramaCompletoAPI:
     def setup_method(self):
         call_command("seed_catalogo_solicitud_papel")
-        call_command("migrate", "laboratorio", "0019", verbosity=0)
 
         self.client = APIClient()
         self.user_lab = User.objects.create_user(
@@ -64,11 +64,31 @@ class TestCargaHemogramaCompletoAPI:
                 "medico_id": med.id,
                 "origen_solicitud": "AMBULATORIO_CEHTA",
                 "paneles_ids": [panel.id],
+                "material_pedido": "SANGRE",
+                "fecha_programada_toma": timezone.localdate().isoformat(),
             },
             format="json",
         )
         assert r.status_code == status.HTTP_201_CREATED, r.data
         self.sol = SolicitudExamen.objects.get(pk=r.data["id"])
+
+    def _tomar_y_recibir(self):
+        """Imprime tubos (PENDIENTE_TOMA) y los escanea en recepción → orden EN_PROCESO."""
+        from laboratorio.models import Muestra
+
+        r = self.client.post(f"/api/lab/solicitudes/{self.sol.pk}/tomar-muestra/", {}, format="json")
+        assert r.status_code == status.HTTP_200_OK, r.data
+        for m in Muestra.objects.filter(solicitud=self.sol):
+            rr = self.client.post(
+                "/api/lab/muestras-transaccionales/recibir-por-codigo/",
+                {"codigo_barra": m.codigo_barra},
+                format="json",
+            )
+            assert rr.status_code == status.HTTP_200_OK, rr.data
+        self.sol.refresh_from_db()
+        assert self.sol.estado == "EN_PROCESO"
+        # Hemograma = un tubo EDTA; la carga real envía muestra_id (como la UI).
+        self.muestra_id = Muestra.objects.get(solicitud=self.sol).pk
 
     def _payload_item(self, resultado):
         codigo = resultado.tipo_examen.codigo
@@ -76,11 +96,15 @@ class TestCargaHemogramaCompletoAPI:
         return {
             "id": resultado.id,
             "valor_sysmex": ticket,
+            "muestra_id": self.muestra_id,
         }
 
     def test_guardar_avance_parcial_y_completo(self):
-        self.client.post(f"/api/lab/solicitudes/{self.sol.pk}/tomar-muestra/", {}, format="json")
-        resultados = list(self.sol.resultados.select_related("tipo_examen").order_by("id"))
+        self._tomar_y_recibir()
+        todos = list(self.sol.resultados.select_related("tipo_examen").order_by("id"))
+        # 12 medidos (ticket) + 3 índices calculados (VCM, HCM, CHCM).
+        assert len(todos) == 15
+        resultados = [x for x in todos if x.tipo_examen.codigo in HEMO_TICKETS]
         assert len(resultados) == 12
 
         parcial = resultados[:3]
@@ -103,8 +127,11 @@ class TestCargaHemogramaCompletoAPI:
         assert self.sol.estado == "EN_PROCESO"
 
     def test_guardar_e_informar_parcial(self):
-        self.client.post(f"/api/lab/solicitudes/{self.sol.pk}/tomar-muestra/", {}, format="json")
-        resultados = list(self.sol.resultados.select_related("tipo_examen"))
+        self._tomar_y_recibir()
+        resultados = [
+            x for x in self.sol.resultados.select_related("tipo_examen")
+            if x.tipo_examen.codigo in HEMO_TICKETS
+        ]
         parcial = resultados[:4]
         r = self.client.post(
             f"/api/lab/solicitudes/{self.sol.pk}/cargar-resultados/",

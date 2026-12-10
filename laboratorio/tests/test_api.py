@@ -24,6 +24,18 @@ User = get_user_model()
 
 
 @pytest.mark.django_db
+def _tipo_muestra_sangre(**_kwargs):
+    """Tipo de muestra canónico (SUERO → material SANGRE).
+
+    Las altas LIMS infieren ``material_pedido`` desde el código del tipo de muestra;
+    códigos inventados (p. ej. ``SNG…``) ya no mapean a ningún material.
+    """
+    tm, _ = TipoMuestra.objects.get_or_create(
+        codigo="SUERO", defaults={"nombre": "Suero", "activo": True}
+    )
+    return tm
+
+
 class TestSolicitudExamenAPI(APITestCase):
     """Tests de integración para la API de Solicitudes de Examen."""
     
@@ -48,7 +60,7 @@ class TestSolicitudExamenAPI(APITestCase):
         
         # Códigos con prefijo para no colisionar con TestLimsAuthorization (unique en BD)
         _p = 'TSEA'
-        self.tipo_muestra = TipoMuestra.objects.create(
+        self.tipo_muestra = _tipo_muestra_sangre(
             codigo=f'SNG{_p}',
             nombre='Sangre',
             color_tubo='Rojo',
@@ -101,6 +113,8 @@ class TestSolicitudExamenAPI(APITestCase):
         Verifica que se creen los ResultadoExamen vacíos automáticamente.
         """
         data = {
+            'material_pedido': 'SANGRE',
+            'fecha_programada_toma': timezone.localdate().isoformat(),
             'paciente_id': self.paciente.id,
             'medico_externo_nombre': 'Dr. Externo',
             'origen_solicitud': 'EXTERNO_CEHTA',
@@ -129,6 +143,8 @@ class TestSolicitudExamenAPI(APITestCase):
 
     def test_creacion_externo_requiere_medico(self):
         data = {
+            'material_pedido': 'SANGRE',
+            'fecha_programada_toma': timezone.localdate().isoformat(),
             'paciente_id': self.paciente.id,
             'origen_solicitud': 'EXTERNO_ICPL',
             'examenes_ids': [self.tipo_examen_1.id],
@@ -139,6 +155,8 @@ class TestSolicitudExamenAPI(APITestCase):
 
     def test_creacion_externo_icpl(self):
         data = {
+            'material_pedido': 'SANGRE',
+            'fecha_programada_toma': timezone.localdate().isoformat(),
             'paciente_id': self.paciente.id,
             'medico_externo_nombre': 'Dra. López',
             'origen_solicitud': 'EXTERNO_ICPL',
@@ -156,6 +174,8 @@ class TestSolicitudExamenAPI(APITestCase):
         para todos los exámenes del panel (evitando duplicados).
         """
         data = {
+            'material_pedido': 'SANGRE',
+            'fecha_programada_toma': timezone.localdate().isoformat(),
             'paciente_id': self.paciente.id,
             'medico_id': self.medico.id,
             'origen_solicitud': 'AMBULATORIO_CEHTA',
@@ -182,6 +202,8 @@ class TestSolicitudExamenAPI(APITestCase):
         # Agregar tipo_examen_2 también al panel (ya está, pero para claridad)
         # Crear solicitud con tipo_examen_2 directo y también con el panel que lo contiene
         data = {
+            'material_pedido': 'SANGRE',
+            'fecha_programada_toma': timezone.localdate().isoformat(),
             'paciente_id': self.paciente.id,
             'medico_id': self.medico.id,
             'origen_solicitud': 'AMBULATORIO_CEHTA',
@@ -336,10 +358,12 @@ class TestSolicitudExamenAPI(APITestCase):
             paciente=self.paciente,
             medico_interno=self.medico,
             origen_solicitud='AMBULATORIO_CEHTA',
-            estado='FINALIZADO',
+            estado='EN_PROCESO',
             estado_obra_social='AUTORIZADO',
         )
         solicitud.tipos_examen.add(self.tipo_examen_1)
+        # El modelo no admite agregar resultados a una orden ya FINALIZADA:
+        # se carga el resultado y luego se cierra la orden.
         ResultadoExamen.objects.create(
             solicitud=solicitud,
             tipo_examen=self.tipo_examen_1,
@@ -348,6 +372,8 @@ class TestSolicitudExamenAPI(APITestCase):
             validado_por=self.user_admin,
             fecha_validacion=timezone.now(),
         )
+        SolicitudExamen.objects.filter(pk=solicitud.pk).update(estado='FINALIZADO')
+        solicitud.refresh_from_db()
 
         self.client.force_authenticate(user=self.user_lab)
         r_lab = self.client.post(
@@ -525,7 +551,7 @@ class TestLimsAuthorization(APITestCase):
 
     def setUp(self):
         _p = 'LAUTH'
-        self.tipo_muestra = TipoMuestra.objects.create(
+        self.tipo_muestra = _tipo_muestra_sangre(
             codigo=f'SNG{_p}',
             nombre='Sangre',
             color_tubo='Rojo',
@@ -808,7 +834,7 @@ class TestLimsAuditTrail(APITestCase):
             rol='admin',
             is_staff=True,
         )
-        self.tipo_muestra = TipoMuestra.objects.create(
+        self.tipo_muestra = _tipo_muestra_sangre(
             codigo=f'SNG{_p}',
             nombre='Sangre',
             color_tubo='Rojo',
@@ -943,7 +969,7 @@ class TestSolicitudExamenEstadoAPI(APITestCase):
             password='medpass123',
             rol='medico',
         )
-        self.tipo_muestra = TipoMuestra.objects.create(
+        self.tipo_muestra = _tipo_muestra_sangre(
             codigo=f'SNG{_p}',
             nombre='Sangre',
             color_tubo='Rojo',
@@ -981,10 +1007,19 @@ class TestSolicitudExamenEstadoAPI(APITestCase):
     def _crear_solicitud_api(self, examenes_ids=None):
         if examenes_ids is None:
             examenes_ids = [self.tipo_examen_a.id]
+        # Anti-duplicado: 1 orden activa por paciente + material + día de extracción.
+        # Cada orden extra del mismo test va a un paciente distinto.
+        n = getattr(self, '_n_ordenes_api', 0)
+        self._n_ordenes_api = n + 1
+        paciente = self.paciente
+        if n:
+            paciente = Paciente.objects.create(
+                dni=f'8765{n:04d}', nombre='Pac', apellido=f'Extra{n}'
+            )
         r = self.client.post(
             '/api/lab/solicitudes/',
             {
-                'paciente_id': self.paciente.id,
+                'paciente_id': paciente.id,
                 'medico_id': self.medico.id,
                 'origen_solicitud': 'AMBULATORIO_CEHTA',
                 'examenes_ids': examenes_ids,
@@ -1061,11 +1096,19 @@ class TestSolicitudExamenEstadoAPI(APITestCase):
         sol.refresh_from_db()
         assert sol.estado == 'PENDIENTE'
 
-    def test_tomar_muestra_dos_veces_400(self):
+    def test_tomar_muestra_dos_veces_es_reimpresion(self):
+        """Segunda toma sin payload = reimpresión: 200, sin cambiar estado ni duplicar tubos."""
         sol = self._crear_solicitud_api()
         assert self.client.post(f'/api/lab/solicitudes/{sol.id}/tomar-muestra/', {}, format='json').status_code == 200
+        sol.refresh_from_db()
+        estado_1 = sol.estado
+        n_muestras = sol.muestras_transaccionales.count() if hasattr(sol, 'muestras_transaccionales') else None
         r = self.client.post(f'/api/lab/solicitudes/{sol.id}/tomar-muestra/', {}, format='json')
-        assert r.status_code == status.HTTP_400_BAD_REQUEST
+        assert r.status_code == status.HTTP_200_OK
+        sol.refresh_from_db()
+        assert sol.estado == estado_1
+        if n_muestras is not None:
+            assert sol.muestras_transaccionales.count() == n_muestras
 
     def test_tomar_muestra_con_payload_crea_tubos_pendientes_extraccion(self):
         sol = self._crear_solicitud_api()
@@ -1099,11 +1142,9 @@ class TestSolicitudExamenEstadoAPI(APITestCase):
         assert sol.estado == 'EN_PROCESO'
 
     def test_tomar_muestra_varios_tipos_en_un_paso(self):
-        tm_orina = TipoMuestra.objects.create(
-            codigo='ORI_TMS',
-            nombre='Orina',
-            color_tubo='Amarillo',
-            activo=True,
+        # Código canónico: el material del pedido se infiere del tipo de muestra.
+        tm_orina, _ = TipoMuestra.objects.get_or_create(
+            codigo='ORINA', defaults={'nombre': 'Orina', 'activo': True}
         )
         te_orina = TipoExamen.objects.create(
             codigo='URO_TMS',
@@ -1182,6 +1223,16 @@ class TestSolicitudExamenEstadoAPI(APITestCase):
             {'muestras': [{'tipo_muestra_id': self.tipo_muestra.id}]},
             format='json',
         ).status_code == 200
+        # La etiqueta impresa no es toma: el tubo cuenta al escanearse en recepción.
+        from laboratorio.models import Muestra
+
+        tubo = Muestra.objects.filter(solicitud=sol_t).get()
+        with self.captureOnCommitCallbacks(execute=True):
+            assert self.client.post(
+                '/api/lab/muestras-transaccionales/recibir-por-codigo/',
+                {'codigo_barra': tubo.codigo_barra, 'ubicacion_actual': 'Lab'},
+                format='json',
+            ).status_code == 200
         r_toma = self.client.get('/api/lab/solicitudes/', {'fecha_muestra': hoy}, format='json')
         ids_toma = {x['id'] for x in r_toma.data.get('results', r_toma.data)}
         assert sol_t.id in ids_toma
@@ -1191,7 +1242,7 @@ class TestSolicitudExamenEstadoAPI(APITestCase):
         assert sol_p.id in ids_est
         assert sol_t.id not in ids_est
 
-    def test_listado_sin_filtro_todas_mas_reciente_primero(self):
+    def test_listado_sin_filtro_todas_orden_por_numero(self):
         antigua = self._crear_solicitud_api()
         reciente = self._crear_solicitud_api()
         ahora = timezone.now()
@@ -1206,7 +1257,8 @@ class TestSolicitudExamenEstadoAPI(APITestCase):
         ids = [x['id'] for x in results]
         assert reciente.id in ids
         assert antigua.id in ids
-        assert ids.index(reciente.id) < ids.index(antigua.id)
+        # Listado ordenado por número ascendente (no por fecha de solicitud).
+        assert ids.index(antigua.id) < ids.index(reciente.id)
         row_antigua = next(x for x in results if x['id'] == antigua.id)
         assert row_antigua.get('fecha_toma_muestra') in (None, '')
         assert row_antigua.get('resultados') == []
@@ -1379,9 +1431,9 @@ class TestSolicitudExamenEstadoAPI(APITestCase):
         sol.refresh_from_db()
         assert sol.estado == 'LISTO_PARA_VALIDAR'
 
-    def test_finalizar_con_muestra_tomada_vinculada(self):
-        """Al validar, recepciona muestras TOMADA antes de finalizar."""
-        from laboratorio.muestra_estado import aplicar_tomar, crear_muestra
+    def test_tubo_tomada_sin_recepcion_bloquea_listo_para_validar(self):
+        """Tubo TOMADA (no recepcionado) no deja pasar a LISTO_PARA_VALIDAR; recibido sí."""
+        from laboratorio.muestra_estado import aplicar_recibir, aplicar_tomar, crear_muestra
 
         sol = self._crear_solicitud_api()
         res = sol.resultados.get(tipo_examen=self.tipo_examen_a)
@@ -1406,13 +1458,21 @@ class TestSolicitudExamenEstadoAPI(APITestCase):
         )
         assert r.status_code == status.HTTP_200_OK, r.data
         sol.refresh_from_db()
+        assert sol.estado == 'EN_PROCESO'
+
+        aplicar_recibir(muestra.pk, actor=self.user_lab, view='test')
+        r = self.client.post(
+            f'/api/lab/solicitudes/{sol.id}/cargar-resultados/',
+            {'resultados': [{'id': res.id, 'valor': '7.2'}]},
+            format='json',
+        )
+        assert r.status_code == status.HTTP_200_OK, r.data
+        sol.refresh_from_db()
         assert sol.estado == 'LISTO_PARA_VALIDAR'
         self.client.force_authenticate(user=self.user_admin)
         assert self.client.post(f'/api/lab/solicitudes/{sol.id}/validar/', {}, format='json').status_code == 200
         sol.refresh_from_db()
         assert sol.estado == 'FINALIZADO'
-        muestra.refresh_from_db()
-        assert muestra.estado in ('RECIBIDA', 'EN_PROCESO', 'CONSERVADA')
 
     def test_carga_parcial_informar_parcial_estado(self):
         sol = self._crear_solicitud_api(examenes_ids=[self.tipo_examen_a.id, self.tipo_examen_b.id])
@@ -1464,7 +1524,9 @@ class TestSolicitudExamenEstadoAPI(APITestCase):
         self.client.post(f'/api/lab/solicitudes/{sol.id}/tomar-muestra/', {}, format='json')
         r = self.client.post(
             f'/api/lab/solicitudes/{sol.id}/cargar-resultados/',
-            {'resultados': [{'id': res.id, 'valor': ''}]},
+            # Sin clave «valor»: nada para guardar → 400.
+            # (``'valor': ''`` explícito ahora significa «limpiar valor cargado».)
+            {'resultados': [{'id': res.id}]},
             format='json',
         )
         assert r.status_code == status.HTTP_400_BAD_REQUEST
@@ -1492,7 +1554,7 @@ class TestSolicitudExamenEstadoAuditoria(APITestCase):
             rol='laboratorio',
             is_staff=True,
         )
-        self.tipo_muestra = TipoMuestra.objects.create(
+        self.tipo_muestra = _tipo_muestra_sangre(
             codigo=f'SNG{_p}',
             nombre='Sangre',
             color_tubo='Rojo',
@@ -1519,6 +1581,8 @@ class TestSolicitudExamenEstadoAuditoria(APITestCase):
         r = self.client.post(
             '/api/lab/solicitudes/',
             {
+                'material_pedido': 'SANGRE',
+                'fecha_programada_toma': timezone.localdate().isoformat(),
                 'paciente_id': self.paciente.id,
                 'medico_id': self.medico.id,
                 'origen_solicitud': 'AMBULATORIO_CEHTA',

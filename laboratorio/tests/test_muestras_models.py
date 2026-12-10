@@ -44,7 +44,11 @@ class TestCatalogosB0:
             SeccionLaboratorio.objects.create(area=a1, codigo="HEM", nombre="Dup", activo=True)
 
     def test_tipo_contenedor(self):
-        TipoContenedor.objects.create(codigo="EDTA", nombre="Tubo EDTA", activo=True)
+        # EDTA ya viene sembrado por migraciones: código propio del test.
+        tc = TipoContenedor.objects.create(codigo="EDTA_TEST", nombre="Tubo EDTA test", activo=True)
+        assert TipoContenedor.objects.filter(pk=tc.pk, activo=True).exists()
+        with pytest.raises(Exception):
+            TipoContenedor.objects.create(codigo="EDTA_TEST", nombre="Dup", activo=True)
 
 
 @pytest.mark.django_db

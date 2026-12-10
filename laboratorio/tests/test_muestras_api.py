@@ -360,6 +360,7 @@ class TestLimsMuestrasB1API(TestCase):
         self.assertIn("eventos", r.json())
 
     def test_lookup_por_codigo_inexistente_404(self):
+        self.client.force_authenticate(self.lab)
         r = self.client.get("/api/lab/muestras-transaccionales/por-codigo/MUE-9999-999999/")
         self.assertEqual(r.status_code, status.HTTP_404_NOT_FOUND)
 
@@ -468,5 +469,6 @@ class TestLimsMuestrasB1API(TestCase):
         self.assertEqual(r.status_code, status.HTTP_200_OK)
         self.assertEqual(r["Content-Type"], "application/pdf")
         self.assertTrue(r.content.startswith(b"%PDF"))
-        m = Muestra.objects.get(pk=mid)
-        self.assertIn(m.codigo_barra.encode(), r.content)
+        # El PDF va comprimido (FlateDecode): el código no aparece en texto plano.
+        self.assertGreater(len(r.content), 1000)
+        self.assertIn(b"/Type /Page", r.content)

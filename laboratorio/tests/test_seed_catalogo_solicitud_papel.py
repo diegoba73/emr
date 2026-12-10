@@ -201,6 +201,13 @@ class TestSeedCatalogoSolicitudPapel:
             "FIO2", "PH_ART", "PO2_ART", "PCO2_ART", "SAT_O2_ART", "HCO3_ART", "BE_ART",
             "NA", "K", "CL", "CA_ION", "LACT", "HTO", "GLU",
         ]
+        assert pan_art.tipos_examen.filter(codigo="FIO2").exists()
+        assert pan_ven.tipos_examen.filter(codigo="FIO2").exists()
+        fio2 = TipoExamen.objects.get(codigo="FIO2")
+        assert fio2.tipo_contenedor_id is None
+        assert fio2.requiere_muestra is False
+        assert "EAB_ART" not in EXAMENES_SUELTOS_PDF
+        assert "EAB_VEN" not in EXAMENES_SUELTOS_PDF
 
     def test_panel_ena_componentes_y_legacy_desactivado(self):
         from laboratorio.models import TipoMuestra
@@ -229,13 +236,6 @@ class TestSeedCatalogoSolicitudPapel:
             te = TipoExamen.objects.get(codigo=codigo)
             assert te.tipo_resultado == "TEXTO"
             assert te.metodo == "LIA - inmunoensayo lineal"
-        assert pan_art.tipos_examen.filter(codigo="FIO2").exists()
-        assert pan_ven.tipos_examen.filter(codigo="FIO2").exists()
-        fio2 = TipoExamen.objects.get(codigo="FIO2")
-        assert fio2.tipo_contenedor_id is None
-        assert fio2.requiere_muestra is False
-        assert "EAB_ART" not in EXAMENES_SUELTOS_PDF
-        assert "EAB_VEN" not in EXAMENES_SUELTOS_PDF
 
     def test_perfil_ferrico_medidos_y_calculados(self):
         call_command("seed_catalogo_solicitud_papel")
@@ -262,8 +262,13 @@ class TestSeedCatalogoSolicitudPapel:
         assert glu.rango_max is not None
 
     def test_todos_los_examenes_tienen_referencia(self):
+        # Relación A/G del proteinograma: calculada, sin rango impreso (3472302).
+        # TFG_U25 (CKiD U25): complementario 18–25 años, sin rango impreso (PR #16).
+        SIN_RANGO_TEXTO = {"ELP_AG", "TFG_U25"}
         codigos = {e["codigo"] for e in EXAMENES}
         assert codigos == set(REFERENCIAS_POR_CODIGO.keys())
         for codigo, ref in REFERENCIAS_POR_CODIGO.items():
             assert ref.get("metodo"), f"{codigo} sin método"
+            if codigo in SIN_RANGO_TEXTO:
+                continue
             assert ref.get("rango_referencia_texto"), f"{codigo} sin rango texto"

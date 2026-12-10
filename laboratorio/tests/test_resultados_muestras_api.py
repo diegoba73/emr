@@ -550,7 +550,8 @@ class TestCargarResultadosMuestraAPI(APITestCase):
         res.refresh_from_db()
         assert res.muestra_id == m1.pk
 
-    def test_carga_muestra_tomada_no_recibida_400(self):
+    def test_carga_muestra_tomada_se_recepciona_automaticamente(self):
+        """Tubo TOMADA: al cargar se recepciona solo (asegurar_muestra_lista_para_carga)."""
         sol, res = self._solicitud_en_proceso_con_resultado()
         m = crear_muestra(
             solicitud=sol,
@@ -572,7 +573,11 @@ class TestCargarResultadosMuestraAPI(APITestCase):
             },
             format="json",
         )
-        assert r.status_code == status.HTTP_400_BAD_REQUEST
+        assert r.status_code == status.HTTP_200_OK, r.data
+        m.refresh_from_db()
+        assert m.estado in ("RECIBIDA", "EN_PROCESO")
+        res.refresh_from_db()
+        assert res.muestra_id == m.pk
 
     def test_respuesta_incluye_muestra_id(self):
         sol, res = self._solicitud_en_proceso_con_resultado()
@@ -671,7 +676,7 @@ class TestValidarConMuestraAPI(APITestCase):
         )
         self.client.force_authenticate(user=self.user_admin)
         r = self.client.post(f"/api/lab/solicitudes/{sol.pk}/validar/")
-        assert r.status_code == status.HTTP_200_OK
+        assert r.status_code == status.HTTP_200_OK, r.data
 
     def test_validar_muestra_recibida_ok(self):
         sol = SolicitudExamen.objects.create(
@@ -698,9 +703,11 @@ class TestValidarConMuestraAPI(APITestCase):
             valor_obtenido="100",
             muestra=m,
         )
+        # crear_muestra reabre la orden (tubo pendiente); con todo cargado vuelve a LISTO.
+        SolicitudExamen.objects.filter(pk=sol.pk).update(estado="LISTO_PARA_VALIDAR")
         self.client.force_authenticate(user=self.user_admin)
         r = self.client.post(f"/api/lab/solicitudes/{sol.pk}/validar/")
-        assert r.status_code == status.HTTP_200_OK
+        assert r.status_code == status.HTTP_200_OK, r.data
 
     def _solicitud_resultado_con_muestra(self, estado_muestra_final=None):
         """Crea solicitud LISTO_PARA_VALIDAR con un resultado vinculado a muestra RECIBIDA.
@@ -732,6 +739,8 @@ class TestValidarConMuestraAPI(APITestCase):
             valor_obtenido="100",
             muestra=m,
         )
+        # crear_muestra reabre la orden (tubo pendiente); con todo cargado vuelve a LISTO.
+        SolicitudExamen.objects.filter(pk=sol.pk).update(estado="LISTO_PARA_VALIDAR")
         if estado_muestra_final == "DESCARTADA":
             from laboratorio.muestra_estado import aplicar_descartar
             aplicar_descartar(m.pk, actor=None, view="t")
@@ -799,6 +808,8 @@ class TestValidarConMuestraAPI(APITestCase):
             valor_obtenido="100",
             muestra=m,
         )
+        # crear_muestra reabre la orden (tubo pendiente); con todo cargado vuelve a LISTO.
+        SolicitudExamen.objects.filter(pk=sol.pk).update(estado="LISTO_PARA_VALIDAR")
         Muestra.objects.filter(pk=m.pk).update(
             estado="RECHAZADA",
             motivo_rechazo="Calidad",

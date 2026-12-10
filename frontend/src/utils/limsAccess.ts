@@ -281,6 +281,15 @@ export function canCreatePedidoMicrobiologia(user: User | null): boolean {
   return normalizeRol(user) === 'medico';
 }
 
+/**
+ * Botón «Nuevo pedido» en el listado Laboratorio (/solicitudes), sin pasar por turno.
+ * Médico con ficha vinculada; confirma vía POST /lab/pedidos-completos/.
+ */
+export function canCrearPedidoLabDesdeListado(user: User | null): boolean {
+  if (!user) return false;
+  return normalizeRol(user) === 'medico' && Boolean(user.medico?.id);
+}
+
 /** Validar informe microbiológico final (bioquímico / admin). */
 export function canValidarInformeMicro(user: User | null): boolean {
   return canValidarOrdenLims(user);

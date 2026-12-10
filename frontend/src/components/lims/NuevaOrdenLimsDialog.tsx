@@ -31,7 +31,7 @@ import { useData } from '../../contexts/DataContext';
 import type { Medico } from '../../types';
 import { getCurrentMedicoId } from '../../utils/turnoPermissions';
 import { canCreateMedico, isMedicoSoloAmbulatorio } from '../../utils/permissions';
-import { canSelectMedicoPedidoLims } from '../../utils/limsAccess';
+import { canOperateLims, canSelectMedicoPedidoLims } from '../../utils/limsAccess';
 import { createMedico, getEspecialidades } from '../../services/apiService';
 import type { Especialidad } from '../../types';
 import {
@@ -207,11 +207,13 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
   const { currentUser } = useData();
   const omiteRestriccionesEnsayos = puedeOmitirRestriccionFrecuenciaEnsayos(currentUser?.rol);
   const soloAmbulatorio = isMedicoSoloAmbulatorio(currentUser);
-  const origenOptions = soloAmbulatorio
-    ? ORIGEN_SOLICITUD_LIMS_OPTIONS.filter(
-        (opt) => opt.group === 'Ambulatorio' || opt.group === 'Ambulatorio externo'
-      )
-    : ORIGEN_SOLICITUD_LIMS_OPTIONS;
+  /** Médico (sin elegir solicitante): siempre a su nombre → sin orígenes de médico externo. */
+  const soloPedidoPropio = !canSelectMedicoPedidoLims(currentUser);
+  const origenOptions = ORIGEN_SOLICITUD_LIMS_OPTIONS.filter((opt) => {
+    if (soloPedidoPropio && opt.group === 'Ambulatorio externo') return false;
+    if (soloAmbulatorio) return opt.group === 'Ambulatorio' || opt.group === 'Ambulatorio externo';
+    return true;
+  });
   const [examenes, setExamenes] = useState<LimsTipoExamen[]>([]);
   const [paneles, setPaneles] = useState<LimsPanelExamen[]>([]);
   const [materialesPedido, setMaterialesPedido] = useState<MaterialPedidoLims[]>([]);
@@ -240,6 +242,8 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
   /** Solo admin / laboratorio / bioquímico eligen médico; el resto (p. ej. médico) queda fijado. */
   const canSelectMedico = canSelectMedicoPedidoLims(currentUser);
   const lockMedico = !canSelectMedico;
+  /** Repetición/control usa create granular (solo ROLES_LIMS_WRITE); el médico no. */
+  const puedeRepeticionControl = canOperateLims(currentUser ?? null);
   const [medicoInterno, setMedicoInterno] = useState<Medico | null>(null);
   const [medicoQuery, setMedicoQuery] = useState('');
   const [medicoOptions, setMedicoOptions] = useState<Medico[]>([]);
@@ -1306,6 +1310,7 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
 
             {!draftMode &&
               !agregarAOrdenId &&
+              puedeRepeticionControl &&
               repeticionInfo?.disponible &&
               repeticionInfo.orden_origen && (
                 <Alert

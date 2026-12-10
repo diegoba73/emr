@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from laboratorio.models import ResultadoExamen, SolicitudExamen, TipoExamen, TipoMuestra
-from pacientes.models import Paciente
+from pacientes.models import ObraSocial, Paciente
 
 User = get_user_model()
 
@@ -30,7 +30,10 @@ class TestEstadisticasLimsApi(TestCase):
             dni='EST001',
             nombre='E',
             apellido='Stats',
-            obra_social='osde',
+            # Paciente.obra_social es FK al catálogo (antes texto libre).
+            obra_social=ObraSocial.objects.get_or_create(
+                codigo='OSDE', defaults={'nombre': 'OSDE'}
+            )[0],
         )
         self.tm = TipoMuestra.objects.create(codigo='SANGRE_EST', nombre='Sangre', activo=True)
         self.te = TipoExamen.objects.create(
@@ -103,3 +106,24 @@ class TestEstadisticasLimsApi(TestCase):
         body = r.content.decode('utf-8')
         self.assertIn('codigo', body)
         self.assertIn('GLU', body)
+
+    def test_filtro_obra_social_usa_catalogo_del_paciente(self):
+        """Filtro obra_social: orden sin OS propia cae a la OS (FK) del paciente; sin 500."""
+        SolicitudExamen.objects.filter(pk=self.sol.pk).update(obra_social_orden='')
+        self.client.force_authenticate(user=self.bio)
+        r = self.client.get(f'{BASE}/resumen/', {**self.params, 'obra_social': 'osde'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['total_ordenes'], 1)
+        self.assertEqual(r.data['total_examenes'], 1)
+        r = self.client.get(f'{BASE}/resumen/', {**self.params, 'obra_social': 'swiss'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['total_ordenes'], 0)
+
+    def test_por_obra_social_usa_nombre_del_catalogo(self):
+        """Desglose por OS: orden sin OS propia muestra el nombre (no el id) de la OS del paciente."""
+        SolicitudExamen.objects.filter(pk=self.sol.pk).update(obra_social_orden='')
+        self.client.force_authenticate(user=self.bio)
+        r = self.client.get(f'{BASE}/por-obra-social/', self.params)
+        self.assertEqual(r.status_code, 200)
+        etiquetas = [str(i.get('obra_social') or i.get('label') or '') for i in r.data['items']]
+        self.assertTrue(any('OSDE' in e.upper() for e in etiquetas), etiquetas)

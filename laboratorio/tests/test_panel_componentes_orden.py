@@ -27,13 +27,16 @@ class _FakeRes:
 @pytest.mark.django_db
 class TestPanelComponentesOrden:
     def test_hemograma_orden_canonico(self):
+        # Orden vigente del catálogo (incluye HCM; índices tras serie roja, PLAQ antes de leucocitos).
         assert PANEL_COMPONENTES_BY_CODIGO["PAN_HEMO"] == [
             "HEMATIES",
             "HTO",
             "HGB",
-            "VCM",
-            "CHCM",
             "RDW",
+            "VCM",
+            "HCM",
+            "CHCM",
+            "PLAQ",
             "LEUCO",
             "NEUT_CAY",
             "NEUT_SEG",
@@ -41,7 +44,6 @@ class TestPanelComponentesOrden:
             "BAS",
             "LINF",
             "MONO",
-            "PLAQ",
         ]
 
     def test_ionograma_orden_canonico(self):

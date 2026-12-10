@@ -17,14 +17,17 @@ import {
   Typography,
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
+import { Add } from '@mui/icons-material';
 import { useData } from '../contexts/DataContext';
 import OrdenesLimsTabla from '../components/lims/OrdenesLimsTabla';
+import NuevaOrdenLimsDialog from '../components/lims/NuevaOrdenLimsDialog';
 import { listSolicitudesExamen } from '../services/limsApi';
 import { listEstudiosMicrobiologia } from '../services/limsMicroApi';
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../utils/apiError';
 import {
   canAccessAnalisisClinicoLab,
   canAccessMicrobiologiaLectura,
+  canCrearPedidoLabDesdeListado,
   isSecretariaEntregaLab,
 } from '../utils/limsAccess';
 import { ESTADOS_ORDEN_LIMS, labelEstadoOrdenLims } from '../utils/limsEstadosOrden';
@@ -69,11 +72,13 @@ const Solicitudes: React.FC = () => {
   const [busquedaDebounced, setBusquedaDebounced] = useState('');
   const [diaSeleccionado, setDiaSeleccionado] = useState(() => startOfLocalDay());
   const [diasPestanas, setDiasPestanas] = useState(DIAS_PESTANAS_INICIAL);
+  const [nuevoPedidoOpen, setNuevoPedidoOpen] = useState(false);
 
   const allowed = canAccessAnalisisClinicoLab(currentUser);
   const puedeVerMicro = canAccessMicrobiologiaLectura(currentUser);
   const esPaciente = isPacienteRole(currentUser);
   const modoEntrega = isSecretariaEntregaLab(currentUser);
+  const puedeNuevoPedido = canCrearPedidoLabDesdeListado(currentUser);
   const initialLoadDone = useRef(false);
   const loadGen = useRef(0);
 
@@ -251,6 +256,15 @@ const Solicitudes: React.FC = () => {
         ? 'Búsqueda en todos los días (ignora el filtro por fecha).'
         : `Lab. Clínico y Microbiología solicitados el ${labelDiaOrden(diaSeleccionado)}.`;
 
+  const handlePedidoCreado = () => {
+    const hoy = startOfLocalDay();
+    if (formatFechaLocal(hoy) !== fechaApi) {
+      setDiaSeleccionado(hoy);
+    } else {
+      void load();
+    }
+  };
+
   const handleVer = (row: PendientePedidoRow) => {
     if (row.tipo === 'MICROBIOLOGIA') {
       navigate(
@@ -267,9 +281,30 @@ const Solicitudes: React.FC = () => {
 
   return (
     <Box sx={{ p: 3 }} className="fade-in" data-demo="page-solicitudes">
-      <Typography variant="h4" sx={{ fontWeight: 600, mb: 1 }}>
-        {pageTitle}
-      </Typography>
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          mb: 1,
+        }}
+      >
+        <Typography variant="h4" sx={{ fontWeight: 600 }}>
+          {pageTitle}
+        </Typography>
+        {puedeNuevoPedido && (
+          <Button
+            variant="contained"
+            startIcon={<Add />}
+            onClick={() => setNuevoPedidoOpen(true)}
+            data-testid="btn-nuevo-pedido-lab"
+          >
+            Nuevo pedido
+          </Button>
+        )}
+      </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
         {pageDescription}
       </Typography>
@@ -421,6 +456,15 @@ const Solicitudes: React.FC = () => {
             mostrarIndiceDia
           />
         </Paper>
+      )}
+
+      {puedeNuevoPedido && (
+        <NuevaOrdenLimsDialog
+          open={nuevoPedidoOpen}
+          onClose={() => setNuevoPedidoOpen(false)}
+          onCreated={handlePedidoCreado}
+          onCreatedMicro={handlePedidoCreado}
+        />
       )}
     </Box>
   );

@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import uuid
 
+from django.utils import timezone
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -221,6 +223,7 @@ class TestEstudioMicrobiologiaAPI(TestCase):
             r = self.client.post(
                 "/api/lab/microbiologia/estudios/",
                 {
+                    "fecha_programada_toma": timezone.localdate().isoformat(),
                     "solicitud_id": self.sol.pk,
                     "muestra_id": self.muestra.pk,
                     "tipo_estudio": "CULTIVO_RUTINA",
@@ -233,7 +236,7 @@ class TestEstudioMicrobiologiaAPI(TestCase):
     def test_anonimo_bloqueado(self):
         r = self.client.post(
             "/api/lab/microbiologia/estudios/",
-            {"solicitud_id": self.sol.pk, "muestra_id": self.muestra.pk},
+            {"fecha_programada_toma": timezone.localdate().isoformat(), "solicitud_id": self.sol.pk, "muestra_id": self.muestra.pk},
             format="json",
         )
         self.assertIn(r.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
@@ -266,6 +269,7 @@ class TestEstudioMicrobiologiaAPI(TestCase):
             r = self.client.post(
                 "/api/lab/microbiologia/estudios/",
                 {
+                    "fecha_programada_toma": timezone.localdate().isoformat(),
                     "paciente_id": self.paciente.pk,
                     "medico_id": self.medico.pk,
                     "tipo_cultivo_id": cultivo.pk,
@@ -292,6 +296,7 @@ class TestEstudioMicrobiologiaAPI(TestCase):
             r = self.client.post(
                 "/api/lab/microbiologia/estudios/",
                 {
+                    "fecha_programada_toma": timezone.localdate().isoformat(),
                     "solicitud_id": self.sol.pk,
                     "muestra_id": m.pk,
                     "tipo_estudio": "CULTIVO_RUTINA",
@@ -314,7 +319,7 @@ class TestEstudioMicrobiologiaAPI(TestCase):
         self.client.force_authenticate(self.lab)
         r = self.client.post(
             "/api/lab/microbiologia/estudios/",
-            {"solicitud_id": self.sol.pk, "muestra_id": self.muestra.pk},
+            {"fecha_programada_toma": timezone.localdate().isoformat(), "solicitud_id": self.sol.pk, "muestra_id": self.muestra.pk},
             format="json",
         )
         self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
@@ -324,7 +329,7 @@ class TestEstudioMicrobiologiaAPI(TestCase):
         self.client.force_authenticate(self.lab)
         r = self.client.post(
             "/api/lab/microbiologia/estudios/",
-            {"solicitud_id": self.sol.pk, "muestra_id": self.muestra.pk},
+            {"fecha_programada_toma": timezone.localdate().isoformat(), "solicitud_id": self.sol.pk, "muestra_id": self.muestra.pk},
             format="json",
         )
         self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
@@ -337,7 +342,7 @@ class TestEstudioMicrobiologiaAPI(TestCase):
         self.client.force_authenticate(self.lab)
         r = self.client.post(
             "/api/lab/microbiologia/estudios/",
-            {"solicitud_id": self.sol.pk, "muestra_id": m.pk},
+            {"fecha_programada_toma": timezone.localdate().isoformat(), "solicitud_id": self.sol.pk, "muestra_id": m.pk},
             format="json",
         )
         self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
@@ -351,7 +356,7 @@ class TestEstudioMicrobiologiaAPI(TestCase):
         self.client.force_authenticate(self.lab)
         r = self.client.post(
             "/api/lab/microbiologia/estudios/",
-            {"solicitud_id": self.sol.pk, "muestra_id": m.pk},
+            {"fecha_programada_toma": timezone.localdate().isoformat(), "solicitud_id": self.sol.pk, "muestra_id": m.pk},
             format="json",
         )
         self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
@@ -361,13 +366,13 @@ class TestEstudioMicrobiologiaAPI(TestCase):
         self.client.force_authenticate(self.med_user)
         r = self.client.post(
             "/api/lab/microbiologia/estudios/",
-            {"solicitud_id": self.sol.pk, "muestra_id": self.muestra.pk},
+            {"fecha_programada_toma": timezone.localdate().isoformat(), "solicitud_id": self.sol.pk, "muestra_id": self.muestra.pk},
             format="json",
         )
         self.assertEqual(r.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_medico_crea_estudio_pedido_clinico(self):
-        """Pedido desde consulta: paciente + cultivo + muestra micro."""
+        """Médico: create micro directo cerrado (403); pide vía pedidos-completos."""
         from laboratorio.micro_catalogos_seed import seed_catalogos_microbiologia
         from laboratorio.models_microbiologia import (
             TipoCultivoMicrobiologia,
@@ -378,22 +383,43 @@ class TestEstudioMicrobiologiaAPI(TestCase):
         cultivo = TipoCultivoMicrobiologia.objects.get(codigo="UROCULTIVO")
         muestra_micro = TipoMuestraMicrobiologia.objects.get(codigo="ORINA")
         self.client.force_authenticate(self.med_user)
+        r_directo = self.client.post(
+            "/api/lab/microbiologia/estudios/",
+            {
+                "fecha_programada_toma": timezone.localdate().isoformat(),
+                "paciente_id": self.paciente.pk,
+                "medico_id": self.medico.pk,
+                "tipo_cultivo_id": cultivo.pk,
+                "tipo_muestra_micro_id": muestra_micro.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(r_directo.status_code, status.HTTP_403_FORBIDDEN)
         with self.captureOnCommitCallbacks(execute=True):
             r = self.client.post(
-                "/api/lab/microbiologia/estudios/",
+                "/api/lab/pedidos-completos/",
                 {
                     "paciente_id": self.paciente.pk,
                     "medico_id": self.medico.pk,
-                    "tipo_cultivo_id": cultivo.pk,
-                    "tipo_muestra_micro_id": muestra_micro.pk,
+                    "fecha_programada_toma": timezone.localdate().isoformat(),
+                    "solicitudes_lab": [],
+                    "estudios_micro": [
+                        {
+                            "material_pedido": "ORINA",
+                            "tipo_cultivo_id": cultivo.pk,
+                            "tipo_muestra_micro_id": muestra_micro.pk,
+                        }
+                    ],
                 },
                 format="json",
             )
         self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.content)
-        self.assertEqual(r.json()["estado"], "PENDIENTE")
+        self.assertEqual(len(r.json()["estudios_micro_ids"]), 1)
+        estudio = EstudioMicrobiologia.objects.get(pk=r.json()["estudios_micro_ids"][0])
+        self.assertEqual(estudio.estado, "PENDIENTE")
 
     def test_medico_crea_estudios_batch(self):
-        """Batch urocultivo + coprocultivo desde consulta ambulatoria."""
+        """Médico: batch micro directo cerrado (403); varios cultivos vía pedidos-completos."""
         from laboratorio.micro_catalogos_seed import seed_catalogos_microbiologia
         from laboratorio.models_microbiologia import (
             TipoCultivoMicrobiologia,
@@ -406,28 +432,38 @@ class TestEstudioMicrobiologiaAPI(TestCase):
         orina = TipoMuestraMicrobiologia.objects.get(codigo="ORINA")
         materia = TipoMuestraMicrobiologia.objects.get(codigo="MATERIA_FECAL")
         self.client.force_authenticate(self.med_user)
+        items = [
+            {"tipo_cultivo_id": uro.pk, "tipo_muestra_micro_id": orina.pk},
+            {"tipo_cultivo_id": copro.pk, "tipo_muestra_micro_id": materia.pk},
+        ]
+        r_directo = self.client.post(
+            "/api/lab/microbiologia/estudios/batch/",
+            {
+                "fecha_programada_toma": timezone.localdate().isoformat(),
+                "paciente_id": self.paciente.pk,
+                "medico_id": self.medico.pk,
+                "items": items,
+            },
+            format="json",
+        )
+        self.assertEqual(r_directo.status_code, status.HTTP_403_FORBIDDEN)
         with self.captureOnCommitCallbacks(execute=True):
             r = self.client.post(
-                "/api/lab/microbiologia/estudios/batch/",
+                "/api/lab/pedidos-completos/",
                 {
                     "paciente_id": self.paciente.pk,
                     "medico_id": self.medico.pk,
-                    "items": [
-                        {
-                            "tipo_cultivo_id": uro.pk,
-                            "tipo_muestra_micro_id": orina.pk,
-                        },
-                        {
-                            "tipo_cultivo_id": copro.pk,
-                            "tipo_muestra_micro_id": materia.pk,
-                        },
+                    "fecha_programada_toma": timezone.localdate().isoformat(),
+                    "solicitudes_lab": [],
+                    "estudios_micro": [
+                        {"material_pedido": "ORINA", **items[0]},
+                        {"material_pedido": "MATERIA_FECAL", **items[1]},
                     ],
                 },
                 format="json",
             )
         self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.content)
-        self.assertEqual(len(r.json()), 2)
-
+        self.assertEqual(len(r.json()["estudios_micro_ids"]), 2)
     def test_paciente_no_lista_estudios(self):
         self.client.force_authenticate(self.pac_u)
         r = self.client.get("/api/lab/microbiologia/estudios/")
