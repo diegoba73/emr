@@ -72,6 +72,16 @@ describe('TendenciaAnalitoDialog', () => {
     expect(screen.getByText(/Tendencia · Troponina/)).toBeInTheDocument();
     await waitFor(() => expect(getHist).toHaveBeenCalledWith(9, 50));
     await waitFor(() => expect(screen.getByRole('img', { name: /Tendencia/i })).toBeInTheDocument());
+    const puntos = screen.getAllByTestId('tendencia-punto');
+    expect(puntos.map((p) => p.getAttribute('data-fecha'))).toEqual([
+      '2026-03-01T10:00:00Z',
+      '2026-02-01T10:00:00Z',
+      '2026-01-01T10:00:00Z',
+    ]);
+    const xs = puntos.map((p) => Number(p.getAttribute('cx')));
+    expect(xs[0]).toBeLessThan(xs[1]);
+    expect(xs[1]).toBeLessThan(xs[2]);
+    expect(xs[0]).toBeGreaterThan(48);
     expect(screen.getByText('LAB-1')).toBeInTheDocument();
     expect(screen.getByText('LAB-9')).toBeInTheDocument();
     expect(screen.getAllByText((_, node) => (node?.textContent || '').includes('35 ng/L')).length).toBeGreaterThan(0);
