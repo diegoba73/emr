@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from unittest.mock import patch, Mock
 import pytest
 from django.contrib.auth import get_user_model
@@ -13,6 +13,19 @@ from movil.authentication import token_hash
 from movil.recordatorios import preparar_recordatorios, enviar_pendientes
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def hora_habil(monkeypatch):
+    """Fija «ahora» en hoy 10:00 (hora local).
+
+    Los tests de «estoy en sala» arman turnos a «ahora ± minutos»; con el reloj
+    real, corridos cerca de medianoche el turno cae en otro día y deja de ser
+    «de hoy», y el test falla sin que la app tenga un error.
+    """
+    fijo = timezone.make_aware(datetime.combine(timezone.localdate(), time(10, 0)))
+    monkeypatch.setattr(timezone, 'now', lambda: fijo)
+    return fijo
 
 @pytest.fixture
 def data():
@@ -291,7 +304,7 @@ def test_push_confirmacion_turno_lejos(data,settings):
         assert send.call_args.kwargs['json']['data']['tipo']=='confirmar_turno'
 
 
-def test_estoy_en_sala_y_lab(data):
+def test_estoy_en_sala_y_lab(hora_habil, data):
     from recepcion.models import PuestoRecepcion
     from recepcion.services import CODIGO_PUESTO_1, CODIGO_SALA_EXTRACCION
     c,_,_,t,_,_,_=data
@@ -338,7 +351,7 @@ def test_estoy_en_sala_y_lab(data):
     assert (lab.data.get('codigo_llamado') or '').startswith('L')
 
 
-def test_estoy_en_sala_rechaza_si_ya_paso_inicio(data):
+def test_estoy_en_sala_rechaza_si_ya_paso_inicio(hora_habil, data):
     from recepcion.models import PuestoRecepcion
     from recepcion.services import CODIGO_PUESTO_1
     c,_,_,t,_,_,_=data
@@ -358,7 +371,7 @@ def test_estoy_en_sala_rechaza_si_ya_paso_inicio(data):
     assert r.status_code==400
 
 
-def test_estoy_en_sala_estudio_en_ventana(data):
+def test_estoy_en_sala_estudio_en_ventana(hora_habil, data):
     """Misma ventana de 1 h para turnos de estudio (tipo_actividad ESTUDIO)."""
     from turnos.models import Recurso
     from recepcion.models import PuestoRecepcion
