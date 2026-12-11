@@ -32,6 +32,7 @@ from estudios.services import (
 from medicos.models import Medico
 from turnos.models import Atencion, RegistroProcedimiento
 from usuarios.models import User
+from estudios.tests._agenda import base_agenda
 
 BASE = '/api/estudios-complementarios/'
 
@@ -133,7 +134,7 @@ def test_realizar_con_turno_crea_atencion_y_registro(
     paciente, proc_no_quir, admin_user, medico_con_user, recurso_sala,
 ):
     e = _crear_proc(paciente, proc_no_quir, admin_user)
-    ini = timezone.now() + timedelta(days=4, hours=2)
+    ini = base_agenda() + timedelta(days=4, hours=2)
     fin = ini + timedelta(minutes=40)
     asignar_turno_estudio(
         e, user=admin_user, recurso=recurso_sala,

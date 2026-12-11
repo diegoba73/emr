@@ -28,6 +28,7 @@ from estudios.services import (
     marcar_realizado,
 )
 from turnos.models import Turno
+from estudios.tests._agenda import base_agenda
 
 BASE = '/api/estudios-complementarios/'
 
@@ -37,7 +38,7 @@ def _uid():
 
 
 def _slot(*, day_offset: int = 2, hour: int = 3):
-    inicio = timezone.now() + timedelta(days=day_offset, hours=hour)
+    inicio = base_agenda() + timedelta(days=day_offset, hours=hour)
     return inicio, inicio + timedelta(minutes=20)
 
 
@@ -234,7 +235,7 @@ def test_espejo_cero_vigentes_null_conserva_fk(
 ):
     e, sesiones = _fixture_multi(paciente, tipo_estudio, admin_user, n_sesiones=1)
     s1 = sesiones[0]
-    ini = timezone.now() + timedelta(days=9)
+    ini = base_agenda() + timedelta(days=9)
     t = Turno.objects.create(
         paciente=paciente,
         recurso=recurso_sala,
@@ -265,7 +266,7 @@ def test_concurrente_dos_sesiones_espejo_final(
     def worker(sesion, hour):
         try:
             connection.close()
-            ini = timezone.now() + timedelta(days=10, hours=hour)
+            ini = base_agenda() + timedelta(days=10, hours=hour)
             fin = ini + timedelta(minutes=20)
             barrier.wait(timeout=10)
             asignar_turno_estudio(

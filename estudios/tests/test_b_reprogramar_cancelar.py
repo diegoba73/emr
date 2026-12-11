@@ -26,6 +26,7 @@ from estudios.services import (
 )
 from turnos import turno_estado
 from turnos.models import Recurso, Turno
+from estudios.tests._agenda import base_agenda
 
 BASE = '/api/estudios-complementarios/'
 TURNOS = '/api/turnos/'
@@ -271,8 +272,8 @@ def test_guarda_no_afecta_turno_consulta(paciente, medico, recurso, admin_user):
         paciente=paciente,
         medico=medico,
         recurso=recurso,
-        fecha_hora_inicio=timezone.now() + timedelta(days=3),
-        fecha_hora_fin=timezone.now() + timedelta(days=3, minutes=20),
+        fecha_hora_inicio=base_agenda() + timedelta(days=3),
+        fecha_hora_fin=base_agenda() + timedelta(days=3, minutes=20),
         estado=Turno.Estado.CONFIRMADO,
     )
     out = turno_estado.cancelar_turno(t, actor=admin_user, motivo='consulta OK')
