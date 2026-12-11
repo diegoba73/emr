@@ -1211,7 +1211,7 @@ class TestSolicitudExamenEstadoAPI(APITestCase):
     def test_fecha_muestra_excluye_pendientes(self):
         sol_p = self._crear_solicitud_api()
         assert sol_p.estado == 'PENDIENTE'
-        hoy = timezone.now().date().isoformat()
+        hoy = timezone.localdate().isoformat()
         r_pend = self.client.get('/api/lab/solicitudes/', {'fecha_muestra': hoy}, format='json')
         assert r_pend.status_code == 200
         ids_pend = {x['id'] for x in r_pend.data.get('results', r_pend.data)}
