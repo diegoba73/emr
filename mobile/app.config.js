@@ -57,6 +57,7 @@ module.exports = ({ config }) => ({
         },
       },
     ],
+    './plugins/withR8Optimize',
   ],
   ios: {
     ...config.ios,

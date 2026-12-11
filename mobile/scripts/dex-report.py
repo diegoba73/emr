@@ -2,7 +2,10 @@
 """Informe del DEX de un .aab/.apk: total y tamaño de bytecode por paquete.
 
 Uso:
-    python3 mobile/scripts/dex-report.py app.aab [--depth 3] [--top 40]
+    python3 mobile/scripts/dex-report.py app.aab [--mapping mapping.txt] [--depth 3] [--top 40]
+
+Con --mapping (el mapping.txt de R8 del mismo build) los nombres ofuscados
+(d0, Y8, ...) se traducen a la clase original, para saber de qué librería son.
 
 Google Play (desde 15/02/2027) pide DEX <= 10 MB en el app bundle. El total
 que imprime es la suma de los classes*.dex sin comprimir (lo mismo que
@@ -40,7 +43,19 @@ def read_string(buf, string_ids_off, idx):
     return buf[p:end].decode('utf-8', 'replace')
 
 
-def analyze_dex(buf, by_pkg, counts, depth):
+def load_mapping(path):
+    """mapping.txt de R8: 'original.Clase -> ofuscada.Clase:' (las líneas indentadas son miembros)."""
+    m = {}
+    with open(path, encoding='utf-8', errors='replace') as fh:
+        for line in fh:
+            if line.startswith((' ', '#')) or ' -> ' not in line:
+                continue
+            orig, obf = line.rstrip().rstrip(':').split(' -> ', 1)
+            m[obf.strip()] = orig.strip()
+    return m
+
+
+def analyze_dex(buf, by_pkg, counts, depth, mapping=None):
     if buf[:4] != b'dex\n':
         raise ValueError('no es un archivo DEX')
     (string_ids_size, string_ids_off, type_ids_size, type_ids_off) = struct.unpack_from('<IIII', buf, 0x38)
@@ -53,6 +68,8 @@ def analyze_dex(buf, by_pkg, counts, depth):
         (desc_idx,) = struct.unpack_from('<I', buf, type_ids_off + 4 * class_idx)
         desc = read_string(buf, string_ids_off, desc_idx)  # Lcom/foo/Bar;
         name = desc[1:-1].replace('/', '.')
+        if mapping:
+            name = mapping.get(name, name)
         parts = name.split('.')[:-1]
         pkg = '.'.join(parts[:depth]) if parts else '(sin paquete)'
 
@@ -91,6 +108,7 @@ def main():
     path = args[0]
     depth = int(args[args.index('--depth') + 1]) if '--depth' in args else 3
     top = int(args[args.index('--top') + 1]) if '--top' in args else 40
+    mapping = load_mapping(args[args.index('--mapping') + 1]) if '--mapping' in args else None
 
     z = zipfile.ZipFile(path)
     dex_entries = [i for i in z.infolist()
@@ -108,9 +126,11 @@ def main():
     by_pkg = defaultdict(int)
     counts = defaultdict(lambda: [0, 0])
     for i in dex_entries:
-        analyze_dex(z.read(i.filename), by_pkg, counts, depth)
+        analyze_dex(z.read(i.filename), by_pkg, counts, depth, mapping)
 
     measured = sum(by_pkg.values())
+    if mapping:
+        print(f'Mapping R8: {len(mapping)} clases traducidas a su nombre original.')
     print(f'Bytecode por paquete (profundidad {depth}; suma {measured / 1e6:.2f} MB, el resto son strings/tipos compartidos):')
     print(f'{"MB":>7} {"%":>6} {"clases":>7} {"métodos":>8}  paquete')
     for pkg, size in sorted(by_pkg.items(), key=lambda kv: -kv[1])[:top]:

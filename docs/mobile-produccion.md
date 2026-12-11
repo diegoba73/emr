@@ -153,11 +153,13 @@ Configuración aplicada (diciembre 2026):
 - **R8 activo en release** (`enableMinifyInReleaseBuilds` + `enableShrinkResourcesInReleaseBuilds` en `mobile/app.config.js`). Sin R8, el DEX del AAB supera los 10 MB: solo las librerías de Maven Central suman ~25 MB de bytecode, sin contar React Native, androidx, Material, Firebase ni los módulos Expo.
 - **Fuera del build nativo**: `expo-image-picker` (no se usaba; también arrastraba Glide y un recortador de imágenes), y `react-native-reanimated` / `react-native-worklets` (excluidos en `mobile/react-native.config.js`). Worklets creaba un segundo runtime de JS al arrancar.
 - **PDFs de informes**: se descargan con streaming nativo a la caché (`src/lib/pdfDownload.ts`) y ya no pasan por la memoria de JS.
+- **R8 con optimizaciones**: el plugin `mobile/plugins/withR8Optimize.js` cambia `proguard-android.txt` (trae `-dontoptimize`) por `proguard-android-optimize.txt`. Medido: sin R8 44,4 MB; con R8 sin optimizar 15,6 MB.
+- **mapping.txt** de R8 guardado como artefacto del build (`buildArtifactPaths` en `eas.json`, perfil `production`).
 - **Logos** redimensionados al tamaño en que se muestran (los bitmaps decodificados pasaron de ~7 MB a ~1,7 MB).
 
 Qué verificar en cada AAB nuevo (no se puede hacer sin el SDK de Android):
 
-1. **Tamaño del DEX**: descargar el `.aab` del build y sumar los `base/dex/*.dex` con `unzip -l app.aab 'base/dex/*'` (columna *Length*), o revisarlo en Play Console → *App bundle explorer*. Debe quedar **< 10 MB**.
+1. **Tamaño del DEX**: `python3 mobile/scripts/dex-report.py app.aab --mapping mapping.txt` (total + peso por paquete). También se puede sumar los `base/dex/*.dex` con `unzip -l app.aab 'base/dex/*'` (columna *Length*), o revisarlo en Play Console → *App bundle explorer*. Debe quedar **< 10 MB**.
 2. **Que R8 no rompa nada** (probar el build `preview`/`production`, no el de desarrollo): login, turnos, reservar, informes + descarga de PDF, estudios, pedido de laboratorio, notificación push y llamado (vibración + voz).
    Si algo falla con `ClassNotFoundException` / `NoSuchMethodError`, agregar la regla de keep en `extraProguardRules` del plugin `expo-build-properties` (`app.config.js`).
 3. **Mapping de R8**: subirlo a Play Console (*App bundle explorer → Downloads → ReTrace mapping file*) para que los crashes en Android vitals queden legibles. El build lo genera en `android/app/build/outputs/mapping/release/mapping.txt`; para descargarlo desde EAS hay que declararlo como artefacto del perfil (`buildArtifactPaths` en `eas.json`, ver docs de EAS).
