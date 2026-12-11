@@ -43,6 +43,7 @@ from auditoria.snapshot import safe_model_snapshot
 from api.throttles import AuthRegisterThrottle
 
 from .models import UserProfile
+from .sesiones_moviles import revocar_sesiones_moviles
 from .serializers import (
     ChangePasswordSerializer,
     CustomTokenObtainPairSerializer,
@@ -196,6 +197,7 @@ class UserViewSet(viewsets.ModelViewSet):
         with transaction.atomic():
             user.set_password(serializer.validated_data['new_password'])
             user.save(update_fields=['password'])
+            revocar_sesiones_moviles(user, actor=request.user, origen='UserViewSet.change_password')
             _safe_audit(
                 log_update,
                 actor=request.user,

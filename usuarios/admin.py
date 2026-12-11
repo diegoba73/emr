@@ -1,8 +1,10 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.forms import AdminPasswordChangeForm
 from django.forms.models import BaseInlineFormSet
 
 from .models import User, UserProfile, Secretaria
+from .sesiones_moviles import revocar_sesiones_moviles
 
 
 class UserProfileInlineFormSet(BaseInlineFormSet):
@@ -70,8 +72,19 @@ class UserProfileInline(admin.StackedInline):
     )
 
 
+class _CambioClaveCierraSesionesMovilesForm(AdminPasswordChangeForm):
+    """A05: cambio de clave desde el Admin → cerrar sesiones móviles del usuario."""
+
+    def save(self, commit=True):
+        user = super().save(commit=commit)
+        if commit:
+            revocar_sesiones_moviles(user, origen='admin.user_change_password')
+        return user
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
+    change_password_form = _CambioClaveCierraSesionesMovilesForm
     list_display = (
         "username",
         "email",

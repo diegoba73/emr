@@ -2005,6 +2005,13 @@ def _apply_self_profile_update(user, data, request=None):
         password_changed = True
 
     user.save()
+    if password_changed:
+        from usuarios.sesiones_moviles import revocar_sesiones_moviles
+        revocar_sesiones_moviles(
+            user,
+            actor=getattr(request, 'user', None) if request is not None else user,
+            origen='current_user',
+        )
     if password_changed and request is not None:
         from django.contrib.auth import update_session_auth_hash
         update_session_auth_hash(request, user)
