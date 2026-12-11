@@ -3,6 +3,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { Turno, Paciente, Medico, Especialidad, User, CentroFisico, TipoAtencion, ArchivoMedico, Consulta, Solicitud, Recurso, TipoExamen } from '../types';
 import { authService, LoginCredentials } from '../services/auth';
 import { getTiposExamen } from '../services/apiService';
+import { fetchAllPages, toApiRelativeUrl } from '../services/pagination';
 
 const IS_DEV = process.env.NODE_ENV === 'development';
 
@@ -206,68 +207,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // OPTIMIZACIÓN: Aumentar PAGE_SIZE para reducir número de requests
   const PAGE_SIZE = 1000; // Aumentado de 200 a 1000 para cargar más datos por request
-  // Con REACT_APP_API_URL=/api (prod same-origin), replace deja ''.
-  // No usar || fallback: '' es falsy y forzaba localhost:8000, rompiendo TurnoModal.
-  const configuredApiUrl = process.env.REACT_APP_API_URL;
-  const API_BASE =
-    configuredApiUrl === undefined
-      ? 'http://localhost:8000'
-      : configuredApiUrl.replace(/\/api\/?$/, '');
 
-  const normalizePaginationUrl = useCallback((url: string): string => {
-    if (!url) return url;
-    if (url.startsWith('http')) {
-      try {
-        const parsed = new URL(url);
-        return `${API_BASE}${parsed.pathname}${parsed.search}`;
-      } catch {
-        return url;
-      }
-    }
-    return url.startsWith('/') ? `${API_BASE}${url}` : `${API_BASE}/${url}`;
-  }, [API_BASE]);
-
+  // Transporte común (apiClient: base LAN/prod resuelta en vivo, cookies y CSRF).
   const fetchPaginated = useCallback(async <T,>(initialPath: string): Promise<{ items: T[]; total: number }> => {
-    const items: T[] = [];
-    let total = 0;
-    let nextUrl: string | null = `${API_BASE}${initialPath}`;
-    let pageCount = 0;
     const MAX_PAGES = 50; // Límite de seguridad para evitar loops infinitos
-
-    while (nextUrl && pageCount < MAX_PAGES) {
-      pageCount++;
-      const response: Response = await fetch(nextUrl, { credentials: 'include' });
-      if (!response.ok) {
-        await response.text();
-        devError(`Error HTTP ${response.status} en ${initialPath}`);
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    try {
+      const { items, total, truncated } = await fetchAllPages<T>(toApiRelativeUrl(initialPath), undefined, {
+        maxPages: MAX_PAGES,
+      });
+      if (truncated) {
+        devWarn(`⚠️ Se alcanzó el límite de páginas (${MAX_PAGES}) para ${initialPath}: ${items.length} de ${total}`);
       }
-
-      const data = await response.json() as T[] | { results?: T[]; count?: number; next?: string };
-      const pageResults: T[] = Array.isArray(data)
-        ? data
-        : Array.isArray(data?.results)
-          ? data.results
-          : [];
-
-      items.push(...pageResults);
-      const paginatedData = Array.isArray(data) ? null : data;
-      total = paginatedData && typeof paginatedData.count === 'number' ? paginatedData.count : items.length;
-
-      const nextValue: unknown = paginatedData?.next;
-      if (typeof nextValue === 'string' && nextValue.length > 0) {
-        nextUrl = normalizePaginationUrl(nextValue);
-      } else {
-        nextUrl = null;
-      }
+      return { items, total };
+    } catch (error) {
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (status) devError(`Error HTTP ${status} en ${initialPath}`);
+      throw error;
     }
-
-    if (pageCount >= MAX_PAGES) {
-      devWarn(`⚠️ Se alcanzó el límite de páginas (${MAX_PAGES}) para ${initialPath}`);
-    }
-
-    return { items, total };
-  }, [normalizePaginationUrl]);
+  }, []);
 
   const loadTurnos = useCallback(async () => {
     try {

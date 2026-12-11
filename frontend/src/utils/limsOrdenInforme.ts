@@ -54,6 +54,7 @@ export const ORDEN_PRESENTACION_PEDIDO: string[] = [
   'UREA',
   'CREATI',
   'TFG',
+  'TFG_U25',
   'PAN_CLEAR',
   'AU',
   'CA',

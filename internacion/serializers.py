@@ -1,3 +1,4 @@
+from django.db import connection, transaction
 from rest_framework import serializers
 from turnos.situacion_paciente import (
     SituacionPacienteConflictError,
@@ -10,6 +11,16 @@ from pacientes.models import Paciente
 from medicos.models import Medico
 from catalogos.models import DiagnosticoCIE10
 from internacion.serializers_hc import MedicacionHabitualInternacionSerializer
+
+# Clave de pg_advisory_xact_lock para la numeración INT-YYYYMMDD-NNN (Internacion.save).
+_LOCK_NUMERACION_INTERNACION = 7340001
+
+
+def _serializar_numeracion_internacion():
+    """Serializa admisiones concurrentes hasta el commit para que no colisione numero_internacion."""
+    if connection.vendor == 'postgresql':
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT pg_advisory_xact_lock(%s)', [_LOCK_NUMERACION_INTERNACION])
 
 
 class SectorSerializer(serializers.ModelSerializer):
@@ -133,46 +144,125 @@ class InternacionSerializer(serializers.ModelSerializer):
             'dieta_display',
         ]
     
-    def validate(self, attrs):
+    def validate(self, data):
         """
-        Resuelve dieta catálogo vs texto libre:
-        - Si viene tipo_dieta (FK), limpia dieta_texto (el display usa el catálogo).
-        - Si viene solo dieta_texto y coincide con un tipo activo, vincula el FK.
-        - Si es texto desconocido, guarda libre y deja tipo_dieta en null.
+        Validaciones de admisión/edición (en este orden):
+        1. Cama disponible y en uso (creación o cambio de cama).
+        2. Exclusividad de situación del paciente (solo creación).
+        3. Diagnóstico: diagnostico_cie o diagnostico_ingreso.
+        4. Campos de HC de ingreso: solo médico/admin/superuser al editar.
+        5. Resolución dieta catálogo vs texto libre.
         """
-        attrs = super().validate(attrs)
-        from .models import TipoDieta as TD
+        data = super().validate(data)
+        self._validar_cama(data)
+        self._validar_situacion_paciente(data)
+        self._validar_diagnostico(data)
+        self._validar_permiso_hc_ingreso(data)
+        self._resolver_dieta(data)
+        return data
 
-        tiene_fk = 'tipo_dieta' in attrs
-        tiene_texto = 'dieta_texto' in attrs
-        if not tiene_fk and not tiene_texto:
-            return attrs
+    def _validar_cama(self, data):
+        cama = data.get('cama')
+        if cama:
+            # Si es una creación (no tiene pk) o si se está cambiando la cama
+            if not self.instance or (self.instance and self.instance.cama != cama):
+                if not cama.activo or not cama.sector.activo:
+                    raise serializers.ValidationError({'cama': 'La cama está retirada de uso.'})
+                if cama.estado != 'DISPONIBLE':
+                    raise serializers.ValidationError({
+                        'cama': f'La cama {cama.nombre} no está disponible. Estado actual: {cama.estado}'
+                    })
 
-        tipo = attrs.get('tipo_dieta') if tiene_fk else (
-            getattr(self.instance, 'tipo_dieta', None) if self.instance else None
+    def _validar_situacion_paciente(self, data):
+        paciente = data.get('paciente')
+        if paciente and not self.instance:  # Solo validar en creación
+            atencion_origen = data.get('atencion_origen')
+            atencion_origen_id = (
+                atencion_origen.pk if atencion_origen is not None else None
+            )
+            try:
+                assert_puede_admitir_internacion(
+                    paciente.pk,
+                    atencion_origen_id=atencion_origen_id,
+                )
+            except SituacionPacienteConflictError as exc:
+                raise serializers.ValidationError({'paciente': str(exc)}) from exc
+
+    def _validar_diagnostico(self, data):
+        diagnostico_cie = data.get('diagnostico_cie')
+        diagnostico_ingreso = data.get('diagnostico_ingreso')
+        if self.instance is not None:
+            if 'diagnostico_cie' not in data:
+                diagnostico_cie = self.instance.diagnostico_cie
+            if 'diagnostico_ingreso' not in data:
+                diagnostico_ingreso = self.instance.diagnostico_ingreso
+
+        if not diagnostico_cie and not diagnostico_ingreso:
+            raise serializers.ValidationError({
+                'diagnostico_cie': 'Debe proporcionar un diagnóstico CIE-10 o un diagnóstico de ingreso (texto libre).',
+                'diagnostico_ingreso': 'Debe proporcionar un diagnóstico CIE-10 o un diagnóstico de ingreso (texto libre).'
+            })
+
+    def _validar_permiso_hc_ingreso(self, data):
+        if self.instance is None:
+            return
+        hc_keys = (
+            'alergias',
+            'tiene_alergias',
+            'anamnesis_ingreso',
+            'examen_fisico_ingreso',
+            'medicacion_habitual',
+            'plan_estudio_tratamiento',
+            'motivo_ingreso',
+            'estado_civil',
+            'familiar_nombre',
+            'familiar_telefono',
         )
-        if tiene_texto:
-            texto = (attrs.get('dieta_texto') or '').strip()
-        else:
-            texto = (getattr(self.instance, 'dieta_texto', '') or '').strip() if self.instance else ''
+        if any(key in data for key in hc_keys):
+            from api.permissions import get_normalized_role
+            request = self.context.get('request')
+            user = getattr(request, 'user', None)
+            rol = get_normalized_role(user) if user else ''
+            allowed = bool(user and (user.is_superuser or rol in ('admin', 'medico')))
+            if not allowed:
+                raise serializers.ValidationError(
+                    'Solo el médico puede cargar o editar anamnesis, examen físico, alergias y medicación habitual.'
+                )
 
-        if tiene_fk and tipo is not None:
-            attrs['dieta_texto'] = ''
-            return attrs
+    def _resolver_dieta(self, data):
+        """
+        Resuelve dieta catálogo vs texto libre (solo si el request trae alguno de los dos;
+        en PATCH un campo omitido no se toca):
+        - tipo_dieta (FK) no nulo: limpia dieta_texto (el display usa el catálogo).
+        - dieta_texto enviado con contenido: si coincide con un tipo activo vincula el FK
+          y limpia el texto; si no, guarda el texto normalizado y deja tipo_dieta en null.
+        - tipo_dieta null explícito sin dieta_texto: borra solo el FK; el texto previo se conserva.
+        - tipo_dieta null + dieta_texto vacío: borra ambos.
+        - dieta_texto vacío sin tipo_dieta: borra solo el texto.
+        """
+        tiene_fk = 'tipo_dieta' in data
+        tiene_texto = 'dieta_texto' in data
+        if not tiene_fk and not tiene_texto:
+            return
 
+        if tiene_fk and data.get('tipo_dieta') is not None:
+            data['dieta_texto'] = ''
+            return
+
+        if not tiene_texto:
+            return
+
+        texto = (data.get('dieta_texto') or '').strip()
         if texto:
-            match = TD.objects.filter(activo=True, nombre__iexact=texto).first()
+            match = TipoDieta.objects.filter(activo=True, nombre__iexact=texto).first()
             if match:
-                attrs['tipo_dieta'] = match
-                attrs['dieta_texto'] = ''
+                data['tipo_dieta'] = match
+                data['dieta_texto'] = ''
             else:
-                attrs['tipo_dieta'] = None
-                attrs['dieta_texto'] = texto
-        elif tiene_fk and tipo is None:
-            attrs['dieta_texto'] = ''
-        elif tiene_texto:
-            attrs['dieta_texto'] = ''
-        return attrs
+                data['tipo_dieta'] = None
+                data['dieta_texto'] = texto
+        else:
+            data['dieta_texto'] = ''
 
     def get_nombre_paciente(self, obj):
         """Retorna 'Apellido, Nombre' del paciente"""
@@ -223,83 +313,32 @@ class InternacionSerializer(serializers.ModelSerializer):
             'fecha_ingreso': obj.fecha_ingreso.isoformat() if obj.fecha_ingreso else None,
             'fecha_alta': obj.fecha_alta.isoformat() if obj.fecha_alta else None,
         }
-    
-    def validate(self, data):
+
+    def _bloquear_cama_destino(self, validated_data):
         """
-        Validaciones críticas para el proceso de admisión:
-        1. Cama disponible: Verifica que la cama esté en estado 'DISPONIBLE'
-        2. Paciente libre: Verifica que el paciente NO tenga una internación activa
-        3. Diagnóstico: Al menos diagnostico_cie o diagnostico_ingreso debe estar presente
+        Relee la cama con bloqueo de fila y repite la validación de disponibilidad:
+        dos admisiones/traslados concurrentes no pueden ocupar la misma cama.
+        Debe llamarse dentro de una transacción.
         """
-        # Validación 1: Cama disponible
-        cama = data.get('cama')
-        if cama:
-            # Si es una creación (no tiene pk) o si se está cambiando la cama
-            if not self.instance or (self.instance and self.instance.cama != cama):
-                if not cama.activo or not cama.sector.activo:
-                    raise serializers.ValidationError({'cama': 'La cama está retirada de uso.'})
-                if cama.estado != 'DISPONIBLE':
-                    raise serializers.ValidationError({
-                        'cama': f'La cama {cama.nombre} no está disponible. Estado actual: {cama.estado}'
-                    })
-        
-        # Validación 2: exclusividad de situación (solo para nuevas internaciones)
-        paciente = data.get('paciente')
-        if paciente and not self.instance:  # Solo validar en creación
-            atencion_origen = data.get('atencion_origen')
-            atencion_origen_id = (
-                atencion_origen.pk if atencion_origen is not None else None
-            )
-            try:
-                assert_puede_admitir_internacion(
-                    paciente.pk,
-                    atencion_origen_id=atencion_origen_id,
-                )
-            except SituacionPacienteConflictError as exc:
-                raise serializers.ValidationError({'paciente': str(exc)}) from exc
-        
-        # Validación 3: Diagnóstico (al menos uno debe estar presente)
-        diagnostico_cie = data.get('diagnostico_cie')
-        diagnostico_ingreso = data.get('diagnostico_ingreso')
-        if self.instance is not None:
-            if 'diagnostico_cie' not in data:
-                diagnostico_cie = self.instance.diagnostico_cie
-            if 'diagnostico_ingreso' not in data:
-                diagnostico_ingreso = self.instance.diagnostico_ingreso
-        
-        if not diagnostico_cie and not diagnostico_ingreso:
-            raise serializers.ValidationError({
-                'diagnostico_cie': 'Debe proporcionar un diagnóstico CIE-10 o un diagnóstico de ingreso (texto libre).',
-                'diagnostico_ingreso': 'Debe proporcionar un diagnóstico CIE-10 o un diagnóstico de ingreso (texto libre).'
-            })
+        cama = Cama.objects.select_for_update().get(pk=validated_data['cama'].pk)
+        validated_data['cama'] = cama
+        self._validar_cama(validated_data)
+        return cama
 
-        if self.instance is not None:
-            hc_keys = (
-                'alergias',
-                'tiene_alergias',
-                'anamnesis_ingreso',
-                'examen_fisico_ingreso',
-                'medicacion_habitual',
-                'plan_estudio_tratamiento',
-                'motivo_ingreso',
-                'estado_civil',
-                'familiar_nombre',
-                'familiar_telefono',
-            )
-            if any(key in data for key in hc_keys):
-                from api.permissions import get_normalized_role
-                request = self.context.get('request')
-                user = getattr(request, 'user', None)
-                rol = get_normalized_role(user) if user else ''
-                allowed = bool(user and (user.is_superuser or rol in ('admin', 'medico')))
-                if not allowed:
-                    raise serializers.ValidationError(
-                        'Solo el médico puede cargar o editar anamnesis, examen físico, alergias y medicación habitual.'
-                    )
-
-        return data
-
+    @transaction.atomic
     def update(self, instance, validated_data):
+        if 'cama' in validated_data and validated_data['cama'].pk != instance.cama_id:
+            # Mismo orden de bloqueo que alta/traslado: internación y luego camas por pk.
+            cama_actual_id = (
+                Internacion.objects.select_for_update().filter(pk=instance.pk)
+                .values_list('cama_id', flat=True).first()
+            )
+            list(
+                Cama.objects.select_for_update()
+                .filter(pk__in=[cama_actual_id, validated_data['cama'].pk])
+                .order_by('pk').values_list('pk', flat=True)
+            )
+            self._bloquear_cama_destino(validated_data)
         estado_civil = validated_data.pop('estado_civil', None)
         familiar_nombre = validated_data.pop('familiar_nombre', None)
         familiar_telefono = validated_data.pop('familiar_telefono', None)
@@ -322,8 +361,22 @@ class InternacionSerializer(serializers.ModelSerializer):
         return internacion
 
 
+    @transaction.atomic
     def create(self, validated_data):
-        """Crea la internación y cierra la atención de origen si hubo derivación."""
+        """
+        Crea la internación y cierra la atención de origen si hubo derivación.
+
+        Atómico: bloquea paciente y cama y repite las validaciones de admisión
+        bajo bloqueo, para que un doble envío o dos admisiones simultáneas no
+        generen dos episodios activos ni dos ocupaciones de la misma cama.
+        """
+        paciente = validated_data.get('paciente')
+        if paciente is not None:
+            list(Paciente.objects.select_for_update().filter(pk=paciente.pk).values_list('pk', flat=True))
+        if validated_data.get('cama') is not None:
+            self._bloquear_cama_destino(validated_data)
+        self._validar_situacion_paciente(validated_data)
+        _serializar_numeracion_internacion()
         atencion_origen = validated_data.get('atencion_origen')
         internacion = super().create(validated_data)
         if atencion_origen is not None:

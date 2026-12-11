@@ -35,6 +35,7 @@ export default function Detail() {
   const [error, setError] = useState('');
   const lock = useRef(false);
   const loadGen = useRef(0);
+  const rol = user?.rol;
 
   const refresh = useCallback(async (opts?: { silent?: boolean }) => {
     const gen = ++loadGen.current;
@@ -48,7 +49,7 @@ export default function Detail() {
       const data = await api<Turno>(`/turnos/${turnoId}/`);
       if (gen !== loadGen.current) return;
       setTurno(data);
-      if (user?.rol === 'paciente') {
+      if (rol === 'paciente') {
         const recepcion = await api<RecepcionHoy>('/recepcion/hoy/');
         if (gen !== loadGen.current) return;
         setRecepcionHoy(recepcion);
@@ -62,7 +63,7 @@ export default function Detail() {
     } finally {
       if (gen === loadGen.current && !opts?.silent) setLoading(false);
     }
-  }, [id, user?.rol]);
+  }, [id, rol]);
 
   useFocusEffect(
     useCallback(() => {

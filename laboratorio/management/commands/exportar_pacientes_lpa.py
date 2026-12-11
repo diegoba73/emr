@@ -189,6 +189,8 @@ class Command(BaseCommand):
             stamp = timezone.localtime().strftime("%Y%m%d_%H%M")
             out = f"reportes/export_pacientes_lpa_{stamp}.xlsx"
         path = Path(out).expanduser().resolve()
+        # A13: reportes/ no se copia a la imagen (.dockerignore); crear si falta.
+        path.parent.mkdir(parents=True, exist_ok=True)
 
         ids = pacientes_con_lpa_ids(
             desde=desde,

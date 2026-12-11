@@ -5,6 +5,7 @@ import {
   canAccessMicrobiologiaLectura,
   canAccessMicrobiologiaListado,
   canCreatePedidoMicrobiologia,
+  canCrearPedidoLabDesdeListado,
   canEditMicroCatalogos,
   canDownloadInformeClinicoPdf,
   canDownloadInformeLimsPdf,
@@ -296,5 +297,17 @@ describe('canAccessMicrobiologiaListado', () => {
     expect(canAccessMicrobiologiaListado(enfUser)).toBe(false);
     expect(canAccessMicrobiologiaListado(pacUser)).toBe(false);
     expect(canAccessMicrobiologiaListado(null)).toBe(false);
+  });
+});
+
+describe('canCrearPedidoLabDesdeListado', () => {
+  it('solo médico con ficha vinculada ve «Nuevo pedido» en el listado', () => {
+    const medConFicha = { ...labUser, rol: 'MEDICO', medico: { id: 7 } } as unknown as User;
+    expect(canCrearPedidoLabDesdeListado(medConFicha)).toBe(true);
+    expect(canCrearPedidoLabDesdeListado({ ...labUser, rol: 'MEDICO' })).toBe(false);
+    expect(canCrearPedidoLabDesdeListado(labUser)).toBe(false);
+    expect(canCrearPedidoLabDesdeListado({ ...labUser, rol: 'SECRETARIA' })).toBe(false);
+    expect(canCrearPedidoLabDesdeListado({ ...labUser, rol: 'PACIENTE' })).toBe(false);
+    expect(canCrearPedidoLabDesdeListado(null)).toBe(false);
   });
 });

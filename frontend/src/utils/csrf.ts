@@ -21,35 +21,47 @@ export const getCSRFToken = (): string => {
   return '';
 };
 
+/**
+ * Bootstrap CSRF común a axios (`apiClient`) y `fetchWithCSRF`.
+ * Orden: cookie → `GET {apiBaseUrl}/auth/csrf-token/` (llama a `get_token`, setea cookie y
+ * devuelve `{csrftoken}`) → `GET {apiBaseUrl}/` (bootstrap histórico del cliente axios).
+ * Nunca lanza: sin token, la petición sigue y el backend responde 403 si corresponde.
+ */
+export const ensureCSRFToken = async (apiBaseUrl: string): Promise<string> => {
+  let csrfToken = getCSRFToken();
+  if (csrfToken) return csrfToken;
+  const base = (apiBaseUrl || '').replace(/\/+$/, '');
+  try {
+    const csrfResponse = await fetch(`${base}/auth/csrf-token/`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (csrfResponse.ok) {
+      const data = await csrfResponse.json().catch(() => null);
+      csrfToken = (data && typeof data.csrftoken === 'string' && data.csrftoken) || getCSRFToken();
+    }
+  } catch {
+    // Error de conexión: lo detecta la petición principal.
+  }
+  if (csrfToken) return csrfToken;
+  try {
+    await fetch(`${base}/`, { method: 'GET', credentials: 'include' });
+    csrfToken = getCSRFToken();
+  } catch {
+    // idem
+  }
+  return csrfToken;
+};
+
 export const fetchWithCSRF = async (url: string, options: RequestInit = {}): Promise<Response> => {
   try {
-    // Obtener token CSRF desde el endpoint público
     const baseUrl = url.split('/api/')[0] + '/api';
-    const csrfUrl = `${baseUrl}/auth/csrf-token/`;
-    
-    let csrfToken = getCSRFToken();
-    
-    // Si no hay token en cookies, intentar obtenerlo del endpoint
-    if (!csrfToken) {
-      try {
-        const csrfResponse = await fetch(csrfUrl, {
-          method: 'GET',
-          credentials: 'include',
-        });
-        
-        if (csrfResponse.ok) {
-          const data = await csrfResponse.json();
-          csrfToken = data.csrftoken || getCSRFToken();
-        }
-      } catch {
-        // Si es un error de conexión al obtener CSRF, no fallar todavía
-        // El error se detectará cuando se intente hacer la petición principal
-      }
-    }
-    
-    // Configurar headers con CSRF
+    const csrfToken = await ensureCSRFToken(baseUrl);
+
+    const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
+    // FormData: el runtime pone multipart + boundary.
     const headers: HeadersInit = {
-      'Content-Type': 'application/json',
+      ...(isForm ? {} : { 'Content-Type': 'application/json' }),
       ...(csrfToken && { 'X-CSRFToken': csrfToken }),
       ...options.headers,
     };

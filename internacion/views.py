@@ -5,6 +5,8 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, SAFE_METHODS
 from rest_framework.exceptions import ValidationError
 from rest_framework.exceptions import PermissionDenied
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.db.models import Q
 from core.administracion import cambiar_vigencia, es_admin_sistema
 from django_filters.rest_framework import DjangoFilterBackend
@@ -343,42 +345,45 @@ class InternacionViewSet(viewsets.ModelViewSet):
         Body opcional: fecha_alta, diagnostico_egreso (obligatorio si no hay ingreso/CIE).
         """
         internacion = self.get_object()
-        
-        if not internacion.activo:
-            return Response(
-                {'error': 'Esta internación ya fue dada de alta'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
+
         # Obtener fecha de alta del request o usar ahora
         from django.utils import timezone
         fecha_alta = request.data.get('fecha_alta')
         if not fecha_alta:
             fecha_alta = timezone.now()
 
-        dx_egreso = " ".join(
-            str(request.data.get("diagnostico_egreso") or "").split()
-        ).strip()
-        if not dx_egreso:
-            dx_egreso = (internacion.diagnostico_ingreso or "").strip()
-        if not dx_egreso and internacion.diagnostico_cie_id:
-            cie = internacion.diagnostico_cie
-            if cie is not None:
-                codigo = (cie.codigo or "").strip()
-                desc = (cie.descripcion or "").strip()
-                dx_egreso = f"{codigo} - {desc}".strip(" -")
-        if not dx_egreso:
-            return Response(
-                {
-                    "error": "Indique el diagnóstico de egreso (texto) para dar el alta.",
-                    "diagnostico_egreso": "Requerido.",
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        with transaction.atomic():
+            # Bloqueo + relectura: dos altas simultáneas no se aplican dos veces.
+            internacion = Internacion.objects.select_for_update().get(pk=internacion.pk)
+            if not internacion.activo:
+                return Response(
+                    {'error': 'Esta internación ya fue dada de alta'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
-        internacion.diagnostico_egreso = dx_egreso
-        internacion.fecha_alta = fecha_alta
-        internacion.save()
+            dx_egreso = " ".join(
+                str(request.data.get("diagnostico_egreso") or "").split()
+            ).strip()
+            if not dx_egreso:
+                dx_egreso = (internacion.diagnostico_ingreso or "").strip()
+            if not dx_egreso and internacion.diagnostico_cie_id:
+                cie = internacion.diagnostico_cie
+                if cie is not None:
+                    codigo = (cie.codigo or "").strip()
+                    desc = (cie.descripcion or "").strip()
+                    dx_egreso = f"{codigo} - {desc}".strip(" -")
+            if not dx_egreso:
+                return Response(
+                    {
+                        "error": "Indique el diagnóstico de egreso (texto) para dar el alta.",
+                        "diagnostico_egreso": "Requerido.",
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            internacion.diagnostico_egreso = dx_egreso
+            internacion.fecha_alta = fecha_alta
+            internacion.save()
 
         # Continuar ambulatorio post-alta con el dx de egreso como principal.
         try:
@@ -426,13 +431,68 @@ class InternacionViewSet(viewsets.ModelViewSet):
             )
         
         try:
-            cama_destino = Cama.objects.get(id=cama_destino_id)
-        except Cama.DoesNotExist:
+            cama_destino_id = Cama._meta.pk.to_python(cama_destino_id)
+        except DjangoValidationError:
             return Response(
                 {'error': 'La cama destino no existe'},
                 status=status.HTTP_404_NOT_FOUND
             )
-        
+
+        # Si el ocupante de la cama destino cambia entre la lectura y el bloqueo, se reintenta.
+        for _ in range(3):
+            with transaction.atomic():
+                respuesta = self._mover_cama_bloqueado(internacion.pk, cama_destino_id)
+            if respuesta is not None:
+                return respuesta
+        return Response(
+            {'error': 'La cama destino cambió mientras se procesaba el traslado. Reintente.'},
+            status=status.HTTP_409_CONFLICT
+        )
+
+    def _mover_cama_bloqueado(self, internacion_id, cama_destino_id):
+        """
+        Traslado/intercambio bajo bloqueo. Orden común con alta, admisión y edición:
+        primero internaciones (por pk), después camas (por pk). Devuelve ``None`` si
+        el ocupante de la cama destino cambió antes de bloquearlo.
+        """
+        ocupante_id = (
+            Internacion.objects.filter(cama_id=cama_destino_id, activo=True)
+            .values_list('pk', flat=True).first()
+        )
+        bloqueadas = {
+            i.pk: i
+            for i in Internacion.objects.select_for_update()
+            .filter(pk__in={internacion_id, ocupante_id} - {None})
+            .order_by('pk')
+        }
+        internacion = bloqueadas[internacion_id]
+        if not internacion.activo:
+            return Response(
+                {'error': 'No se puede mover una internación inactiva'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        camas = {
+            cama.pk: cama
+            for cama in Cama.objects.select_for_update()
+            .filter(pk__in=[internacion.cama_id, cama_destino_id])
+            .order_by('pk')
+        }
+        cama_destino = camas.get(cama_destino_id)
+        if cama_destino is None:
+            return Response(
+                {'error': 'La cama destino no existe'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        internacion.cama = camas[internacion.cama_id]
+        # Con la cama destino bloqueada nadie puede ingresar en ella; si el ocupante
+        # ya no es el bloqueado (alta o traslado concurrente), se reintenta.
+        ocupante_actual = (
+            Internacion.objects.filter(cama=cama_destino, activo=True)
+            .values_list('pk', flat=True).first()
+        )
+        if ocupante_actual != ocupante_id:
+            return None
+
         # Si la cama destino está ocupada, intercambiar pacientes
         if not cama_destino.activo or not cama_destino.sector.activo:
             return Response({'error': 'La cama destino está retirada de uso.'},
@@ -443,12 +503,9 @@ class InternacionViewSet(viewsets.ModelViewSet):
                     {'error': 'La cama de origen está retirada. Traslade a una cama disponible; no puede intercambiar pacientes.'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            # Buscar la internación en la cama destino
-            internacion_destino = Internacion.objects.filter(
-                cama=cama_destino,
-                activo=True
-            ).first()
-            
+            # Internación de la cama destino, ya bloqueada
+            internacion_destino = bloqueadas.get(ocupante_id)
+
             if not internacion_destino:
                 return Response(
                     {'error': 'La cama destino está marcada como ocupada pero no tiene internación activa'},
@@ -460,12 +517,13 @@ class InternacionViewSet(viewsets.ModelViewSet):
             
             # IMPORTANTE: Usar update para evitar que save() modifique estados incorrectamente
             # Primero actualizar las camas sin trigger de save()
-            from django.db import transaction
-            
             with transaction.atomic():
-                # Actualizar internaciones directamente en la BD
+                # Actualizar internaciones directamente en la BD. Nunca hay dos activas en la
+                # misma cama, ni siquiera dentro de la transacción: los índices únicos parciales
+                # de scripts/internacion/apply_unicidad_internacion.sql no son diferibles.
+                Internacion.objects.filter(pk=internacion_destino.pk).update(activo=False)
                 Internacion.objects.filter(pk=internacion.pk).update(cama=cama_destino)
-                Internacion.objects.filter(pk=internacion_destino.pk).update(cama=cama_origen)
+                Internacion.objects.filter(pk=internacion_destino.pk).update(cama=cama_origen, activo=True)
                 
                 # Actualizar estados de camas manualmente
                 cama_origen.estado = 'OCUPADA'

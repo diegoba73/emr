@@ -5,6 +5,7 @@ from typing import Any
 
 from django.db import models, transaction
 
+from .client_ip import ip_valida
 from .context import get_ip_address, get_request_id, get_user_agent
 from .models import AuditEvent
 from .sanitizer import enforce_max_json_payload, sanitize_dict_keys
@@ -114,7 +115,8 @@ def log_event(
             return None
 
         rid = get_request_id() or "missing"
-        ip_capture = get_ip_address()
+        # A02: una IP inválida en contexto no debe hacer fallar (y perder) el evento.
+        ip_capture = ip_valida(get_ip_address())
         ua_capture = get_user_agent() or ""
 
         # IDs capturados ahora por si el objeto actor muta antes del commit.

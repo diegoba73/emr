@@ -30,6 +30,7 @@ export default function EstudiosList() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [now, setNow] = useState(() => Date.now());
+  const rol = user?.rol;
 
   const load = useCallback(
     async (search = q) => {
@@ -38,13 +39,13 @@ export default function EstudiosList() {
       setNow(Date.now());
       try {
         const path =
-          search.trim() && user?.rol === 'medico'
+          search.trim() && rol === 'medico'
             ? `/estudios/?q=${encodeURIComponent(search.trim())}`
             : '/estudios/';
         const data = await api<{ results: EstudioResumen[] }>(path);
         setRows(data.results || []);
 
-        if (user?.rol === 'paciente') {
+        if (rol === 'paciente') {
           const [lista, recepcion] = await Promise.all([
             allPages<Turno>('/turnos/'),
             api<RecepcionHoy>('/recepcion/hoy/'),
@@ -68,7 +69,7 @@ export default function EstudiosList() {
         setLoading(false);
       }
     },
-    [q, user?.rol]
+    [q, rol]
   );
 
   useFocusEffect(

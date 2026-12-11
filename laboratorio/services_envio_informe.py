@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import socket
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -18,6 +17,7 @@ from django.utils import timezone
 
 from auditoria.audit_service import log_update
 from auditoria.snapshot import safe_model_snapshot
+from core.telefonos import normalize_whatsapp_phone
 from laboratorio.informe_entrega_token import (
     asignar_token_entrega,
     construir_url_entrega_informe,
@@ -100,17 +100,7 @@ def url_alcanzable_por_destinatario(url: str | None) -> str | None:
     return raw
 
 
-def _normalize_whatsapp_phone(telefono: str | None) -> str | None:
-    if not telefono:
-        return None
-    digits = re.sub(r"\D", "", telefono)
-    if not digits:
-        return None
-    if digits.startswith("0"):
-        digits = "54" + digits[1:]
-    elif len(digits) <= 10 and not digits.startswith("54"):
-        digits = "54" + digits
-    return digits
+_normalize_whatsapp_phone = normalize_whatsapp_phone
 
 
 def _mensaje_whatsapp_con_enlace(intro: str, enlace: str | None, fallback: str) -> str:

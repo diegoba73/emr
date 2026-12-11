@@ -9,6 +9,7 @@ from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, Va
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
+from api.throttles import _IdentPorIpConfiable  # A02: misma IP que auditoría
 from rest_framework.views import APIView
 from .authentication import AutenticacionMovil, RolMovil, token_hash
 from .models import SesionMovil, DispositivoPush
@@ -53,7 +54,7 @@ def perfil(user):
     }
 
 
-class LoginThrottle(SimpleRateThrottle):
+class LoginThrottle(_IdentPorIpConfiable, SimpleRateThrottle):
     scope = 'movil_login'
     rate = '10/min'
     def get_cache_key(self, request, view):

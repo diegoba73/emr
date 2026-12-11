@@ -213,6 +213,8 @@ export interface ResultadoExamenLims {
   estado_derivacion?: 'LOCAL' | 'PENDIENTE_ENVIO' | 'ENVIADO' | 'RESULTADO_RECIBIDO';
   fecha_envio_derivacion?: string | null;
   observaciones_derivacion?: string;
+  /** Meta FGe: ecuación, insumos, KDIGO (solo lectura). */
+  calculo_meta?: Record<string, unknown> | null;
 }
 
 export interface SolicitudExamenLims {
@@ -223,10 +225,23 @@ export interface SolicitudExamenLims {
   paciente_dni?: string;
   paciente_email?: string | null;
   paciente_telefono?: string | null;
-  /** Sexo ficha paciente (M/F/O) — TFG CKD-EPI. */
+  /** Sexo ficha paciente (M/F/O) — FGe. */
   paciente_sexo?: string | null;
-  /** Edad en años cumplidos — TFG CKD-EPI. */
+  /** Edad en años cumplidos (hoy) — referencia UI. */
   paciente_edad?: number | null;
+  paciente_fecha_nacimiento?: string | null;
+  /** Talla en metros para CKiD U25. */
+  talla_m?: string | number | null;
+  talla_fecha?: string | null;
+  talla_fuente?: string | null;
+  fge_requiere_talla?: boolean;
+  fge_ofrece_ckid_complementario?: boolean;
+  fge_edad_anos_extraccion?: string | null;
+  talla_sugerida?: {
+    talla_m: string | number;
+    talla_fecha?: string | null;
+    talla_fuente?: string;
+  } | null;
   medico_interno: number | null;
   medico_interno_nombre?: string | null;
   medico_externo_nombre?: string | null;

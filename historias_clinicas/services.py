@@ -72,9 +72,48 @@ def _notas_desde_ambulatoria(consulta_amb: ConsultaAmbulatoria) -> str:
     return '\n\n'.join(partes).strip()
 
 
+def _dx_desde_ambulatoria(consulta_amb: ConsultaAmbulatoria) -> str:
+    return consulta_amb.diagnostico_definitivo or consulta_amb.diagnostico_presuntivo or ''
+
+
+def proyeccion_previa_ambulatoria(consulta_amb: ConsultaAmbulatoria | None) -> dict[str, str] | None:
+    """Foto de lo que la ambulatoria proyectaba a la HC; tomarla ANTES de guardar cambios."""
+    # pk = atencion (OneToOne): una instancia nueva ya tiene pk, por eso _state.adding.
+    if consulta_amb is None or consulta_amb._state.adding:
+        return None
+    return {
+        'diagnostico_presuntivo': _dx_desde_ambulatoria(consulta_amb),
+        'notas_medicas': _notas_desde_ambulatoria(consulta_amb),
+    }
+
+
+def _proyectar_o_limpiar(hc: Consulta, campo: str, nuevo: str, previo: dict[str, str] | None) -> None:
+    """
+    Con contenido, la ambulatoria sobrescribe. Vacío: solo se limpia si la HC conserva
+    exactamente lo que proyectó esta fuente (no borra ediciones directas de la HC, SV de
+    evolución ni contenido de una Consulta HC preexistente). Sin `previo` (alta): no limpia.
+    """
+    if nuevo:
+        setattr(hc, campo, nuevo)
+        return
+    anterior = (previo or {}).get(campo) or ''
+    if anterior and getattr(hc, campo) == anterior:
+        setattr(hc, campo, '')
+
+
 @transaction.atomic
-def sync_consulta_hc_desde_ambulatoria(consulta_amb: ConsultaAmbulatoria) -> Consulta | None:
-    """Refleja el contenido clínico ambulatorio en la Consulta HC asociada."""
+def sync_consulta_hc_desde_ambulatoria(
+    consulta_amb: ConsultaAmbulatoria,
+    previo: dict[str, str] | None = None,
+) -> Consulta | None:
+    """
+    Refleja el contenido clínico ambulatorio en la Consulta HC asociada.
+
+    Propiedad de campos: anamnesis/examen_fisico/plan_manejo se copian si no son null
+    ('' limpia); diagnóstico y notas se proyectan y sus borrados se propagan con
+    `previo` (ver `proyeccion_previa_ambulatoria`). Archivos, pedidos LIMS y estudios
+    vinculados a la Consulta HC no se tocan.
+    """
     atencion = consulta_amb.atencion
     if atencion.tipo_intervencion != Atencion.TipoIntervencion.CONSULTA:
         return None
@@ -88,13 +127,8 @@ def sync_consulta_hc_desde_ambulatoria(consulta_amb: ConsultaAmbulatoria) -> Con
     if consulta_amb.plan_manejo is not None:
         hc.plan_manejo = consulta_amb.plan_manejo
 
-    dx = consulta_amb.diagnostico_definitivo or consulta_amb.diagnostico_presuntivo
-    if dx:
-        hc.diagnostico_presuntivo = dx
-
-    notas = _notas_desde_ambulatoria(consulta_amb)
-    if notas:
-        hc.notas_medicas = notas
+    _proyectar_o_limpiar(hc, 'diagnostico_presuntivo', _dx_desde_ambulatoria(consulta_amb), previo)
+    _proyectar_o_limpiar(hc, 'notas_medicas', _notas_desde_ambulatoria(consulta_amb), previo)
 
     if not hc.medico_id and atencion.medico_principal_id:
         hc.medico_id = atencion.medico_principal_id

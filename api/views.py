@@ -1134,6 +1134,7 @@ class MedicamentoViewSet(viewsets.ModelViewSet):
 
 
 class TurnoViewSet(viewsets.ModelViewSet):
+    """ViewSet legacy (no enrutado en api/urls; activo: turnos.views.TurnoViewSet)."""
     queryset = Turno.objects.select_related('paciente', 'medico', 'recurso').prefetch_related('atencion', 'atencion__consulta_ambulatoria', 'atencion__registro_procedimiento', 'atencion__registro_quirurgico')
     serializer_class = TurnoSerializer
     permission_classes = [IsAuthenticated]  # Usuarios autenticados pueden acceder
@@ -1205,21 +1206,6 @@ class TurnoViewSet(viewsets.ModelViewSet):
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
 
-    def update(self, request, *args, **kwargs):
-        partial = kwargs.pop('partial', False)
-        instance = self.get_object()
-        serializer = self.get_serializer(instance, data=request.data, partial=partial)
-        serializer.is_valid(raise_exception=True)
-        try:
-            self.perform_update(serializer)
-        except PermissionDenied as e:
-            return Response({'error': str(e)}, status=status.HTTP_403_FORBIDDEN)
-        except ValidationError as e:
-            return Response(getattr(e, 'detail', {'error': str(e)}), status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            return Response({'error': f'Error interno actualizando turno: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(serializer.data)
-    
     def perform_create(self, serializer):
         """
         Restricciones para crear turnos:
@@ -2019,6 +2005,13 @@ def _apply_self_profile_update(user, data, request=None):
         password_changed = True
 
     user.save()
+    if password_changed:
+        from usuarios.sesiones_moviles import revocar_sesiones_moviles
+        revocar_sesiones_moviles(
+            user,
+            actor=getattr(request, 'user', None) if request is not None else user,
+            origen='current_user',
+        )
     if password_changed and request is not None:
         from django.contrib.auth import update_session_auth_hash
         update_session_auth_hash(request, user)
@@ -2209,182 +2202,160 @@ def register_patient(request):
         status=status.HTTP_201_CREATED,
     )
 
+_PERFIL_ALTA_CAMPOS = ('fecha_nacimiento', 'genero', 'direccion', 'ciudad', 'codigo_postal')
+
+
+def _alta_usuario_con_ficha(request, *, rol, grupo, crear_ficha, mensaje_ok, log_prefix):
+    """
+    Alta atómica de usuario + UserProfile + ficha (Medico/Secretaria).
+
+    - La señal post_save ya crea el UserProfile: se reutiliza y se completan
+      los campos enviados (antes se hacía ``objects.create`` → UNIQUE 500).
+    - Todo en una transacción: ante cualquier error no queda un User huérfano.
+    - Errores inesperados → mensaje genérico (sin texto interno de excepción).
+    - Auditoría CREATE del usuario sin secretos (solo username/rol).
+    """
+    data = request.data
+    try:
+        with transaction.atomic():
+            user = User.objects.create_user(
+                username=data['username'],
+                email=data['email'],
+                password=data['password'],
+                first_name=data['first_name'],
+                last_name=data['last_name'],
+                telefono=data.get('telefono', ''),
+                rol=rol,
+            )
+            profile, _ = UserProfile.objects.get_or_create(user=user)
+            cambios = [c for c in _PERFIL_ALTA_CAMPOS if data.get(c) not in (None, '')]
+            for campo in cambios:
+                setattr(profile, campo, data.get(campo))
+            if cambios:
+                profile.save(update_fields=cambios)
+            ficha = crear_ficha(user)
+            try:
+                user.groups.add(Group.objects.get(name=grupo))
+            except Group.DoesNotExist:
+                pass
+            log_event(
+                action='CREATE',
+                actor=request.user,
+                entity=user,
+                after={'username': user.username, 'rol': rol, 'is_active': user.is_active},
+                metadata={'accion': log_prefix, 'ficha_id': getattr(ficha, 'pk', None)},
+                module='usuarios',
+            )
+    except Exception:
+        logger.exception('%s: error inesperado en el alta', log_prefix)
+        return Response(
+            {'error': 'No se pudo completar el registro. Intentá nuevamente o contactá al administrador.'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+    return Response({'message': mensaje_ok, 'user_id': user.id}, status=status.HTTP_201_CREATED)
+
+
+def _validar_alta_comun(data, required_fields):
+    """Validaciones previas (mismos mensajes y orden que antes). None si OK."""
+    for field in required_fields:
+        if not data.get(field):
+            return f'El campo {field} es requerido'
+    if User.objects.filter(username=data['username']).exists():
+        return 'El nombre de usuario ya existe'
+    if User.objects.filter(email=data['email']).exists():
+        return 'El email ya está registrado'
+    return None
+
+
 @csrf_exempt
 @api_view(['POST'])
 @permission_classes([IsSecretariaOrAdmin])
 def register_doctor(request):
-    """Registro de médicos (solo secretarias y admins)"""
+    """Registro de médicos (secretarías y admins: IsSecretariaOrAdmin)."""
+    data = request.data
+    error = _validar_alta_comun(
+        data,
+        ['username', 'email', 'password', 'first_name', 'last_name', 'matricula', 'especialidad_id'],
+    )
+    if error:
+        return Response({'error': error}, status=status.HTTP_400_BAD_REQUEST)
+    if Medico.objects.filter(matricula=data['matricula']).exists():
+        return Response({'error': 'La matrícula ya está registrada'}, status=status.HTTP_400_BAD_REQUEST)
     try:
-        data = request.data
-        
-        # Validar campos requeridos
-        required_fields = ['username', 'email', 'password', 'first_name', 'last_name', 'matricula', 'especialidad_id']
-        for field in required_fields:
-            if not data.get(field):
-                return Response({
-                    'error': f'El campo {field} es requerido'
-                }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Validar que el username no exista
-        if User.objects.filter(username=data['username']).exists():
-            return Response({
-                'error': 'El nombre de usuario ya existe'
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Validar que el email no exista
-        if User.objects.filter(email=data['email']).exists():
-            return Response({
-                'error': 'El email ya está registrado'
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Validar que la matrícula no exista
-        if Medico.objects.filter(matricula=data['matricula']).exists():
-            return Response({
-                'error': 'La matrícula ya está registrada'
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Validar contraseña
-        try:
-            validate_password(data['password'])
-        except ValidationError as e:
-            return Response({
-                'error': 'Contraseña inválida: ' + ', '.join(e.messages)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Crear usuario
-        user = User.objects.create_user(
-            username=data['username'],
-            email=data['email'],
-            password=data['password'],
-            first_name=data['first_name'],
-            last_name=data['last_name'],
-            telefono=data.get('telefono', ''),
-            rol='medico'
+        validate_password(data['password'])
+    except ValidationError as e:
+        return Response(
+            {'error': 'Contraseña inválida: ' + ', '.join(e.messages)},
+            status=status.HTTP_400_BAD_REQUEST,
         )
-        
-        # Crear perfil de usuario
-        profile_data = {
-            'fecha_nacimiento': data.get('fecha_nacimiento'),
-            'genero': data.get('genero'),
-            'direccion': data.get('direccion'),
-            'ciudad': data.get('ciudad'),
-            'codigo_postal': data.get('codigo_postal'),
-        }
-        
-        UserProfile.objects.create(user=user, **profile_data)
-        
-        # Crear médico
-        medico_data = {
-            'especialidad_id': data['especialidad_id'],
-            'areas_interes_ia': data.get('areas_interes_ia'),
-        }
-        
-        Medico.objects.create(user=user, matricula=data['matricula'], **medico_data)
-        
-        # Asignar al grupo Médicos
-        try:
-            medicos_group = Group.objects.get(name='Médicos')
-            user.groups.add(medicos_group)
-        except Group.DoesNotExist:
-            pass
-        
-        return Response({
-            'message': 'Médico registrado exitosamente',
-            'user_id': user.id
-        }, status=status.HTTP_201_CREATED)
-        
-    except Exception as e:
-        return Response({
-            'error': f'Error en el registro: {str(e)}'
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    # Validar la relación antes de crear nada (antes: IntegrityError → 500).
+    from medicos.models import Especialidad
+
+    try:
+        especialidad_ok = Especialidad.objects.filter(pk=int(data['especialidad_id'])).exists()
+    except (TypeError, ValueError):
+        especialidad_ok = False
+    if not especialidad_ok:
+        return Response({'error': 'La especialidad no existe'}, status=status.HTTP_400_BAD_REQUEST)
+
+    def crear_ficha(user):
+        return Medico.objects.create(
+            user=user,
+            matricula=data['matricula'],
+            especialidad_id=int(data['especialidad_id']),
+            areas_interes_ia=data.get('areas_interes_ia'),
+        )
+
+    return _alta_usuario_con_ficha(
+        request,
+        rol='medico',
+        grupo='Médicos',
+        crear_ficha=crear_ficha,
+        mensaje_ok='Médico registrado exitosamente',
+        log_prefix='register_doctor',
+    )
+
 
 @csrf_exempt
 @api_view(['POST'])
 @permission_classes([IsSecretariaOrAdmin])
 def register_secretary(request):
-    """Registro de secretarias (solo admins)"""
+    """
+    Registro de secretarias.
+
+    Nota (auditoría A03): el docstring original decía «solo admins», pero el permiso
+    real es IsSecretariaOrAdmin (secretaría también puede). Se conserva el permiso
+    vigente; restringirlo queda pendiente de decisión.
+    """
+    data = request.data
+    error = _validar_alta_comun(
+        data, ['username', 'email', 'password', 'first_name', 'last_name', 'legajo']
+    )
+    if error:
+        return Response({'error': error}, status=status.HTTP_400_BAD_REQUEST)
+    if Secretaria.objects.filter(legajo=data['legajo']).exists():
+        return Response({'error': 'El legajo ya está registrado'}, status=status.HTTP_400_BAD_REQUEST)
     try:
-        data = request.data
-        
-        # Validar campos requeridos
-        required_fields = ['username', 'email', 'password', 'first_name', 'last_name', 'legajo']
-        for field in required_fields:
-            if not data.get(field):
-                return Response({
-                    'error': f'El campo {field} es requerido'
-                }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Validar que el username no exista
-        if User.objects.filter(username=data['username']).exists():
-            return Response({
-                'error': 'El nombre de usuario ya existe'
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Validar que el email no exista
-        if User.objects.filter(email=data['email']).exists():
-            return Response({
-                'error': 'El email ya está registrado'
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Validar que el legajo no exista
-        if Secretaria.objects.filter(legajo=data['legajo']).exists():
-            return Response({
-                'error': 'El legajo ya está registrado'
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Validar contraseña
-        try:
-            validate_password(data['password'])
-        except ValidationError as e:
-            return Response({
-                'error': 'Contraseña inválida: ' + ', '.join(e.messages)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Crear usuario
-        user = User.objects.create_user(
-            username=data['username'],
-            email=data['email'],
-            password=data['password'],
-            first_name=data['first_name'],
-            last_name=data['last_name'],
-            telefono=data.get('telefono', ''),
-            rol='secretaria'
+        validate_password(data['password'])
+    except ValidationError as e:
+        return Response(
+            {'error': 'Contraseña inválida: ' + ', '.join(e.messages)},
+            status=status.HTTP_400_BAD_REQUEST,
         )
-        
-        # Crear perfil de usuario
-        profile_data = {
-            'fecha_nacimiento': data.get('fecha_nacimiento'),
-            'genero': data.get('genero'),
-            'direccion': data.get('direccion'),
-            'ciudad': data.get('ciudad'),
-            'codigo_postal': data.get('codigo_postal'),
-        }
-        
-        UserProfile.objects.create(user=user, **profile_data)
-        
-        # Crear secretaria
-        secretaria_data = {
-            'sector': data.get('sector'),
-        }
-        
-        Secretaria.objects.create(user=user, legajo=data['legajo'], **secretaria_data)
-        
-        # Asignar al grupo Secretarias
-        try:
-            secretarias_group = Group.objects.get(name='Secretarias')
-            user.groups.add(secretarias_group)
-        except Group.DoesNotExist:
-            pass
-        
-        return Response({
-            'message': 'Secretaria registrada exitosamente',
-            'user_id': user.id
-        }, status=status.HTTP_201_CREATED)
-        
-    except Exception as e:
-        return Response({
-            'error': f'Error en el registro: {str(e)}'
-        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def crear_ficha(user):
+        return Secretaria.objects.create(
+            user=user, legajo=data['legajo'], sector=data.get('sector')
+        )
+
+    return _alta_usuario_con_ficha(
+        request,
+        rol='secretaria',
+        grupo='Secretarias',
+        crear_ficha=crear_ficha,
+        mensaje_ok='Secretaria registrada exitosamente',
+        log_prefix='register_secretary',
+    )
 
 # NUEVO: ViewSet para Internaciones
 class InternacionViewSet(viewsets.ModelViewSet):
@@ -2414,7 +2385,8 @@ class InternacionViewSet(viewsets.ModelViewSet):
                     queryset = queryset.none()
             elif rol_upper == 'ENFERMERIA':
                 # Enfermería puede ver todas las internaciones activas
-                queryset = queryset.filter(activo=True)
+                # (el modelo legacy no tiene ``activo``: usa ``estado``).
+                queryset = queryset.filter(estado='ACTIVA')
             elif rol_upper == 'ADMIN':
                 # Admins ven todas
                 pass
@@ -2440,23 +2412,25 @@ class InternacionViewSet(viewsets.ModelViewSet):
     def dar_alta(self, request, pk=None):
         """Dar alta a una internación"""
         internacion = self.get_object()
-        
-        if internacion.estado != 'ACTIVA':
-            return Response(
-                {'error': 'Solo se puede dar alta a internaciones activas'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        # Actualizar estado y fecha de alta
-        internacion.estado = 'ALTA_MEDICA'
-        internacion.fecha_alta = request.data.get('fecha_alta')
-        internacion.observaciones = request.data.get('observaciones', '')
-        internacion.save()
-        
-        # Liberar la cama
-        cama = internacion.cama
-        cama.estado = 'DISPONIBLE'
-        cama.save()
+
+        with transaction.atomic():
+            internacion = Internacion.objects.select_for_update().get(pk=internacion.pk)
+            if internacion.estado != 'ACTIVA':
+                return Response(
+                    {'error': 'Solo se puede dar alta a internaciones activas'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Actualizar estado y fecha de alta
+            internacion.estado = 'ALTA_MEDICA'
+            internacion.fecha_alta = request.data.get('fecha_alta')
+            internacion.observaciones = request.data.get('observaciones', '')
+            internacion.save()
+
+            # Liberar la cama
+            cama = internacion.cama
+            cama.estado = 'DISPONIBLE'
+            cama.save()
         
         serializer = self.get_serializer(internacion)
         return Response(serializer.data)

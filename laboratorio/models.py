@@ -575,6 +575,48 @@ class SolicitudExamen(models.Model):
         help_text="Lista de claves panel-{id} o resultado-{id} para el orden en el PDF.",
     )
 
+    # Antropometría para FGe (CKiD U25). Solo si la ecuación lo requiere / complementario.
+    TALLA_FUENTE_LAB = "LAB"
+    TALLA_FUENTE_SIGNOS = "SIGNOS_VITALES"
+    TALLA_FUENTE_CHOICES = [
+        (TALLA_FUENTE_LAB, "Ingresada en laboratorio"),
+        (TALLA_FUENTE_SIGNOS, "Signos vitales (confirmada)"),
+    ]
+    talla_m = models.DecimalField(
+        max_digits=4,
+        decimal_places=3,
+        null=True,
+        blank=True,
+        verbose_name="Talla (m)",
+        help_text="Talla en metros usada para CKiD U25. Null si no aplica o no cargada.",
+    )
+    talla_fecha = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name="Fecha de la talla",
+        help_text="Fecha de medición; no posterior a la extracción.",
+    )
+    talla_fuente = models.CharField(
+        max_length=24,
+        choices=TALLA_FUENTE_CHOICES,
+        blank=True,
+        default="",
+        verbose_name="Fuente de la talla",
+    )
+    talla_confirmada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="solicitudes_talla_confirmada",
+        verbose_name="Talla confirmada por",
+    )
+    talla_confirmada_en = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Talla confirmada en",
+    )
+
     cancelado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -809,6 +851,15 @@ class ResultadoExamen(models.Model):
         blank=True,
         default="",
         verbose_name="Observaciones de derivación",
+    )
+    calculo_meta = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name="Meta del cálculo",
+        help_text=(
+            "Trazabilidad de parámetros calculados (FGe): ecuación, creatinina, "
+            "edad a extracción, sexo, talla, timestamp. No se altera tras validar."
+        ),
     )
 
     class Meta:

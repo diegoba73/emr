@@ -13,6 +13,7 @@ from django.utils import timezone
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from laboratorio.entrega_publica_http import cabeceras_entrega_publica
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -331,7 +332,13 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
         role = ""
         if not user.is_superuser:
             role = get_normalized_role(user)
-            if role in ROLES_LIMS_WRITE or role in ROLES_LIMS_OPERATIVA_LIMITADA or role == "medico":
+            if (
+                role in ROLES_LIMS_WRITE
+                or role in ROLES_LIMS_OPERATIVA_LIMITADA
+                or role in ROLES_SECRETARIA_ENTREGA_INFORME
+                or role == "medico"
+            ):
+                # Secretaría: solo lectura + PDF/envío liberado (LimsMicrobiologiaPermission).
                 pass
             else:
                 return qs.none()
@@ -484,7 +491,9 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="batch")
     def batch(self, request):
-        ser = EstudioMicrobiologiaBatchCreateSerializer(data=request.data)
+        ser = EstudioMicrobiologiaBatchCreateSerializer(
+            data=request.data, context=self.get_serializer_context()
+        )
         ser.is_valid(raise_exception=True)
         vd = ser.validated_data
         try:
@@ -685,6 +694,20 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
             return error
         ser = EstudioMicrobiologiaSerializer(estudio, context=self.get_serializer_context())
         return Response(ser.data, status=status.HTTP_200_OK)
+
+    def update(self, request, *args, **kwargs):
+        """PATCH/PUT: responde el estudio completo (no solo los campos editables).
+
+        La UI reemplaza el estudio con la respuesta (tira/sedimento, examen fresco);
+        con el serializer parcial perdía paciente, estado, siembras, etc.
+        """
+        response = super().update(request, *args, **kwargs)
+        if response.status_code == status.HTTP_200_OK:
+            estudio = self.get_queryset().get(pk=kwargs.get("pk"))
+            response.data = EstudioMicrobiologiaSerializer(
+                estudio, context=self.get_serializer_context()
+            ).data
+        return response
 
     def perform_update(self, serializer):
         _guard_estudio_micro_operable_entity(serializer.instance)
@@ -959,7 +982,7 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
     )
     def informe_entrega_por_token(self, request, token=None):
         """Descarga pública PDF micro (path, sin query: WhatsApp lo autolinkea)."""
-        return self.informe_entrega(request)
+        return cabeceras_entrega_publica(self._informe_entrega_respuesta(request))
 
     @action(
         detail=False,
@@ -970,6 +993,9 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
     )
     def informe_entrega(self, request):
         """Descarga pública del PDF micro con token (path o `?t=`)."""
+        return cabeceras_entrega_publica(self._informe_entrega_respuesta(request))
+
+    def _informe_entrega_respuesta(self, request):
         from django.http import HttpResponse
 
         from laboratorio.informe_entrega_token import (
@@ -1077,10 +1103,10 @@ class SiembraMicrobiologiaViewSet(viewsets.ModelViewSet):
             if role in ROLES_LIMS_WRITE:
                 pass
             elif role == "medico":
-                from laboratorio.access import filtrar_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                qs = filtrar_lectura_lims_medico(
-                    qs, user, solicitud_path="estudio__solicitud"
+                qs = filtrar_lectura_micro_medico(
+                    qs, user, estudio_path="estudio"
                 )
             else:
                 return qs.none()
@@ -1170,10 +1196,10 @@ class LecturaCultivoViewSet(viewsets.ModelViewSet):
             if role in ROLES_LIMS_WRITE:
                 pass
             elif role == "medico":
-                from laboratorio.access import filtrar_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                qs = filtrar_lectura_lims_medico(
-                    qs, user, solicitud_path="estudio__solicitud"
+                qs = filtrar_lectura_micro_medico(
+                    qs, user, estudio_path="estudio"
                 )
             else:
                 return qs.none()
@@ -1323,10 +1349,10 @@ class AisladoMicrobiologicoViewSet(viewsets.ModelViewSet):
             if role in ROLES_LIMS_WRITE:
                 pass
             elif role == "medico":
-                from laboratorio.access import filtrar_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                qs = filtrar_lectura_lims_medico(
-                    qs, user, solicitud_path="estudio__solicitud"
+                qs = filtrar_lectura_micro_medico(
+                    qs, user, estudio_path="estudio"
                 )
             else:
                 return qs.none()
@@ -1440,10 +1466,10 @@ class IdentificacionMicroorganismoViewSet(viewsets.ModelViewSet):
             if role in ROLES_LIMS_WRITE:
                 pass
             elif role == "medico":
-                from laboratorio.access import filtrar_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                qs = filtrar_lectura_lims_medico(
-                    qs, user, solicitud_path="aislado__estudio__solicitud"
+                qs = filtrar_lectura_micro_medico(
+                    qs, user, estudio_path="aislado__estudio"
                 )
             else:
                 return qs.none()
@@ -1594,10 +1620,10 @@ class AntibiogramaViewSet(viewsets.ModelViewSet):
             if role in ROLES_LIMS_WRITE:
                 pass
             elif role == "medico":
-                from laboratorio.access import filtrar_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                qs = filtrar_lectura_lims_medico(
-                    qs, user, solicitud_path="aislado__estudio__solicitud"
+                qs = filtrar_lectura_micro_medico(
+                    qs, user, estudio_path="aislado__estudio"
                 )
             else:
                 return qs.none()
@@ -1724,12 +1750,12 @@ class ResultadoAntibioticoViewSet(viewsets.ModelViewSet):
             if role in ROLES_LIMS_WRITE:
                 pass
             elif role == "medico":
-                from laboratorio.access import filtrar_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                qs = filtrar_lectura_lims_medico(
+                qs = filtrar_lectura_micro_medico(
                     qs,
                     user,
-                    solicitud_path="antibiograma__aislado__estudio__solicitud",
+                    estudio_path="antibiograma__aislado__estudio",
                 )
             else:
                 return qs.none()
@@ -1845,16 +1871,9 @@ class InformeMicrobiologiaViewSet(viewsets.ModelViewSet):
             else:
                 qs = qs.filter(estado="VALIDADO", tipo="FINAL")
             if role == "medico":
-                from laboratorio.access import q_lectura_lims_medico
+                from laboratorio.access import filtrar_lectura_micro_medico
 
-                q_via_solicitud = Q(estudio__solicitud__isnull=False) & q_lectura_lims_medico(
-                    user, solicitud_path="estudio__solicitud"
-                )
-                q_directo = Q(
-                    estudio__solicitud__isnull=True,
-                    estudio__medico_interno__user_id=user.pk,
-                )
-                qs = qs.filter(q_via_solicitud | q_directo).distinct()
+                qs = filtrar_lectura_micro_medico(qs, user, estudio_path="estudio")
             elif role not in ("laboratorio", "enfermeria") and role not in ROLES_SECRETARIA_ENTREGA_INFORME:
                 return qs.none()
         return _apply_estudio_id_query_filter(qs, self.request)

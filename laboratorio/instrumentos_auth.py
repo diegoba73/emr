@@ -69,7 +69,10 @@ class InstrumentTokenAuthentication(BaseAuthentication):
 
 
 class CsrfExemptSessionAuthentication(SessionAuthentication):
-    """SPA/sesión para listados; el gateway usa InstrumentTokenAuthentication."""
+    """
+    DEPRECADO (auditoría A06): ya no se usa en las vistas del gateway, que ahora
+    exigen CSRF en la vía de sesión. Se conserva solo por compatibilidad de import.
+    """
 
     def enforce_csrf(self, request):
         return

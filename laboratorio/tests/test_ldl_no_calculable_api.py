@@ -24,8 +24,27 @@ def perfil(db):
     client.force_authenticate(actor)
     sol = SolicitudExamen.objects.create(paciente=paciente, estado='EN_PROCESO', origen_solicitud='AMBULATORIO_CEHTA')
     sol.paneles.add(PanelExamen.objects.get(codigo='PAN_LIP'))
-    rows = {codigo: ResultadoExamen.objects.create(solicitud=sol, tipo_examen=TipoExamen.objects.get(codigo=codigo))
-            for codigo in ('COL_TOT', 'HDL', 'TG')}
+    # Carga real: los medidos van asociados a un tubo RECIBIDO del tipo requerido.
+    from laboratorio.muestra_estado import aplicar_recibir, aplicar_tomar, crear_muestra
+
+    te_col = TipoExamen.objects.get(codigo='COL_TOT')
+    muestra = crear_muestra(
+        solicitud=sol,
+        tipo_muestra_id=te_col.tipo_muestra_requerida_id,
+        tipo_contenedor_id=None,
+        observaciones='',
+        actor=actor,
+        view='test',
+    )
+    aplicar_tomar(muestra.pk, actor=actor, view='test')
+    aplicar_recibir(muestra.pk, actor=actor, view='test')
+    muestra.refresh_from_db()
+    rows = {
+        codigo: ResultadoExamen.objects.create(
+            solicitud=sol, tipo_examen=TipoExamen.objects.get(codigo=codigo), muestra=muestra
+        )
+        for codigo in ('COL_TOT', 'HDL', 'TG')
+    }
     return sol, actor, client, rows
 
 

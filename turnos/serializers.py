@@ -533,9 +533,9 @@ class AtencionSerializer(serializers.ModelSerializer):
         ]
 
 
-def _sync_hc_after_ambulatoria_save(instance: ConsultaAmbulatoria) -> None:
+def _sync_hc_after_ambulatoria_save(instance: ConsultaAmbulatoria, previo=None) -> None:
     from historias_clinicas.services import sync_consulta_hc_desde_ambulatoria
-    sync_consulta_hc_desde_ambulatoria(instance)
+    sync_consulta_hc_desde_ambulatoria(instance, previo)
 
 
 class ConsultaAmbulatoriaSerializer(serializers.ModelSerializer):
@@ -622,8 +622,10 @@ class ConsultaAmbulatoriaSerializer(serializers.ModelSerializer):
                     'atencion': 'No se puede cambiar la atención asociada a una consulta existente.'
                 })
         
+        from historias_clinicas.services import proyeccion_previa_ambulatoria
+        previo = proyeccion_previa_ambulatoria(self.instance)
         instance = super().save(**kwargs)
-        _sync_hc_after_ambulatoria_save(instance)
+        _sync_hc_after_ambulatoria_save(instance, previo)
         return instance
 
 

@@ -31,6 +31,12 @@ import {
 import type { BiKpisResponse, PortalResumen } from '../types/bi';
 import { fetchWithCSRF } from '../utils/csrf';
 import { apiClient } from './apiClient';
+import { resolveApiBaseUrl } from './apiBaseUrl';
+import {
+  createPaciente as createPacienteCanonico,
+  deletePaciente as deletePacienteCanonico,
+} from './apiService';
+import { ApiHttpError, readErrorBody } from './httpError';
 
 /** Mensaje legible desde el JSON de error de Django REST (400/403). */
 function formatDrfErrorBody(data: unknown): string {
@@ -57,6 +63,33 @@ function formatDrfErrorBody(data: unknown): string {
   return parts.join(' · ') || JSON.stringify(data);
 }
 
+/** Mensaje histórico de las acciones de turno: cuerpo DRF formateado o texto crudo. */
+const drfBodyMessage = (data: unknown, text: string, isJson: boolean): string =>
+  isJson ? formatDrfErrorBody(data) : text;
+
+/**
+ * Error estructurado para un fetch fallido. Conserva el mensaje que cada método lanzaba
+ * (por defecto `HTTP <status>: <statusText>`). `exposeResponse: false` evita que
+ * `getSafeClinicalActionMessage` reemplace el texto del servidor por uno genérico.
+ */
+async function fetchFailure(
+  response: Response,
+  options: {
+    message?: (data: unknown, text: string, isJson: boolean) => string;
+    exposeResponse?: boolean;
+  } = {},
+): Promise<ApiHttpError> {
+  const { data, text, isJson } = await readErrorBody(response);
+  const fallback = `HTTP ${response.status}: ${response.statusText}`;
+  const message = (options.message && options.message(data, text, isJson)) || fallback;
+  return new ApiHttpError(message, {
+    status: response.status,
+    statusText: response.statusText,
+    data,
+    exposeResponse: options.exposeResponse,
+  });
+}
+
 class ApiService {
   private api: AxiosInstance = apiClient;
 
@@ -73,7 +106,7 @@ class ApiService {
 
   async login(username: string, password: string): Promise<{ user: User; message: string }> {
     try {
-      const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/auth/login/`, {
+      const response = await fetchWithCSRF(`${resolveApiBaseUrl()}/auth/login/`, {
         method: 'POST',
         body: JSON.stringify({
           username,
@@ -119,12 +152,12 @@ class ApiService {
   }
 
   async logout(): Promise<void> {
-    const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/auth/logout/`, {
+    const response = await fetchWithCSRF(`${resolveApiBaseUrl()}/auth/logout/`, {
       method: 'POST',
     });
     
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      throw await fetchFailure(response);
     }
   }
 
@@ -141,7 +174,7 @@ class ApiService {
     plan?: string;
   }): Promise<{ message: string; user_id: number; email: string }> {
     try {
-      const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/auth/register/`, {
+      const response = await fetchWithCSRF(`${resolveApiBaseUrl()}/auth/register/`, {
         method: 'POST',
         body: JSON.stringify(data),
       });
@@ -297,40 +330,22 @@ class ApiService {
     return response.data;
   }
 
+  /** Delegación a la implementación canónica (`apiService.ts`); el error conserva `response`. */
   async createPaciente(paciente: Partial<Paciente>): Promise<Paciente> {
-    const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/pacientes/`, {
-      method: 'POST',
-      body: JSON.stringify(paciente),
-    });
-    
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
-    
-    return response.json();
+    return createPacienteCanonico(paciente);
   }
 
+  /**
+   * Reemplazo completo (PUT). Para edición parcial usar `updatePaciente` de `apiService.ts`
+   * (PATCH), que es el que usan las pantallas de pacientes.
+   */
   async updatePaciente(id: number, paciente: Partial<Paciente>): Promise<Paciente> {
-    const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/pacientes/${id}/`, {
-      method: 'PUT',
-      body: JSON.stringify(paciente),
-    });
-    
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
-    
-    return response.json();
+    const response: AxiosResponse<Paciente> = await this.api.put(`/pacientes/${id}/`, paciente);
+    return response.data;
   }
 
   async deletePaciente(id: number): Promise<void> {
-    const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/pacientes/${id}/`, {
-      method: 'DELETE',
-    });
-    
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
+    return deletePacienteCanonico(id);
   }
 
 
@@ -423,20 +438,13 @@ class ApiService {
   }
 
   async createTurno(turno: Partial<Turno>): Promise<Turno> {
-    const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/turnos/`, {
+    const response = await fetchWithCSRF(`${resolveApiBaseUrl()}/turnos/`, {
       method: 'POST',
       body: JSON.stringify(turno),
     });
     
     if (!response.ok) {
-      const text = await response.text();
-      let msg = '';
-      try {
-        msg = formatDrfErrorBody(JSON.parse(text) as unknown);
-      } catch {
-        msg = text;
-      }
-      throw new Error(msg || `HTTP ${response.status}: ${response.statusText}`);
+      throw await fetchFailure(response, { message: drfBodyMessage, exposeResponse: false });
     }
 
     return response.json();
@@ -448,32 +456,25 @@ class ApiService {
       Object.entries(turno).filter(([_, value]) => value !== undefined)
     );
     
-    const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/turnos/${id}/`, {
+    const response = await fetchWithCSRF(`${resolveApiBaseUrl()}/turnos/${id}/`, {
       method: 'PATCH',
       body: JSON.stringify(cleanTurno),
     });
     
     if (!response.ok) {
-      const text = await response.text();
-      let msg = '';
-      try {
-        msg = formatDrfErrorBody(JSON.parse(text) as unknown);
-      } catch {
-        msg = text;
-      }
-      throw new Error(msg || `HTTP ${response.status}: ${response.statusText}`);
+      throw await fetchFailure(response, { message: drfBodyMessage, exposeResponse: false });
     }
 
     return response.json();
   }
 
   async deleteTurno(id: number): Promise<void> {
-    const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/turnos/${id}/`, {
+    const response = await fetchWithCSRF(`${resolveApiBaseUrl()}/turnos/${id}/`, {
       method: 'DELETE',
     });
     
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      throw await fetchFailure(response);
     }
   }
 
@@ -484,7 +485,7 @@ class ApiService {
   }
 
   async reservarTurno(id: number, pacienteId: number): Promise<Turno> {
-    const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/turnos/${id}/reservar/`, {
+    const response = await fetchWithCSRF(`${resolveApiBaseUrl()}/turnos/${id}/reservar/`, {
       method: 'POST',
       body: JSON.stringify({
         paciente_id: pacienteId
@@ -492,7 +493,7 @@ class ApiService {
     });
     
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      throw await fetchFailure(response);
     }
     
     return response.json();
@@ -806,20 +807,13 @@ class ApiService {
 
   // Acciones específicas para médicos
   async confirmarTurno(id: number): Promise<{ turno: Turno; message: string }> {
-    const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/turnos/${id}/confirmar/`, {
+    const response = await fetchWithCSRF(`${resolveApiBaseUrl()}/turnos/${id}/confirmar/`, {
       method: 'POST',
       body: JSON.stringify({}),
     });
 
     if (!response.ok) {
-      const text = await response.text();
-      let msg = '';
-      try {
-        msg = formatDrfErrorBody(JSON.parse(text) as unknown);
-      } catch {
-        msg = text;
-      }
-      throw new Error(msg || `HTTP ${response.status}: ${response.statusText}`);
+      throw await fetchFailure(response, { message: drfBodyMessage, exposeResponse: false });
     }
 
     const data = await response.json();
@@ -827,20 +821,13 @@ class ApiService {
   }
 
   async cancelarTurno(id: number, motivo: string): Promise<{ turno: Turno; message: string }> {
-    const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/turnos/${id}/cancelar/`, {
+    const response = await fetchWithCSRF(`${resolveApiBaseUrl()}/turnos/${id}/cancelar/`, {
       method: 'POST',
       body: JSON.stringify({ motivo }),
     });
 
     if (!response.ok) {
-      const text = await response.text();
-      let msg = '';
-      try {
-        msg = formatDrfErrorBody(JSON.parse(text) as unknown);
-      } catch {
-        msg = text;
-      }
-      throw new Error(msg || `HTTP ${response.status}: ${response.statusText}`);
+      throw await fetchFailure(response, { message: drfBodyMessage, exposeResponse: false });
     }
 
     const data = await response.json();
@@ -866,19 +853,12 @@ class ApiService {
       detalle?: string | null;
     };
   }> {
-    const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/turnos/${id}/reprogramar/`, {
+    const response = await fetchWithCSRF(`${resolveApiBaseUrl()}/turnos/${id}/reprogramar/`, {
       method: 'POST',
       body: JSON.stringify(body),
     });
     if (!response.ok) {
-      const text = await response.text();
-      let msg = '';
-      try {
-        msg = formatDrfErrorBody(JSON.parse(text) as unknown);
-      } catch {
-        msg = text;
-      }
-      throw new Error(msg || `HTTP ${response.status}: ${response.statusText}`);
+      throw await fetchFailure(response, { message: drfBodyMessage, exposeResponse: false });
     }
     const data = await response.json();
     return {
@@ -893,21 +873,14 @@ class ApiService {
     motivo?: string,
   ): Promise<{ turno: Turno; message: string }> {
     const response = await fetchWithCSRF(
-      `${this.api.defaults.baseURL}/turnos/${id}/marcar-realizado/`,
+      `${resolveApiBaseUrl()}/turnos/${id}/marcar-realizado/`,
       {
         method: 'POST',
         body: JSON.stringify(motivo ? { motivo } : {}),
       },
     );
     if (!response.ok) {
-      const text = await response.text();
-      let msg = '';
-      try {
-        msg = formatDrfErrorBody(JSON.parse(text) as unknown);
-      } catch {
-        msg = text;
-      }
-      throw new Error(msg || `HTTP ${response.status}: ${response.statusText}`);
+      throw await fetchFailure(response, { message: drfBodyMessage, exposeResponse: false });
     }
     const data = await response.json();
     return { turno: data.turno as Turno, message: data.message || '' };
@@ -918,21 +891,14 @@ class ApiService {
     motivo: string,
   ): Promise<{ turno: Turno; message: string }> {
     const response = await fetchWithCSRF(
-      `${this.api.defaults.baseURL}/turnos/${id}/marcar-no-asistio/`,
+      `${resolveApiBaseUrl()}/turnos/${id}/marcar-no-asistio/`,
       {
         method: 'POST',
         body: JSON.stringify({ motivo }),
       },
     );
     if (!response.ok) {
-      const text = await response.text();
-      let msg = '';
-      try {
-        msg = formatDrfErrorBody(JSON.parse(text) as unknown);
-      } catch {
-        msg = text;
-      }
-      throw new Error(msg || `HTTP ${response.status}: ${response.statusText}`);
+      throw await fetchFailure(response, { message: drfBodyMessage, exposeResponse: false });
     }
     const data = await response.json();
     return { turno: data.turno as Turno, message: data.message || '' };
@@ -940,14 +906,18 @@ class ApiService {
 
   // Consultas
   async crearConsulta(turnoId: number, consultaData: Partial<Consulta>): Promise<Consulta> {
-    const response = await fetchWithCSRF(`${this.api.defaults.baseURL}/turnos/${turnoId}/crear_consulta/`, {
+    const response = await fetchWithCSRF(`${resolveApiBaseUrl()}/turnos/${turnoId}/crear_consulta/`, {
       method: 'POST',
       body: JSON.stringify(consultaData),
     });
     
     if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
+      throw await fetchFailure(response, {
+        message: (data) => {
+          const error = (data as { error?: unknown } | null)?.error;
+          return typeof error === 'string' ? error : '';
+        },
+      });
     }
     
     return response.json();

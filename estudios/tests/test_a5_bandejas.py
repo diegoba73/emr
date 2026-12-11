@@ -35,6 +35,7 @@ from estudios.services import (
     validar_informe,
 )
 from turnos.models import Turno
+from estudios.tests._agenda import base_agenda
 
 BASE = '/api/estudios-complementarios/'
 
@@ -54,7 +55,7 @@ def _ids(response):
 
 
 def _slot(*, day_offset=2, hour=3):
-    ini = timezone.now() + timedelta(days=day_offset, hours=hour)
+    ini = base_agenda() + timedelta(days=day_offset, hours=hour)
     return ini, ini + timedelta(minutes=20)
 
 

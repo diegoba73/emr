@@ -11,6 +11,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
+from laboratorio.informe_pdf_celdas import celda_pdf, escape_pdf
 from laboratorio.informe_pdf_config import INFORME_TYPO
 from laboratorio.models import ResultadoExamen
 from laboratorio.proteinograma import (
@@ -32,13 +33,8 @@ COL_GDL = 2.6 * cm
 COL_REF_ELP = COL_TOTAL - COL_LABEL - COL_PCT - COL_GDL
 
 
-def _escape(text: str) -> str:
-    return (
-        str(text or "")
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-    )
+_escape = escape_pdf
+_celda = celda_pdf
 
 
 def _referencia_texto(res: ResultadoExamen | None) -> str:
@@ -86,22 +82,6 @@ def _resultados_por_codigo(resultados: list[ResultadoExamen]) -> dict[str, Resul
         if codigo:
             out[codigo] = res
     return out
-
-
-def _celda(
-    text: str,
-    style: ParagraphStyle,
-    *,
-    align: int | None = None,
-) -> Paragraph:
-    if align is None:
-        return Paragraph(_escape(text or "—"), style)
-    aligned = ParagraphStyle(
-        f"{style.name}_align_{align}",
-        parent=style,
-        alignment=align,
-    )
-    return Paragraph(_escape(text or "—"), aligned)
 
 
 def bloque_proteinograma(

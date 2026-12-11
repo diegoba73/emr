@@ -1123,9 +1123,13 @@ class ConsultaAmbulatoriaSerializer(serializers.ModelSerializer):
         ]
 
     def save(self, **kwargs):
+        from historias_clinicas.services import (
+            proyeccion_previa_ambulatoria,
+            sync_consulta_hc_desde_ambulatoria,
+        )
+        previo = proyeccion_previa_ambulatoria(self.instance)
         instance = super().save(**kwargs)
-        from historias_clinicas.services import sync_consulta_hc_desde_ambulatoria
-        sync_consulta_hc_desde_ambulatoria(instance)
+        sync_consulta_hc_desde_ambulatoria(instance, previo)
         return instance
 
 

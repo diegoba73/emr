@@ -12,6 +12,7 @@ from auditoria.models import AuditEvent
 from auditoria.tests.compat import capture_on_commit_callbacks
 from estudios.models import EstudioComplementario, InformeEstudioComplementario
 from estudios.tests.conftest import _payload_crear
+from estudios.tests._agenda import base_agenda
 
 BASE = '/api/estudios-complementarios/'
 
@@ -60,7 +61,7 @@ def test_secretaria_lista_estudios(client, secretaria, estudio_solicitado):
 @pytest.mark.django_db
 def test_asignar_turno_confirma_estudio(client, secretaria, estudio_solicitado, recurso_sala):
     client.force_authenticate(user=secretaria)
-    inicio = timezone.now() + timedelta(days=2)
+    inicio = base_agenda() + timedelta(days=2)
     fin = inicio + timedelta(minutes=20)
     r = client.post(
         f'{BASE}{estudio_solicitado.id}/asignar-turno/',
@@ -129,7 +130,7 @@ def test_turno_estudio_visible_en_agenda(
 ):
     """Tras asignar turno de estudio, aparece en GET /api/turnos/ (secretaría y médico solicitante)."""
     client.force_authenticate(user=secretaria)
-    inicio = timezone.now() + timedelta(days=3)
+    inicio = base_agenda() + timedelta(days=3)
     fin = inicio + timedelta(minutes=20)
     r = client.post(
         f'{BASE}{estudio_solicitado.id}/asignar-turno/',

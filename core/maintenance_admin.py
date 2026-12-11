@@ -10,6 +10,7 @@ from django.db import models, transaction
 from auditoria.audit_service import log_create, log_event, log_update
 from auditoria.snapshot import safe_model_snapshot
 from core.administracion import cambiar_vigencia, es_admin_sistema
+from usuarios.admin import _CambioClaveCierraSesionesMovilesForm
 
 BUSINESS_APPS = {
     'usuarios', 'pacientes', 'medicos', 'turnos', 'historias_clinicas',
@@ -155,6 +156,7 @@ class MaintenanceModelAdmin(MaintenancePermissions, admin.ModelAdmin):
 
 
 class MaintenanceUserAdmin(MaintenancePermissions, UserAdmin):
+    change_password_form = _CambioClaveCierraSesionesMovilesForm
     fieldsets = UserAdmin.fieldsets + (('EMR', {'fields': ('rol', 'telefono')}),)
     add_fieldsets = UserAdmin.add_fieldsets + (('EMR', {'fields': ('rol',)}),)
 

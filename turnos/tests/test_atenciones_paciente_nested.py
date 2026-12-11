@@ -11,6 +11,7 @@ from rest_framework.test import APIClient
 from medicos.models import Especialidad, Medico
 from pacientes.models import Paciente
 from turnos.models import Atencion, Recurso, Turno
+from pacientes.models import ObraSocial
 
 User = get_user_model()
 
@@ -24,8 +25,8 @@ _FORBIDDEN_PACIENTE_KEYS = frozenset(
         "modificado_por",
         "creado_por_id",
         "modificado_por_id",
-        "obra_social",
-        "numero_afiliado",
+        # obra_social / numero_afiliado: se exponen a propósito (cobertura en agenda,
+        # guardia, internación). Decisión del usuario 2026-12-10 (auditoría D9).
         "fecha_registro",
         "ultima_actualizacion",
         "alergias",
@@ -72,7 +73,7 @@ def _paciente_con_phi_extra(creator=None, **kwargs):
         "antecedentes_personales": "Antecedente secreto",
         "antecedentes_familiares": "Familiar secreto",
         "observaciones": "Observación secreta",
-        "obra_social": "OSPE",
+        "obra_social": ObraSocial.objects.get_or_create(codigo="OSPE", defaults={"nombre": "OSPE"})[0],  # FK al catálogo (antes texto)
         "numero_afiliado": "AFF-999",
     }
     defaults.update(kwargs)

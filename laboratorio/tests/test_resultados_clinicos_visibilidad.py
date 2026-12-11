@@ -52,6 +52,13 @@ class TestResultadosClinicosVisibilidad:
             password="x",
             rol="secretaria_lab",
         )
+        # Secretaría institucional: sin valores clínicos (solo PDF/envío de informes liberados).
+        self.sec_inst = User.objects.create_user(
+            username=f"seci_rv_{self.suf}",
+            email=f"sirv{self.suf}@test.invalid",
+            password="x",
+            rol="secretaria",
+        )
         self.tm = TipoMuestra.objects.create(
             codigo=f"TMR{self.suf[:6]}",
             nombre="Sangre",
@@ -132,26 +139,26 @@ class TestResultadosClinicosVisibilidad:
         results = data["results"] if isinstance(data, dict) else data
         assert any(row["id"] == self.sol.pk for row in results)
 
-    def test_secretaria_detalle_no_ve_resultados(self):
-        """Secretaría no ve valores clínicos ni en proceso ni validado; solo PDF/envío."""
+    def test_secretaria_institucional_detalle_ve_resultados(self):
+        """Regla vigente (b695c8a): quien puede ver la orden ve sus resultados, incluida secretaría."""
+        self.client.force_authenticate(self.sec_inst)
+        r = self.client.get(self._url())
+        assert r.status_code == status.HTTP_200_OK
+        body = r.json()
+        assert len(body["resultados"]) == 1
+        assert body.get("resultados_visibles") is True
+
+    def test_secretaria_lab_ve_resultados(self):
+        """secretaria_lab es ROLES_LIMS_WRITE (carga resultados): ve los valores como laboratorio."""
         self.client.force_authenticate(self.sec)
         r = self.client.get(self._url())
         assert r.status_code == status.HTTP_200_OK
         body = r.json()
-        assert body["estado"] == "EN_PROCESO"
-        assert body.get("resultados") == []
-        assert body.get("resultados_visibles") is False
-        assert body.get("observaciones") in ("", None)
+        assert len(body["resultados"]) == 1
+        assert body["resultados"][0]["valor_obtenido"] == "99.9"
 
-        self.sol.estado = "FINALIZADO"
-        self.sol.save(update_fields=["estado"])
-        r2 = self.client.get(self._url())
-        assert r2.status_code == status.HTTP_200_OK
-        body2 = r2.json()
-        assert body2.get("resultados") == []
-        assert body2.get("resultados_visibles") is False
-
-    def test_secretaria_no_lee_analisis_longitudinal(self):
-        self.client.force_authenticate(self.sec)
+    def test_secretaria_institucional_lee_analisis_longitudinal(self):
+        """Misma regla que el detalle: lectura clínica habilitada (usuario_puede_ver_resultados_lims)."""
+        self.client.force_authenticate(self.sec_inst)
         r = self.client.get(f"/api/lab/solicitudes/{self.sol.pk}/analisis-longitudinal/")
-        assert r.status_code == status.HTTP_403_FORBIDDEN
+        assert r.status_code == status.HTTP_200_OK

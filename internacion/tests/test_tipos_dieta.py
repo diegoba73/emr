@@ -170,6 +170,112 @@ class TiposDietaAPITestCase(APITestCase):
         self.assertEqual(self.internacion_activa.dieta_texto, 'Cetogénica personalizada')
         self.assertEqual(response.data['dieta_display'], 'Cetogénica personalizada')
 
+    def _admitir(self, **dieta):
+        self.client.force_authenticate(user=self.user_medico)
+        payload = {
+            'paciente': self.paciente_libre.id,
+            'cama': self.cama_disponible.id,
+            'diagnostico_ingreso': 'Ingreso dieta',
+            **dieta,
+        }
+        return self.client.post('/api/internacion/internaciones/', payload, format='json')
+
+    def _patch_activa(self, payload, user=None):
+        self.client.force_authenticate(user=user or self.user_medico)
+        response = self.client.patch(
+            f'/api/internacion/internaciones/{self.internacion_activa.id}/',
+            payload,
+            format='json',
+        )
+        self.internacion_activa.refresh_from_db()
+        return response
+
+    def test_admitir_dieta_texto_normaliza_espacios(self):
+        response = self._admitir(dieta_texto='  Blanda   ')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        internacion = Internacion.objects.get(paciente=self.paciente_libre, activo=True)
+        self.assertIsNone(internacion.tipo_dieta_id)
+        self.assertEqual(internacion.dieta_texto, 'Blanda')
+
+    def test_admitir_dieta_texto_coincide_sin_distinguir_mayusculas(self):
+        # Nombre ASCII: SQLite no pliega mayúsculas fuera de ASCII en iexact.
+        tipo = TipoDieta.objects.create(nombre=f'Blanda-gastrica-{unique_suffix()}', activo=True)
+        response = self._admitir(dieta_texto=f'  {tipo.nombre.upper()} ')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        internacion = Internacion.objects.get(paciente=self.paciente_libre, activo=True)
+        self.assertEqual(internacion.tipo_dieta_id, tipo.id)
+        self.assertEqual(internacion.dieta_texto, '')
+
+    def test_admitir_dieta_texto_de_tipo_inactivo_queda_libre(self):
+        response = self._admitir(dieta_texto=self.tipo_inactiva.nombre)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        internacion = Internacion.objects.get(paciente=self.paciente_libre, activo=True)
+        self.assertIsNone(internacion.tipo_dieta_id)
+        self.assertEqual(internacion.dieta_texto, self.tipo_inactiva.nombre)
+
+    def test_admitir_fk_y_texto_prevalece_catalogo(self):
+        response = self._admitir(tipo_dieta_id=self.tipo_diabetica.id, dieta_texto='Otra cosa')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        internacion = Internacion.objects.get(paciente=self.paciente_libre, activo=True)
+        self.assertEqual(internacion.tipo_dieta_id, self.tipo_diabetica.id)
+        self.assertEqual(internacion.dieta_texto, '')
+        self.assertEqual(response.data['dieta_display'], self.tipo_diabetica.nombre)
+
+    def test_admitir_sigue_validando_diagnostico_y_cama(self):
+        self.client.force_authenticate(user=self.user_medico)
+        sin_dx = self.client.post(
+            '/api/internacion/internaciones/',
+            {'paciente': self.paciente_libre.id, 'cama': self.cama_disponible.id,
+             'dieta_texto': 'Blanda'},
+            format='json',
+        )
+        self.assertEqual(sin_dx.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('diagnostico_ingreso', sin_dx.data)
+        cama_ocupada = self.client.post(
+            '/api/internacion/internaciones/',
+            {'paciente': self.paciente_libre.id, 'cama': self.cama_ocupada.id,
+             'diagnostico_ingreso': 'X', 'tipo_dieta_id': self.tipo_diabetica.id},
+            format='json',
+        )
+        self.assertEqual(cama_ocupada.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('cama', cama_ocupada.data)
+
+    def test_patch_texto_coincidente_vincula_catalogo(self):
+        response = self._patch_activa({'dieta_texto': self.tipo_diabetica.nombre})
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(self.internacion_activa.tipo_dieta_id, self.tipo_diabetica.id)
+        self.assertEqual(self.internacion_activa.dieta_texto, '')
+
+    def test_patch_borrado_explicito_de_ambos(self):
+        response = self._patch_activa({'tipo_dieta_id': None, 'dieta_texto': ''})
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertIsNone(self.internacion_activa.tipo_dieta_id)
+        self.assertEqual(self.internacion_activa.dieta_texto, '')
+        self.assertEqual(response.data['dieta_display'], '')
+
+    def test_patch_fk_null_conserva_texto_y_no_revincula(self):
+        Internacion.objects.filter(pk=self.internacion_activa.pk).update(
+            dieta_texto=self.tipo_diabetica.nombre,
+        )
+        response = self._patch_activa({'tipo_dieta_id': None})
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertIsNone(self.internacion_activa.tipo_dieta_id)
+        self.assertEqual(self.internacion_activa.dieta_texto, self.tipo_diabetica.nombre)
+
+    def test_patch_texto_vacio_sin_fk_solo_limpia_texto(self):
+        Internacion.objects.filter(pk=self.internacion_activa.pk).update(dieta_texto='Nota')
+        response = self._patch_activa({'dieta_texto': '   '})
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(self.internacion_activa.tipo_dieta_id, self.tipo_hiposodica.id)
+        self.assertEqual(self.internacion_activa.dieta_texto, '')
+
+    def test_patch_sin_campos_de_dieta_no_los_modifica(self):
+        Internacion.objects.filter(pk=self.internacion_activa.pk).update(dieta_texto='Nota libre')
+        response = self._patch_activa({'diagnostico_ingreso': 'Dx actualizado'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(self.internacion_activa.tipo_dieta_id, self.tipo_hiposodica.id)
+        self.assertEqual(self.internacion_activa.dieta_texto, 'Nota libre')
+
     def test_secretaria_puede_editar_dieta_texto(self):
         self.client.force_authenticate(user=self.user_secretaria)
         url = f'/api/internacion/internaciones/{self.internacion_activa.id}/'

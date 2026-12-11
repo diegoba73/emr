@@ -23,6 +23,7 @@ from estudios.services import (
     marcar_realizado,
 )
 from turnos.models import Turno
+from estudios.tests._agenda import base_agenda
 
 BASE = '/api/estudios-complementarios/'
 
@@ -40,7 +41,7 @@ def admin_client(admin_user):
 
 def _slot(*, day_offset: int = 2, hour: int = 3, minutes: int = 20):
     """Duración 20' — validar_reserva exige la duración configurada del médico."""
-    inicio = timezone.now() + timedelta(days=day_offset, hours=hour)
+    inicio = base_agenda() + timedelta(days=day_offset, hours=hour)
     return inicio, inicio + timedelta(minutes=minutes)
 
 
@@ -154,6 +155,7 @@ def test_sync_fallo_revierte_asignacion(
     assert s.turno_id is None
 
 
+@pytest.mark.postgres
 @pytest.mark.django_db(transaction=True)
 def test_asignaciones_concurrentes_sin_divergencia(
     paciente, tipo_estudio, admin_user, recurso_sala, medico,
@@ -173,7 +175,7 @@ def test_asignaciones_concurrentes_sin_divergencia(
     def worker(offset_hours: int):
         try:
             connection.close()
-            ini = timezone.now() + timedelta(days=6, hours=offset_hours)
+            ini = base_agenda() + timedelta(days=6, hours=offset_hours)
             fin = ini + timedelta(minutes=20)
             barrier.wait(timeout=10)
             asignar_turno_estudio(
@@ -217,7 +219,7 @@ def test_turno_no_puede_pertenecer_a_dos_sesiones(paciente, tipo_estudio, admin_
         estado=EstudioComplementario.Estado.SOLICITADO,
         creado_por=admin_user,
     )
-    ini = timezone.now() + timedelta(days=4)
+    ini = base_agenda() + timedelta(days=4)
     turno = Turno.objects.create(
         paciente=paciente,
         recurso=recurso_sala,
@@ -257,7 +259,7 @@ def test_numero_sesion_unico_y_gte_uno(paciente, tipo_estudio, admin_user):
 
 @pytest.mark.django_db
 def test_backfill_conserva_e_idempotente(paciente, tipo_estudio, admin_user, recurso_sala):
-    ini = timezone.now() + timedelta(days=5)
+    ini = base_agenda() + timedelta(days=5)
     turno = Turno.objects.create(
         paciente=paciente,
         recurso=recurso_sala,

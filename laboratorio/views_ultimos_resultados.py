@@ -16,7 +16,11 @@ from laboratorio.analisis_longitudinal import (
     ultimos_resultados_paciente,
 )
 from pacientes.models import Paciente
-from usuarios.roles import ROLES_LIMS_OPERATIVA_LIMITADA, ROLES_LIMS_WRITE
+from usuarios.roles import (
+    ROLES_LIMS_OPERATIVA_LIMITADA,
+    ROLES_LIMS_WRITE,
+    ROLES_SECRETARIA_ENTREGA_INFORME,
+)
 
 
 def usuario_puede_ver_ultimos_resultados_paciente(user, paciente_id: int) -> bool:
@@ -26,7 +30,12 @@ def usuario_puede_ver_ultimos_resultados_paciente(user, paciente_id: int) -> boo
     if user.is_superuser:
         return True
     role = get_normalized_role(user)
-    if role in ROLES_LIMS_WRITE or role in ROLES_LIMS_OPERATIVA_LIMITADA or role == "medico":
+    if (
+        role in ROLES_LIMS_WRITE
+        or role in ROLES_LIMS_OPERATIVA_LIMITADA
+        or role in ROLES_SECRETARIA_ENTREGA_INFORME
+        or role == "medico"
+    ):
         return True
     if role == "paciente":
         try:

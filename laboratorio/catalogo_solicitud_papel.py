@@ -181,13 +181,20 @@ EXAMENES: list[ExamenDef] = [
     },
     {"codigo": "UREA", "nombre": "Uremia", "muestra": "SUERO", "tipo_resultado": "NUMERICO"},
     {"codigo": "CREATI", "nombre": "Creatininemia", "muestra": "SUERO", "tipo_resultado": "NUMERICO", "abreviatura": "Cr"},
-    # TFG: CKD-EPI 2021 (creatinina); insumos CREATI + edad/sexo del paciente
+    # TFG: FGe (CKD-EPI 2021 o CKiD U25 según edad a extracción); CREATI + demografía [+ talla]
     {
         "codigo": "TFG",
-        "nombre": "Filtrado glomerular (CKD-EPI)",
+        "nombre": "Filtrado glomerular estimado (FGe)",
         "muestra": "SUERO",
         "tipo_resultado": "NUMERICO",
-        "abreviatura": "eGFR",
+        "abreviatura": "FGe",
+    },
+    {
+        "codigo": "TFG_U25",
+        "nombre": "Filtrado glomerular estimado CKiD U25 (complementario)",
+        "muestra": "SUERO",
+        "tipo_resultado": "NUMERICO",
+        "abreviatura": "FGe-U25",
     },
     {"codigo": "AU", "nombre": "Uricemia", "muestra": "SUERO", "tipo_resultado": "NUMERICO"},
     {"codigo": "CA", "nombre": "Calcemia", "muestra": "SUERO", "tipo_resultado": "NUMERICO"},
@@ -551,6 +558,7 @@ ORDEN_PRESENTACION_PEDIDO: list[str] = [
     "UREA",
     "CREATI",
     "TFG",
+    "TFG_U25",
     # Clearance (mixto suero+orina): junto a creatininemia en informe/carga
     "PAN_CLEAR",
     "AU",

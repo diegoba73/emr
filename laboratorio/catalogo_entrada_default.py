@@ -55,8 +55,10 @@ ENTRADA_DEFAULTS_POR_CODIGO: dict[str, EntradaDefault] = {
     "RAC": ("CALCULADO", 1, "1", ""),
     # RAR: medidos ALDOS + ARPLA; RAR = ALDOS / ARPLA (1 decimal)
     "RAR": ("CALCULADO", 1, "1", ""),
-    # TFG: CREATI + edad/sexo (CKD-EPI 2021); mL/min/1.73 m², 0 decimales
+    # TFG: FGe principal (CKD-EPI 2021 o CKiD U25); mL/min/1.73 m², 0 decimales
     "TFG": ("CALCULADO", 0, "1", ""),
+    # TFG_U25: complementario 18–25 años (CKiD U25) si hay talla
+    "TFG_U25": ("CALCULADO", 0, "1", ""),
 }
 
 

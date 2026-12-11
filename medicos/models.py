@@ -262,8 +262,15 @@ class LicenciaMedico(models.Model):
         verbose_name_plural = 'Licencias de médicos'
         ordering = ['-fecha_inicio', '-id']
         indexes = [
-            models.Index(fields=['medico', 'fecha_inicio', 'fecha_fin']),
-            models.Index(fields=['activo', 'fecha_inicio', 'fecha_fin']),
+            # Nombres explícitos = los creados por 0013 (evita un RenameIndex espurio).
+            models.Index(
+                fields=['medico', 'fecha_inicio', 'fecha_fin'],
+                name='medicos_lic_medico__a1b2c3_idx',
+            ),
+            models.Index(
+                fields=['activo', 'fecha_inicio', 'fecha_fin'],
+                name='medicos_lic_activo__d4e5f6_idx',
+            ),
         ]
 
     def clean(self):

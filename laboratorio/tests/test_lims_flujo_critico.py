@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import uuid
 
+from django.utils import timezone
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -81,10 +83,9 @@ class TestLimsFlujoCriticoAPI(TestCase):
             nombre="Pac",
             apellido="Test",
         )
-        self.tm = TipoMuestra.objects.create(
-            codigo=f"TM{self.suf[:6]}",
-            nombre="Sangre",
-            activo=True,
+        # Código canónico (SUERO → material SANGRE): el alta infiere material_pedido.
+        self.tm, _ = TipoMuestra.objects.get_or_create(
+            codigo="SUERO", defaults={"nombre": "Suero", "activo": True}
         )
         self.te = TipoExamen.objects.create(
             codigo=f"GLU{self.suf[:6]}",
@@ -118,6 +119,7 @@ class TestLimsFlujoCriticoAPI(TestCase):
                     "medico_id": self.medico.pk,
                     "origen_solicitud": "AMBULATORIO_CEHTA",
                     "examenes_ids": [self.te.pk],
+                    "fecha_programada_toma": timezone.localdate().isoformat(),
                 },
                 format="json",
             )
@@ -193,6 +195,7 @@ class TestLimsFlujoCriticoAPI(TestCase):
             r_est = self.client.post(
                 "/api/lab/microbiologia/estudios/",
                 {
+                    "fecha_programada_toma": timezone.localdate().isoformat(),
                     "solicitud_id": sol_id,
                     "muestra_id": muestra_id,
                     "tipo_estudio": "CULTIVO_RUTINA",
@@ -421,6 +424,13 @@ class TestLimsFlujoCriticoAPI(TestCase):
         self.assertEqual(r_emit.json()["estado"], "EMITIDO")
         estudio.refresh_from_db()
         self.assertEqual(estudio.estado, "LISTO_PARA_VALIDAR")
+
+        # Regla vigente: orden ambulatoria con obra social autorizada para validar/emitir.
+        type(estudio).objects.filter(pk=estudio.pk).update(estado_obra_social="AUTORIZADO")
+        if estudio.solicitud_id:
+            SolicitudExamen.objects.filter(pk=estudio.solicitud_id).update(
+                estado_obra_social="AUTORIZADO"
+            )
 
         self.client.force_authenticate(self.admin)
         with self.captureOnCommitCallbacks(execute=True):

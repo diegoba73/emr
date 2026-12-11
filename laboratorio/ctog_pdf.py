@@ -23,6 +23,7 @@ from laboratorio.ctog import (
     SOBRECARGA_INFORME_CTOG,
     TITULO_INFORME_CTOG,
 )
+from laboratorio.informe_pdf_celdas import celda_pdf, escape_pdf
 from laboratorio.informe_pdf_config import INFORME_TYPO
 from laboratorio.models import ResultadoExamen
 
@@ -32,13 +33,8 @@ COL_RESULTADO = 4.2 * cm
 COL_REF = COL_TOTAL - COL_TIEMPO - COL_RESULTADO
 
 
-def _escape(text: str) -> str:
-    return (
-        str(text or "")
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-    )
+_escape = escape_pdf
+_celda = celda_pdf
 
 
 def _resultados_por_codigo(resultados: list[ResultadoExamen]) -> dict[str, ResultadoExamen]:
@@ -78,22 +74,6 @@ def _referencia_texto(res: ResultadoExamen | None, codigo: str) -> str:
         if txt:
             return txt
     return REF_CTOG.get(codigo, "—")
-
-
-def _celda(
-    text: str,
-    style: ParagraphStyle,
-    *,
-    align: int | None = None,
-) -> Paragraph:
-    if align is None:
-        return Paragraph(_escape(text or "—"), style)
-    aligned = ParagraphStyle(
-        f"{style.name}_align_{align}",
-        parent=style,
-        alignment=align,
-    )
-    return Paragraph(_escape(text or "—"), aligned)
 
 
 def bloque_ctog(

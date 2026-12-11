@@ -66,6 +66,8 @@ export default function Home() {
   const [error, setError] = useState('');
   const [recepcionHoy, setRecepcionHoy] = useState<RecepcionHoy | null>(null);
   const [busyAnuncio, setBusyAnuncio] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const rol = user?.rol;
 
   const audience: AnnouncementAudience = useMemo(() => {
     if (user?.rol === 'paciente') return 'paciente';
@@ -74,6 +76,7 @@ export default function Home() {
   }, [user?.rol]);
 
   const refreshHome = useCallback(async () => {
+    setNow(Date.now());
     setError('');
     setLoadingHome(true);
     try {
@@ -83,7 +86,7 @@ export default function Home() {
       } else {
         setTurnos([]);
       }
-      if (user?.rol === 'paciente') {
+      if (rol === 'paciente') {
         tasks.push(api<RecepcionHoy>('/recepcion/hoy/').then(setRecepcionHoy));
       } else {
         setRecepcionHoy(null);
@@ -92,9 +95,10 @@ export default function Home() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo actualizar el inicio.');
     } finally {
+      setNow(Date.now());
       setLoadingHome(false);
     }
-  }, [puedeTurnos, user?.rol]);
+  }, [puedeTurnos, rol]);
 
   useFocusEffect(
     useCallback(() => {
@@ -102,7 +106,6 @@ export default function Home() {
     }, [refreshHome])
   );
 
-  const now = Date.now();
   const badgeTurnos = countTurnosPendientes(turnos, now);
 
   const proximoTurno = esPaciente

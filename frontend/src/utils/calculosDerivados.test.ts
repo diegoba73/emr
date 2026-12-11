@@ -109,16 +109,15 @@ describe('calculosDerivados Corte A', () => {
     expect(out.RAC?.informe).toBe('30');
   });
 
-  it('TFG CKD-EPI 2021: mujer 50 a Cr 1.0 → 69', () => {
+  it('TFG CKD-EPI 2021 helper: mujer 50 a Cr 1.0 → 69 (motor canónico en backend)', () => {
     expect(calcTfgCkdEpi2021(1.0, 50, 'F')).toBe(69);
-    const out = calcularDerivados({ CREATI: 1.0 }, { edadAnos: 50, sexo: 'F' });
-    expect(out.TFG?.numerico).toBe(69);
-    expect(out.TFG?.informe).toBe('69');
     expect(esCodigoCalculado('TFG')).toBe(true);
+    expect(esCodigoCalculado('TFG_U25')).toBe(true);
+    // FE ya no deriva TFG en calcularDerivados (evitar divergencia NIDDK).
+    expect(calcularDerivados({ CREATI: 1.0 }, { edadAnos: 50, sexo: 'F' }).TFG).toBeUndefined();
   });
 
-  it('TFG sin demografía o menor de edad no calculable', () => {
-    expect(calcularDerivados({ CREATI: 1.0 }).TFG?.informe).toBe(RESULTADO_NO_CALCULABLE);
+  it('TFG helper rechaza menor de edad o sexo no M/F', () => {
     expect(calcTfgCkdEpi2021(1.0, 12, 'M')).toBeNull();
     expect(calcTfgCkdEpi2021(1.0, 40, 'O')).toBeNull();
   });

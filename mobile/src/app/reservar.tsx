@@ -128,15 +128,18 @@ export default function Booking() {
   }, [esReprogramar, reprogramarId, user?.rol]);
 
   const medicoId = medico?.id;
-  useEffect(() => {
-    let active = true;
+  // Al cambiar médico/fecha/reload se descartan los horarios previos antes de pedir los nuevos.
+  const slotsKey = `${medicoId ?? ''}|${fecha}|${reload}`;
+  const [slotsKeyPrevio, setSlotsKeyPrevio] = useState(slotsKey);
+  if (slotsKeyPrevio !== slotsKey) {
+    setSlotsKeyPrevio(slotsKey);
     setSlots([]);
     setSlot(null);
-    if (!medicoId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
+    setLoading(Boolean(medicoId));
+  }
+  useEffect(() => {
+    if (!medicoId) return;
+    let active = true;
     api<{ slots: Slot[] }>(`/medicos/${medicoId}/slots/?fecha=${fecha}&tipo=CONSULTA`)
       .then((r) => {
         if (active) setSlots(r.slots);

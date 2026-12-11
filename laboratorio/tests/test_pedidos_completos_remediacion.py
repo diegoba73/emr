@@ -73,6 +73,14 @@ class TestPedidosCompletosRemediacion(TestCase):
         if self.orina_ex.tipo_muestra_requerida_id != self.tm_orina.id:
             self.orina_ex.tipo_muestra_requerida = self.tm_orina
             self.orina_ex.save(update_fields=["tipo_muestra_requerida"])
+        # Orina fuera del allowlist de guardia (ORI_GLU sí está permitida).
+        self.orina_no_guardia = TipoExamen.objects.create(
+            codigo=f"ORIP{suf}",
+            nombre="Proteinuria (test)",
+            tipo_muestra_requerida=self.tm_orina,
+            tipo_resultado="NUMERICO",
+            activo=True,
+        )
         self.panel_mixto = PanelExamen.objects.create(
             codigo=f"PM{suf}", nombre="Panel mixto PC", activo=True
         )
@@ -213,7 +221,7 @@ class TestPedidosCompletosRemediacion(TestCase):
         )
 
     def test_guardia_pedido_completo_rechaza_orina(self):
-        """Catálogo de guardia: orina no está permitida (ni unificada ni en orden aparte)."""
+        """Catálogo de guardia: orina fuera del allowlist se rechaza (ORI_GLU sí está permitida)."""
         self.client.force_authenticate(self.lab)
         r = self.client.post(
             "/api/lab/pedidos-completos/",
@@ -223,7 +231,7 @@ class TestPedidosCompletosRemediacion(TestCase):
                 "fecha_programada_toma": self.hoy.isoformat(),
                 "solicitudes_lab": [
                     {"material_pedido": "SANGRE", "examenes_ids": [self.glu.pk]},
-                    {"material_pedido": "ORINA", "examenes_ids": [self.orina_ex.pk]},
+                    {"material_pedido": "ORINA", "examenes_ids": [self.orina_no_guardia.pk]},
                 ],
             },
             format="json",
@@ -284,7 +292,7 @@ class TestPedidosCompletosRemediacion(TestCase):
         )
 
     def test_agregar_orina_a_orden_sangre_guardia_bloqueado_por_catalogo(self):
-        """Guardia: orina queda fuera del catálogo permitido (aunque el material se pueda mezclar)."""
+        """Guardia: orina fuera del allowlist se rechaza al agregar (aunque el material se pueda mezclar)."""
         self.client.force_authenticate(self.lab)
         glu_canon, _ = TipoExamen.objects.get_or_create(
             codigo="GLU",
@@ -310,7 +318,7 @@ class TestPedidosCompletosRemediacion(TestCase):
         sol_id = r1.data["id"]
         r2 = self.client.post(
             f"/api/lab/solicitudes/{sol_id}/agregar-examenes/",
-            {"examenes_ids": [self.orina_ex.pk]},
+            {"examenes_ids": [self.orina_no_guardia.pk]},
             format="json",
         )
         self.assertEqual(r2.status_code, status.HTTP_400_BAD_REQUEST, r2.data)

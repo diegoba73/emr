@@ -252,6 +252,24 @@ export async function getTubosPreviewOrden(solicitudId: number): Promise<TuboOrd
   return data.tubos || [];
 }
 
+/** Talla para FGe CKiD U25 (cm por defecto). Recalcula derivados en el backend. */
+export async function postTallaFge(
+  id: number,
+  body: {
+    talla: number | string;
+    unidad?: 'cm' | 'm';
+    talla_fecha?: string;
+    confirmar_sugerencia?: boolean;
+    fuente?: 'LAB' | 'SIGNOS_VITALES';
+  }
+): Promise<SolicitudExamenLims> {
+  const { data } = await apiClient.post<SolicitudExamenLims>(
+    `${LAB}/solicitudes/${id}/talla-fge/`,
+    body
+  );
+  return data;
+}
+
 export async function postCargarResultados(
   id: number,
   resultados: CargarResultadoPayload[],

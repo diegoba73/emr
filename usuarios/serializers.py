@@ -470,6 +470,15 @@ class UserSerializer(serializers.ModelSerializer):
             setattr(instance, attr, value)
         
         instance.save()
+        if password:
+            # A05: cambio de clave por staff → cerrar sesiones móviles del usuario.
+            from usuarios.sesiones_moviles import revocar_sesiones_moviles
+            request = self.context.get('request')
+            revocar_sesiones_moviles(
+                instance,
+                actor=getattr(request, 'user', None),
+                origen='UserSerializer.update',
+            )
         return instance
 
 

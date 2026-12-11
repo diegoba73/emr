@@ -33,7 +33,9 @@ def test_estado_cambio_auditado(client, admin_user, estudio_solicitado):
     with capture_on_commit_callbacks(execute=True):
         client.post(f'{BASE}{estudio_solicitado.id}/marcar-realizado/')
     evs = [e for e in AuditEvent.objects.filter(module='estudios').order_by('-id')[:20]
-           if (e.metadata or {}).get('accion') == 'estudio_estado_cambio']
+           # marcar_realizado audita en la misma transacción con accion propia
+           # (estudios/services.py: 'estudio_marcar_realizado', con estado_anterior/nuevo).
+           if (e.metadata or {}).get('accion') in ('estudio_estado_cambio', 'estudio_marcar_realizado')]
     ev = evs[0] if evs else None
     assert ev is not None
     assert ev.metadata.get('estado_anterior') == 'SOLICITADO'

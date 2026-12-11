@@ -2,6 +2,7 @@
 import uuid
 
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -31,9 +32,9 @@ class TestDerivacionYOrdenAbierta(TestCase):
             dni=f"5{self.suf[:7]}",
             fecha_nacimiento="1985-01-01",
         )
-        self.tm = TipoMuestra.objects.create(
-            codigo=f"SD{self.suf[:4]}",
-            nombre=f"Sangre D {self.suf}",
+        # Material SANGRE se infiere del código canónico SUERO.
+        self.tm, _ = TipoMuestra.objects.get_or_create(
+            codigo="SUERO", defaults={"nombre": "Suero", "activo": True}
         )
         self.lac, self.iaca = asegurar_labs_derivacion()
         self.ex_local = TipoExamen.objects.create(
@@ -57,6 +58,8 @@ class TestDerivacionYOrdenAbierta(TestCase):
                 "paciente_id": self.pac.id,
                 "examenes_ids": [self.ex_local.id, self.ex_lac.id],
                 "origen_solicitud": "AMBULATORIO_CEHTA",
+                "fecha_programada_toma": timezone.localdate().isoformat(),
+                "material_pedido": "SANGRE",
             },
             format="json",
             HTTP_HOST="localhost",
@@ -78,6 +81,8 @@ class TestDerivacionYOrdenAbierta(TestCase):
                 "paciente_id": self.pac.id,
                 "examenes_ids": [self.ex_lac.id],
                 "origen_solicitud": "AMBULATORIO_CEHTA",
+                "fecha_programada_toma": timezone.localdate().isoformat(),
+                "material_pedido": "SANGRE",
             },
             format="json",
             HTTP_HOST="localhost",
@@ -120,6 +125,8 @@ class TestDerivacionYOrdenAbierta(TestCase):
                 "paciente_id": self.pac.id,
                 "examenes_ids": [self.ex_local.id],
                 "origen_solicitud": "AMBULATORIO_CEHTA",
+                "fecha_programada_toma": timezone.localdate().isoformat(),
+                "material_pedido": "SANGRE",
             },
             format="json",
             HTTP_HOST="localhost",

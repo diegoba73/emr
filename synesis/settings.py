@@ -43,6 +43,12 @@ CACHES = {
     }
 }
 
+# A02: proxies cuya IP se saltea al leer X-Forwarded-For (CSV de CIDR).
+# Vacío → default de auditoria/client_ip.py (loopback + 172.16.0.0/12 de Docker).
+TRUSTED_PROXY_CIDRS = tuple(
+    x.strip() for x in os.environ.get('TRUSTED_PROXY_CIDRS', '').split(',') if x.strip()
+)
+
 # Configuración de sesiones
 SESSION_ENGINE = 'django.contrib.sessions.backends.db'
 SESSION_COOKIE_AGE = 1209600  # 2 semanas

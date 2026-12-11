@@ -458,9 +458,17 @@ class EstudioMicrobiologiaCreateSerializer(serializers.Serializer):
                 {"paciente_id": "Paciente inexistente."}
             ) from exc
 
-        medico = None
+        from laboratorio.access import medico_solicitante_para_actor
+
+        request = self.context.get("request")
         medico_id = attrs.get("medico_id")
-        if medico_id:
+        # Rol médico: siempre a su nombre (sin otro medico_id ni médico externo).
+        es_actor_medico, medico = medico_solicitante_para_actor(
+            getattr(request, "user", None),
+            medico_id=medico_id,
+            medico_externo_nombre=attrs.get("medico_externo_nombre") or "",
+        )
+        if not es_actor_medico and medico_id:
             try:
                 medico = Medico.objects.get(pk=medico_id)
             except Medico.DoesNotExist as exc:
@@ -594,9 +602,17 @@ class EstudioMicrobiologiaBatchCreateSerializer(serializers.Serializer):
                 {"paciente_id": "Paciente inexistente."}
             ) from exc
 
-        medico = None
+        from laboratorio.access import medico_solicitante_para_actor
+
+        request = self.context.get("request")
         medico_id = attrs.get("medico_id")
-        if medico_id:
+        # Rol médico: siempre a su nombre (sin otro medico_id ni médico externo).
+        es_actor_medico, medico = medico_solicitante_para_actor(
+            getattr(request, "user", None),
+            medico_id=medico_id,
+            medico_externo_nombre=attrs.get("medico_externo_nombre") or "",
+        )
+        if not es_actor_medico and medico_id:
             try:
                 medico = Medico.objects.get(pk=medico_id)
             except Medico.DoesNotExist as exc:
