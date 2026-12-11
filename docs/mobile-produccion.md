@@ -146,6 +146,23 @@ Acordar reservas de prueba: tocan la base real.
 | Push FCM | Tras `google-services.json` + credencial FCM V1 en EAS + rebuild AAB; backend `MOBILE_PUSH_ENABLED` solo con OK explícito |
 | Firma | Dejar que EAS gestione el keystore (o Play App Signing) |
 
+### 6a. Requisitos Play desde 15/02/2027: DEX ≤ 10 MB y memoria (Android vitals)
+
+Configuración aplicada (diciembre 2026):
+
+- **R8 activo en release** (`enableMinifyInReleaseBuilds` + `enableShrinkResourcesInReleaseBuilds` en `mobile/app.config.js`). Sin R8, el DEX del AAB supera los 10 MB: solo las librerías de Maven Central suman ~25 MB de bytecode, sin contar React Native, androidx, Material, Firebase ni los módulos Expo.
+- **Fuera del build nativo**: `expo-image-picker` (no se usaba; también arrastraba Glide y un recortador de imágenes), y `react-native-reanimated` / `react-native-worklets` (excluidos en `mobile/react-native.config.js`). Worklets creaba un segundo runtime de JS al arrancar.
+- **PDFs de informes**: se descargan con streaming nativo a la caché (`src/lib/pdfDownload.ts`) y ya no pasan por la memoria de JS.
+- **Logos** redimensionados al tamaño en que se muestran (los bitmaps decodificados pasaron de ~7 MB a ~1,7 MB).
+
+Qué verificar en cada AAB nuevo (no se puede hacer sin el SDK de Android):
+
+1. **Tamaño del DEX**: descargar el `.aab` del build y sumar los `base/dex/*.dex` con `unzip -l app.aab 'base/dex/*'` (columna *Length*), o revisarlo en Play Console → *App bundle explorer*. Debe quedar **< 10 MB**.
+2. **Que R8 no rompa nada** (probar el build `preview`/`production`, no el de desarrollo): login, turnos, reservar, informes + descarga de PDF, estudios, pedido de laboratorio, notificación push y llamado (vibración + voz).
+   Si algo falla con `ClassNotFoundException` / `NoSuchMethodError`, agregar la regla de keep en `extraProguardRules` del plugin `expo-build-properties` (`app.config.js`).
+3. **Mapping de R8**: subirlo a Play Console (*App bundle explorer → Downloads → ReTrace mapping file*) para que los crashes en Android vitals queden legibles. El build lo genera en `android/app/build/outputs/mapping/release/mapping.txt`; para descargarlo desde EAS hay que declararlo como artefacto del perfil (`buildArtifactPaths` en `eas.json`, ver docs de EAS).
+4. **Memoria**: revisar en Play Console → *Android vitals* las métricas de memoria y de *low memory kills*. En un equipo de prueba: `adb shell dumpsys meminfo net.sytes.emr.synesismovil` con la app en primer plano (pantalla de turnos y de informe abierto) y después de 1 min en segundo plano.
+
 ## 7. Pendientes posteriores
 
 APNs / iPhone (TestFlight/App Store); QR in-app para vincular clínica (distinto del QR de instalación). Push Android: `docs/mobile-push-fcm.md`.

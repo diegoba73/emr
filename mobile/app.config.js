@@ -47,6 +47,13 @@ module.exports = ({ config }) => ({
         android: {
           usesCleartextTraffic:
             isDevClient || process.env.EXPO_PUBLIC_ALLOW_LOCAL_HTTP === 'true',
+          // Google Play (desde 15/02/2027): el DEX del app bundle no debe superar 10 MB.
+          // Sin R8 el bytecode de React Native + Kotlin + androidx + Firebase supera
+          // holgadamente ese límite. R8 (minify) elimina código no usado y
+          // shrinkResources quita recursos huérfanos. Las librerías Expo/RN traen sus
+          // propias reglas de keep (consumerProguardFiles). Ver docs/mobile-produccion.md.
+          enableMinifyInReleaseBuilds: true,
+          enableShrinkResourcesInReleaseBuilds: true,
         },
       },
     ],
