@@ -90,8 +90,10 @@ function TendenciaChartSvg({
   const innerW = CHART_W - PAD.left - PAD.right;
   const innerH = CHART_H - PAD.top - PAD.bottom;
 
+  const insetX = 14;
+  const plotW = Math.max(1, innerW - insetX * 2);
   const xAt = (i: number) =>
-    PAD.left + (puntos.length === 1 ? innerW / 2 : (i / (puntos.length - 1)) * innerW);
+    PAD.left + insetX + (puntos.length === 1 ? plotW / 2 : (i / (puntos.length - 1)) * plotW);
   const yAt = (v: number) => PAD.top + ((yMax - v) / (yMax - yMin)) * innerH;
 
   const linePts = puntos.map((p, i) => `${xAt(i)},${yAt(p.valorNumerico as number)}`).join(' ');
@@ -156,6 +158,8 @@ function TendenciaChartSvg({
               cy={yAt(p.valorNumerico as number)}
               r={p.esActual ? 5 : 3.5}
               fill={p.esActual ? actualColor : lineColor}
+              data-testid="tendencia-punto"
+              data-fecha={p.fecha ?? ''}
             >
               <title>
                 {formatFechaCorta(p.fecha)}: {p.valor}
@@ -243,6 +247,8 @@ const TendenciaAnalitoDialog: React.FC<TendenciaAnalitoDialogProps> = ({
   );
 
   const numericos = useMemo(() => puntosNumericos(serie), [serie]);
+  /** Más reciente a la izquierda. El primer punto queda separado del origen de los ejes. */
+  const puntosGrafica = numericos;
   const rangoMin = parseRango(actual?.rango_min);
   const rangoMax = parseRango(actual?.rango_max);
   const unidad =
@@ -271,7 +277,7 @@ const TendenciaAnalitoDialog: React.FC<TendenciaAnalitoDialogProps> = ({
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             {numericos.length >= 2 ? (
               <TendenciaChartSvg
-                puntos={numericos}
+                puntos={puntosGrafica}
                 rangoMin={rangoMin}
                 rangoMax={rangoMax}
                 unidad={unidad}
