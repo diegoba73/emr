@@ -25,6 +25,23 @@ def _aware(d, h=10, m=0):
     return timezone.make_aware(datetime.combine(d, time(h, m)))
 
 
+@pytest.fixture
+def miercoles_10(monkeypatch):
+    """Fija «ahora» en el próximo miércoles 10:00 (hora local).
+
+    Los tests de ventana arman turnos a «ahora + N horas»; con el reloj real,
+    corridos un sábado a la noche el turno cae el martes, el aviso nominal
+    cae domingo y se adelanta al viernes ya pasado: el test falla sin que la
+    app tenga un error.
+    """
+    dia = timezone.localdate() + timedelta(days=1)
+    while dia.weekday() != 2:
+        dia += timedelta(days=1)
+    fijo = _aware(dia, 10)
+    monkeypatch.setattr(timezone, 'now', lambda: fijo)
+    return fijo
+
+
 def test_momento_aviso_48h_dia_habil():
     # Miércoles 10:00 → 48 hs antes = lunes 10:00 (sin corrimiento).
     miercoles = timezone.localdate()
@@ -85,17 +102,17 @@ def _turno_confirmado_con_push(*, inicio):
     return t
 
 
-def test_prepara_asistencia_al_llegar_a_ventana_48h():
+def test_prepara_asistencia_al_llegar_a_ventana_48h(miercoles_10):
     inicio = timezone.now() + timedelta(hours=47)
     t = _turno_confirmado_con_push(inicio=inicio)
     assert preparar_recordatorios_asistencia(now=timezone.now()) == 1
     assert RecordatorioTurno.objects.filter(turno=t, tipo='ASISTENCIA').exists()
 
 
-def test_no_prepara_antes_de_ventana_48h():
+def test_no_prepara_antes_de_ventana_48h(miercoles_10):
     inicio = timezone.now() + timedelta(hours=60)
     _turno_confirmado_con_push(inicio=inicio)
-    # 60 hs > 48 hs y cae en día hábil típico → aún no.
+    # Miércoles 10:00 + 60 hs = viernes 22:00; aviso nominal miércoles 22:00 → aún no.
     assert preparar_recordatorios_asistencia(now=timezone.now()) == 0
 
 
