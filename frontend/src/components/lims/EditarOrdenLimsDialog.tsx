@@ -18,7 +18,11 @@ import {
 import toast from 'react-hot-toast';
 import { apiService } from '../../services/api';
 import { createMedico, getEspecialidades } from '../../services/apiService';
-import { patchSolicitudExamenLims } from '../../services/limsApi';
+import {
+  bloqueosCambioPaciente,
+  patchSolicitudExamenLims,
+  postCambiarPacienteOrden,
+} from '../../services/limsApi';
 import { useData } from '../../contexts/DataContext';
 import type { Especialidad, Medico, Paciente } from '../../types';
 import type { OrigenSolicitudLims, SolicitudExamenLims } from '../../types/lims';
@@ -181,6 +185,8 @@ const EditarOrdenLimsDialog: React.FC<EditarOrdenLimsDialogProps> = ({
     return () => window.clearTimeout(tmr);
   }, [medicoQuery, open, usarMedicoExterno]);
 
+  const cambiaPaciente = Boolean(paciente?.id && orden.paciente && paciente.id !== orden.paciente);
+
   const handleSave = async () => {
     if (!paciente?.id) {
       setError('Seleccioná un paciente.');
@@ -196,6 +202,25 @@ const EditarOrdenLimsDialog: React.FC<EditarOrdenLimsDialogProps> = ({
     }
     setSaving(true);
     setError('');
+    let reimprimirEtiquetas = false;
+    let ordenConPacienteNuevo: SolicitudExamenLims | null = null;
+    if (cambiaPaciente) {
+      // Acción explícita: mueve orden + tubos + micro (el PATCH ya no cambia paciente).
+      try {
+        const r = await postCambiarPacienteOrden(orden.id, paciente.id, 'Corrección desde Editar orden');
+        reimprimirEtiquetas = r.reimprimir_etiquetas;
+        ordenConPacienteNuevo = r.orden;
+      } catch (e) {
+        const bloqueos = bloqueosCambioPaciente(e);
+        setError(
+          bloqueos.length
+            ? `No se pudo cambiar el paciente: ${bloqueos.join(' ')}`
+            : 'No se pudo cambiar el paciente de la orden. No se modificó nada.'
+        );
+        setSaving(false);
+        return;
+      }
+    }
     try {
       const fechaOriginal = orden.fecha_programada_toma || '';
       const body: Parameters<typeof patchSolicitudExamenLims>[1] = {
@@ -214,11 +239,23 @@ const EditarOrdenLimsDialog: React.FC<EditarOrdenLimsDialogProps> = ({
         body.fecha_programada_toma = fechaProgramada;
       }
       const updated = await patchSolicitudExamenLims(orden.id, body);
-      toast.success('Orden actualizada.');
+      toast.success(
+        reimprimirEtiquetas
+          ? 'Paciente cambiado. Reimprimí las etiquetas de los tubos.'
+          : 'Orden actualizada.'
+      );
       onSaved(updated);
       onClose();
     } catch (e) {
-      setError(getSafeClinicalActionMessage(e, CLINICAL_ACTION_ERRORS.limsActualizarOrden));
+      if (ordenConPacienteNuevo) {
+        // El paciente ya se cambió; reflejarlo aunque falle el resto de la cabecera.
+        onSaved(ordenConPacienteNuevo);
+        setError(
+          'El paciente se cambió (reimprimí las etiquetas), pero no se pudieron guardar los otros datos de la orden.'
+        );
+      } else {
+        setError(getSafeClinicalActionMessage(e, CLINICAL_ACTION_ERRORS.limsActualizarOrden));
+      }
     } finally {
       setSaving(false);
     }
@@ -249,6 +286,13 @@ const EditarOrdenLimsDialog: React.FC<EditarOrdenLimsDialogProps> = ({
                   <TextField {...params} label="Paciente *" size="small" />
                 )}
               />
+              {cambiaPaciente && (
+                <Alert severity="warning" sx={{ py: 0.5 }}>
+                  Vas a pasar la orden, sus tubos y su microbiología a otro paciente. Solo se puede
+                  si no hay resultados validados ni informes enviados. Las etiquetas ya impresas
+                  tienen el nombre anterior: reimprimilas después.
+                </Alert>
+              )}
               {puedeAltaPaciente && (
                 <Button
                   size="small"

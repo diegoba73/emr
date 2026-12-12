@@ -1160,6 +1160,39 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+    @action(detail=True, methods=['post'], url_path='cambiar-paciente')
+    def cambiar_paciente(self, request, pk=None):
+        """Pasa la orden, sus tubos y su microbiología a otro paciente.
+
+        Para órdenes cargadas al paciente equivocado. Body: ``paciente_id``,
+        ``motivo`` (opcional). 409 con ``bloqueos`` si hay algo validado,
+        informado o choque O6. Las etiquetas impresas deben reimprimirse.
+        """
+        from .cambio_paciente_orden import CambioPacienteOrdenError, cambiar_paciente_orden
+
+        solicitud = self.get_object()
+        try:
+            paciente_id = int(request.data.get('paciente_id'))
+        except (TypeError, ValueError):
+            return Response(
+                {'detail': 'Indicá paciente_id.'}, status=status.HTTP_400_BAD_REQUEST
+            )
+        try:
+            resultado = cambiar_paciente_orden(
+                solicitud_id=solicitud.pk,
+                paciente_nuevo_id=paciente_id,
+                actor=request.user,
+                motivo=str(request.data.get('motivo') or ''),
+            )
+        except CambioPacienteOrdenError as exc:
+            return Response(
+                {'detail': 'No se pudo cambiar el paciente.', 'bloqueos': exc.bloqueos},
+                status=status.HTTP_409_CONFLICT,
+            )
+        solicitud.refresh_from_db()
+        out = SolicitudExamenSerializer(solicitud, context=self.get_serializer_context()).data
+        return Response({**resultado, 'orden': out})
+
     @action(detail=True, methods=['post'], url_path='cancelar')
     def cancelar(self, request, pk=None):
         """Cancela una orden abierta (no FINALIZADO). Exige motivo. Operadores LIMS."""

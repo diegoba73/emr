@@ -346,6 +346,7 @@ Prefijos **`/api/lab/...`** y alias **`/api/laboratorio/...`** (mismos ViewSets)
 | `.../{id}/descartar/` | POST | admin/lab |
 | `.../{id}/cambiar-ubicacion/` | POST | admin/lab (`ubicacion` obligatoria; estados `RECIBIDA`/`CONSERVADA`) |
 | `.../{id}/cancelar/` | POST | admin/lab |
+| `.../{id}/cambiar-paciente/` | POST | `ROLES_LIMS_WRITE`. `paciente_id`, `motivo`. Mueve orden + tubos + micro al paciente correcto; 409 con `bloqueos` si hay algo validado/informado o choque O6. Reimprimir etiquetas. |
 | `.../{id}/eventos/` | GET | admin/lab/médico (médico: solo muestras de órdenes propias) |
 | `.../{id}/etiqueta/` | GET | PDF Code128 (tubo); admin/lab (+ médico vía permiso de acción; object: operadores) |
 | `.../{id}/etiqueta-zpl/` | GET | Vista previa JSON+ZPL 40×23 mm (PHI); **solo** admin/lab/bioquímico/superuser |

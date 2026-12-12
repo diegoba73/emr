@@ -403,6 +403,9 @@ class LimsSolicitudExamenPermission(permissions.BasePermission):
             return role in ROLES_LIMS_VALIDAR
         if action == 'cancelar':
             return role in ROLES_LIMS_WRITE
+        if action == 'cambiar_paciente':
+            # Mismo alcance que editar cabecera (update): operadores LIMS + secretaría lab.
+            return role in ROLES_LIMS_WRITE
         if action == 'tubos_preview':
             return role in (*ROLES_LIMS_WRITE, 'medico', *ROLES_SECRETARIA_LAB)
         if action == 'etiqueta':
@@ -439,7 +442,7 @@ class LimsSolicitudExamenPermission(permissions.BasePermission):
         if action == 'retrieve':
             return usuario_puede_ver_solicitud_lims(request.user, obj)
 
-        if action in ('update', 'partial_update'):
+        if action in ('update', 'partial_update', 'cambiar_paciente'):
             return role in ROLES_LIMS_WRITE
 
         if action == 'destroy':

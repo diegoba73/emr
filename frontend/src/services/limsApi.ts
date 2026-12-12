@@ -219,6 +219,38 @@ export async function patchSolicitudExamenLims(
   return data;
 }
 
+export interface CambioPacienteOrdenResultado {
+  solicitud_id: number;
+  paciente_anterior_id: number;
+  paciente_nuevo_id: number;
+  muestras_actualizadas: number;
+  estudios_micro_actualizados: number;
+  reimprimir_etiquetas: boolean;
+  orden: SolicitudExamenLims;
+}
+
+/** Pasa orden + tubos + micro a otro paciente (orden cargada al paciente equivocado). */
+export async function postCambiarPacienteOrden(
+  id: number,
+  pacienteId: number,
+  motivo = ''
+): Promise<CambioPacienteOrdenResultado> {
+  const { data } = await apiClient.post<CambioPacienteOrdenResultado>(
+    `${LAB}/solicitudes/${id}/cambiar-paciente/`,
+    { paciente_id: pacienteId, motivo }
+  );
+  return data;
+}
+
+/** Motivos de bloqueo (409) armados por el backend para cambiar paciente; sin datos crudos. */
+export function bloqueosCambioPaciente(error: unknown): string[] {
+  const resp = (error as { response?: { status?: number; data?: { bloqueos?: unknown } } })?.response;
+  if (resp?.status === 409 && Array.isArray(resp.data?.bloqueos)) {
+    return (resp.data!.bloqueos as unknown[]).filter((b): b is string => typeof b === 'string');
+  }
+  return [];
+}
+
 export async function patchEstadoObraSocialSolicitud(
   id: number,
   estado_obra_social: string,

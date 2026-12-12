@@ -62,7 +62,8 @@ Además: **superuser**, **staff**, grupos Django (`Secretarias`, `Médicos`, `Pa
 | Crear pedidos LIMS / micro / estudios (p. ej. desde Guardia) | admin, laboratorio, bioquímico, medico, **secretaria_lab** |
 | Crear/cargar resultados / QC / quitar ensayos | admin, laboratorio, bioquímico, **secretaria_lab** (`ROLES_LIMS_WRITE`) |
 | Agregar ensayos a orden | `ROLES_LIMS_WRITE` + médico |
-| Editar cabecera de orden LIMS (`PATCH` paciente/médico/origen/fechas/obs.) | `ROLES_LIMS_WRITE`; **bloqueado** si `FINALIZADO` |
+| Editar cabecera de orden LIMS (`PATCH` médico/origen/fechas/obs.; `paciente_id` solo si no cambia) | `ROLES_LIMS_WRITE`; **bloqueado** si `FINALIZADO` |
+| Cambiar paciente de orden LIMS (`POST …/cambiar-paciente/`: orden + tubos + micro, limpia `consulta_hc`, auditado) | `ROLES_LIMS_WRITE`; **bloqueado** si `FINALIZADO`/`INFORMADO_PARCIAL`/`CANCELADO`, informe enviado, resultado validado, micro validado/informado o informe micro emitido, o choque O6 en el paciente nuevo |
 | Etiqueta ZPL 40×23 (preview `etiqueta-zpl` / `imprimir-etiqueta` / `confirmar`) | `ROLES_LIMS_WRITE` + superuser; **no** médico |
 | Etiqueta ZPL micro (mismos actions bajo `microbiologia/estudios`) | Igual que lab clínico (`ROLES_LIMS_WRITE`); **no** médico |
 | Listado sidebar Microbiología (`/laboratorio/microbiologia/estudios`) | admin, laboratorio, bioquímico, secretaria_lab (todos los estados). **Médico sin menú/listado**; lee detalle liberado y puede **pedir** desde portal clínico / ficha; sin catálogos ni ops técnicas |

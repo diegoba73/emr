@@ -75,7 +75,7 @@ class TestSolicitudCabeceraUpdateAPI(TestCase):
         r = self.client.patch(
             f"/api/lab/solicitudes/{sol.id}/",
             {
-                "paciente_id": self.paciente_alt.id,
+                "paciente_id": self.paciente.id,
                 "medico_id": self.medico_alt.id,
                 "observaciones": "corregido lab",
             },
@@ -83,13 +83,26 @@ class TestSolicitudCabeceraUpdateAPI(TestCase):
         )
         self.assertEqual(r.status_code, status.HTTP_200_OK, r.data)
         sol.refresh_from_db()
-        self.assertEqual(sol.paciente_id, self.paciente_alt.id)
+        self.assertEqual(sol.paciente_id, self.paciente.id)
         self.assertEqual(sol.medico_interno_id, self.medico_alt.id)
         self.assertEqual(sol.observaciones, "corregido lab")
         get_r = self.client.get(f"/api/lab/solicitudes/{sol.id}/")
         self.assertEqual(get_r.status_code, status.HTTP_200_OK)
-        self.assertEqual(get_r.data.get("paciente"), self.paciente_alt.id)
         self.assertEqual(get_r.data.get("medico_interno"), self.medico_alt.id)
+
+    def test_patch_cabecera_no_cambia_paciente(self):
+        """Cambiar paciente por PATCH dejaba tubos con el paciente viejo: se rechaza."""
+        sol = self._crear_orden(estado="PENDIENTE")
+        self.client.force_authenticate(user=self.lab)
+        r = self.client.patch(
+            f"/api/lab/solicitudes/{sol.id}/",
+            {"paciente_id": self.paciente_alt.id},
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("cambiar-paciente", str(r.data))
+        sol.refresh_from_db()
+        self.assertEqual(sol.paciente_id, self.paciente.id)
 
     def test_bio_patch_en_proceso_y_listo(self):
         for estado in ("EN_PROCESO", "LISTO_PARA_VALIDAR"):
