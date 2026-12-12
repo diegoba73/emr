@@ -18,6 +18,7 @@ import {
   canWriteHcEnfermeria,
   canWriteHcKinesiologia,
   canCreatePaciente,
+  canFusionarPacientes,
   canCreateMedico,
   canAccessMedicos,
   canDeletePaciente,
@@ -74,6 +75,18 @@ describe('canAccessPacientes', () => {
 
   it('permite staff aunque rol no sea admin', () => {
     expect(canAccessPacientes(user({ rol: 'MEDICO', is_staff: true }))).toBe(true);
+  });
+});
+
+describe('canFusionarPacientes', () => {
+  it('solo admin, secretaría de laboratorio y superuser', () => {
+    expect(canFusionarPacientes(user({ rol: 'ADMIN' }))).toBe(true);
+    expect(canFusionarPacientes(user({ rol: 'SECRETARIA_LAB' }))).toBe(true);
+    expect(canFusionarPacientes(user({ rol: 'PACIENTE', is_superuser: true }))).toBe(true);
+    expect(canFusionarPacientes(user({ rol: 'SECRETARIA' }))).toBe(false);
+    expect(canFusionarPacientes(user({ rol: 'MEDICO' }))).toBe(false);
+    expect(canFusionarPacientes(user({ rol: 'LABORATORIO', is_staff: true }))).toBe(false);
+    expect(canFusionarPacientes(null)).toBe(false);
   });
 });
 

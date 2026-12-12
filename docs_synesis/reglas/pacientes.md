@@ -54,7 +54,8 @@ Ver `DOC_INVARIANTES.md` (P1–P5). **[RECTOR]**
 | Prevención al alta: mensaje claro DNI duplicado + `GET /api/pacientes/candidatos-duplicado/` (DNI exacto bloquea; identidad nombre+apellido+fecha avisa). UI alta principal y LIMS. | **[IMPLEMENTADO]** |
 | Agenda (calendario): si la búsqueda por DNI no encuentra ficha, ofrecer alta inline (`PacienteAgendaSelect` + `PacienteFormDialog`) y seguir con el turno. Campos: DNI/nombre/apellido/fecha/OS (+ demografía del form). | **[IMPLEMENTADO]** |
 | Alta/edición API: nombre/apellido solo letras+espacios, cada palabra ≥2 letras (ej. `DIEGO ARMANDO` / `BAULDE`); rechaza puntos, símbolos, abreviaturas (`d.d.`) y letras sueltas. DNI dudoso (muy corto, dígitos iguales, placeholders `11111`/`12345`). No reescribe legacy hasta editar ese campo. | **[IMPLEMENTADO]** |
-| Soft delete / desactivación (`activo=False`) / fusión de duplicados. | **[OBJETIVO]** |
+| Fusión de duplicados (`pacientes/fusion.py`, pantalla `/pacientes/fusionar`): solo **admin** y **secretaría de laboratorio** (`ROLES_FUSION_PACIENTES`, + superuser). Se elige ficha que queda y duplicada; todas las relaciones con `Paciente` (recorridas desde `_meta`) pasan a la conservada en una transacción vía `UPDATE paciente_id` (sin tocar estados de órdenes/resultados); las consultas de HC se unen en la HC conservada; la duplicada se **borra** ya sin relaciones. Bloquea: dos cuentas de usuario, otra relación 1:1 en ambas, órdenes LIMS abiertas el mismo día+material (O6). Opcional: completar datos vacíos y adoptar el DNI de la duplicada. Confirmación con DNI de la duplicada. Auditoría `module=pacientes.fusion` con IDs movidos (sin PHI). API: `GET fusion/sospechosos/`, `GET fusion/previsualizar/`, `POST fusion/ejecutar/` bajo `/api/pacientes/`. | **[IMPLEMENTADO]** |
+| Soft delete / desactivación (`activo=False`). | **[OBJETIVO]** |
 | Estado activo/inactivo formal. | **[OBJETIVO]** |
 | Multi-afiliación OS (`PacienteAfiliacion`) + snapshot en órdenes nuevas (`obra_social_orden`). Órdenes viejas: fallback a ficha. | **[IMPLEMENTADO]** |
 | Catálogo formal `ObraSocial` (FK en ficha/afiliación; seed PARTICULAR/OSDE/PAMI/SEROS/…; legacy desde texto libre). API `GET /api/obras-sociales/`. Registro web/móvil con select. Snapshot LIMS sigue string. | **[IMPLEMENTADO]** |
@@ -109,4 +110,4 @@ Ver `DOC_INVARIANTES.md` (P1–P5). **[RECTOR]**
 
 ## Próximo paso recomendado
 
-**C6+:** permiso explícito agenda institucional médicos; deprecar `api.PacienteSerializer` (`__all__`); soft-delete / fusión; fail-closed; NOT NULL tras limpieza legacy.
+**C6+:** permiso explícito agenda institucional médicos; deprecar `api.PacienteSerializer` (`__all__`); soft-delete; fail-closed; NOT NULL tras limpieza legacy.

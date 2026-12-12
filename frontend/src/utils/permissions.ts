@@ -89,6 +89,17 @@ export function canAccessPacientes(user: User | null | undefined): boolean {
   return normalizeRol(user) === 'medico';
 }
 
+/**
+ * Fusión de pacientes duplicados: admin y secretaría de laboratorio.
+ * Alineado con backend `usuarios.roles.ROLES_FUSION_PACIENTES` (+ superuser).
+ */
+export function canFusionarPacientes(user: User | null | undefined): boolean {
+  if (!user) return false;
+  if (user.is_superuser) return true;
+  const rol = normalizeRol(user);
+  return rol === 'admin' || rol === 'secretaria_lab';
+}
+
 /** Alta de paciente: admin, secretaría / secretaría lab y médico. */
 export function canCreatePaciente(user: User | null | undefined): boolean {
   if (!user) return false;
