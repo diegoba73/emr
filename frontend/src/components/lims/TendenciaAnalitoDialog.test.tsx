@@ -75,6 +75,20 @@ describe('TendenciaAnalitoDialog', () => {
     expect(screen.getByText('LAB-1')).toBeInTheDocument();
     expect(screen.getByText('LAB-9')).toBeInTheDocument();
     expect(screen.getAllByText((_, node) => (node?.textContent || '').includes('35 ng/L')).length).toBeGreaterThan(0);
+
+    // Gráfica cronológica: el más viejo a la izquierda, el actual a la derecha.
+    const svg = screen.getByRole('img', { name: /Tendencia/i });
+    const circulos = Array.from(svg.querySelectorAll('circle'));
+    const titulos = circulos.map((c) => c.querySelector('title')?.textContent || '');
+    expect(titulos[0]).toContain('10');
+    expect(titulos[titulos.length - 1]).toContain('(actual)');
+    const xs = circulos.map((c) => Number(c.getAttribute('cx')));
+    expect(xs).toEqual([...xs].sort((a, b) => a - b));
+
+    // La tabla sigue de más reciente a más viejo.
+    const filas = screen.getAllByRole('row').slice(1);
+    expect(filas[0]).toHaveTextContent('LAB-9');
+    expect(filas[filas.length - 1]).toHaveTextContent('LAB-1');
   });
 
   it('sin numéricos suficientes muestra aviso y tabla', async () => {

@@ -243,6 +243,8 @@ const TendenciaAnalitoDialog: React.FC<TendenciaAnalitoDialogProps> = ({
   );
 
   const numericos = useMemo(() => puntosNumericos(serie), [serie]);
+  // La tabla va de más reciente a más viejo; la gráfica, al revés (el actual a la derecha).
+  const numericosCronologicos = useMemo(() => [...numericos].reverse(), [numericos]);
   const rangoMin = parseRango(actual?.rango_min);
   const rangoMax = parseRango(actual?.rango_max);
   const unidad =
@@ -271,7 +273,7 @@ const TendenciaAnalitoDialog: React.FC<TendenciaAnalitoDialogProps> = ({
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             {numericos.length >= 2 ? (
               <TendenciaChartSvg
-                puntos={numericos}
+                puntos={numericosCronologicos}
                 rangoMin={rangoMin}
                 rangoMax={rangoMax}
                 unidad={unidad}
