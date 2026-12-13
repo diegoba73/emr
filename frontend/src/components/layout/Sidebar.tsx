@@ -37,6 +37,7 @@ import {
   FilterAlt as FilterAltIcon,
   Timeline as PortalTimelineIcon,
   MeetingRoom as MeetingRoomIcon,
+  MergeType as MergeIcon,
 } from '@mui/icons-material';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useData } from '../../contexts/DataContext';
@@ -54,6 +55,7 @@ import {
   canAccessGuardia,
   canAccessMedicos,
   canAccessPacientes,
+  canFusionarPacientes,
   canAccessPortal,
   canAccessPortalDocumentos,
   canAccessPortalHistoria,
@@ -98,6 +100,7 @@ export interface NavItem {
 const navItems: NavItem[] = [
   { text: 'Inicio', icon: <HomeIcon />, path: '/dashboard', canAccess: (u) => !isPacienteRole(u), resolveLabel: () => getHomeNavLabel() },
   { text: 'Pacientes', icon: <PeopleIcon />, path: '/pacientes', canAccess: canAccessPacientes },
+  { text: 'Fusionar pacientes', icon: <MergeIcon />, path: '/pacientes/fusionar', canAccess: canFusionarPacientes },
   { text: 'Médicos', icon: <PeopleIcon />, path: '/medicos', canAccess: canAccessMedicos },
   { text: 'Profesionales', icon: <PeopleIcon />, path: '/profesionales', canAccess: canAccessMedicos },
   { text: 'Horarios de atención', icon: <CalendarIcon />, path: '/horarios-medicos', canAccess: canManageHorarios },

@@ -21,6 +21,7 @@ import './App.css';
 import AppLayout from './components/layout/AppLayout';
 import Dashboard from './pages/Dashboard';
 import Pacientes from './pages/Pacientes';
+import FusionPacientes from './pages/FusionPacientes';
 import Turnos from './pages/Turnos';
 import Solicitudes from './pages/Solicitudes';
 import SolicitudLabDetalle from './pages/SolicitudLabDetalle';
@@ -91,6 +92,7 @@ import {
   canAccessMedicos,
   canAccessPaciente360,
   canAccessPacientes,
+  canFusionarPacientes,
   canAccessInternacion,
   canAccessPortal,
   canAccessPortalDocumentos,
@@ -323,6 +325,19 @@ const AppContent: React.FC = () => {
                 canAccess={canAccessPacientes}
               >
                 <Pacientes />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/pacientes/fusionar"
+            element={
+              <ProtectedRoute
+                currentUser={currentUser}
+                isAuthenticated={isAuthenticated}
+                isLoading={isLoading}
+                canAccess={canFusionarPacientes}
+              >
+                <FusionPacientes />
               </ProtectedRoute>
             }
           />

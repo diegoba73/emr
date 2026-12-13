@@ -1763,7 +1763,8 @@ class SolicitudExamenCreateSerializer(serializers.ModelSerializer):
 class SolicitudExamenUpdateSerializer(serializers.ModelSerializer):
     """
     Edición de cabecera de orden LIMS (lab/bio/admin).
-    Permitido mientras la orden no esté FINALIZADO.
+    Permitido mientras la orden no esté FINALIZADO. ``paciente_id`` solo se
+    acepta si no cambia: el cambio de paciente va por ``cambiar-paciente``.
     """
 
     paciente_id = serializers.PrimaryKeyRelatedField(
@@ -1813,6 +1814,21 @@ class SolicitudExamenUpdateSerializer(serializers.ModelSerializer):
         if instance is not None and getattr(instance, "estado", None) == "FINALIZADO":
             raise serializers.ValidationError(
                 "No se puede editar una orden finalizada."
+            )
+        nuevo_paciente = attrs.get("paciente")
+        if (
+            instance is not None
+            and nuevo_paciente is not None
+            and nuevo_paciente.pk != instance.paciente_id
+        ):
+            # Cambiar paciente mueve también tubos/micro: acción explícita.
+            raise serializers.ValidationError(
+                {
+                    "paciente_id": (
+                        "Para cambiar el paciente usá la acción Cambiar paciente "
+                        "(POST …/cambiar-paciente/)."
+                    )
+                }
             )
 
         origen = attrs.get("origen_solicitud", getattr(instance, "origen_solicitud", None))

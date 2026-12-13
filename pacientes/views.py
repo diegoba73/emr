@@ -5,8 +5,9 @@ Reglas de negocio aplicadas:
 - ``Paciente`` es la fuente de verdad de los datos personales del paciente.
 - La ficha es información sensible: el listado y la búsqueda están filtrados
   por rol y nunca relajan permisos vía query params.
-- DELETE físico deshabilitado (MethodNotAllowed). Soft-delete / fusión sigue
-  como objetivo futuro. Prevención de duplicados al alta vía
+- DELETE físico deshabilitado (MethodNotAllowed). Los duplicados se resuelven
+  con ``fusion/*`` (admin y secretaría de laboratorio): mueve todos los
+  registros a la ficha conservada y borra la copia. Prevención al alta vía
   ``candidatos-duplicado``.
 - Las altas y modificaciones quedan auditadas vía ``auditoria.audit_service``
   cuando el módulo está disponible (best-effort, no bloquea la operación si
@@ -24,6 +25,7 @@ from rest_framework.response import Response
 
 from .afiliaciones import sync_paciente_desde_principal
 from .duplicados import clasificar_candidatos, tiene_bloqueo_dni
+from .fusion import FusionPacienteError, ejecutar_fusion, grupos_sospechosos, planificar_fusion
 from .models import ObraSocial, Paciente, PacienteAfiliacion, ProblemaClinico
 from .problemas import actualizar_problema, crear_problema, establecer_principal_desde_texto
 from .serializers import (
@@ -51,7 +53,7 @@ except Exception:  # pragma: no cover - defensa por si la app no está cargada
 
 _AUDIT_AVAILABLE = log_create is not None and log_update is not None
 
-from usuarios.roles import ROLES_LECTURA_OPERATIVA, ROLES_SECRETARIA_EMR
+from usuarios.roles import ROLES_FUSION_PACIENTES, ROLES_LECTURA_OPERATIVA, ROLES_SECRETARIA_EMR
 
 _ROLES_LECTURA_GLOBAL = frozenset({"admin", "medico", "enfermeria", *ROLES_SECRETARIA_EMR})
 _ROLES_EDICION_PACIENTE = frozenset({"admin", "medico", *ROLES_SECRETARIA_EMR})
@@ -733,6 +735,112 @@ class PacienteViewSet(viewsets.ModelViewSet):
                 "bloquea_alta": tiene_bloqueo_dni(clasificados),
                 "resultados": resultados,
             }
+        )
+
+    # ── Fusión de duplicados ────────────────────────────────────────────
+
+    def _deny_si_no_puede_fusionar(self) -> None:
+        user = self.request.user
+        if getattr(user, "is_superuser", False):
+            return
+        if _user_rol(user) in ROLES_FUSION_PACIENTES:
+            return
+        raise PermissionDenied("No tiene permiso para fusionar pacientes.")
+
+    def _par_fusion(self, data) -> tuple[Paciente, Paciente]:
+        from rest_framework.exceptions import NotFound, ValidationError
+
+        try:
+            conservar_id = int(data.get("conservar_id"))
+            duplicado_id = int(data.get("duplicado_id"))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError(
+                {"detail": "Indicá conservar_id y duplicado_id."}
+            ) from exc
+        qs = Paciente.objects.filter(pk__in=[conservar_id, duplicado_id])
+        por_id = {p.pk: p for p in qs}
+        if conservar_id not in por_id or duplicado_id not in por_id:
+            raise NotFound("Paciente no encontrado.")
+        return por_id[conservar_id], por_id[duplicado_id]
+
+    @action(detail=False, methods=["get"], url_path="fusion/sospechosos")
+    def fusion_sospechosos(self, request):
+        """Grupos de fichas con el mismo apellido y nombre (posibles duplicados)."""
+        self._deny_si_no_puede_fusionar()
+        grupos = grupos_sospechosos(Paciente.objects.all(), limite=100)
+        return Response(
+            {
+                "grupos": [
+                    PacienteLightSerializer(grupo, many=True).data for grupo in grupos
+                ]
+            }
+        )
+
+    @action(detail=False, methods=["get"], url_path="fusion/previsualizar")
+    def fusion_previsualizar(self, request):
+        """Qué se movería de ``duplicado_id`` a ``conservar_id`` (no escribe)."""
+        self._deny_si_no_puede_fusionar()
+        conservar, duplicado = self._par_fusion(request.query_params)
+        plan = planificar_fusion(conservar, duplicado)
+        return Response(
+            {
+                "conservar": PacienteLightSerializer(conservar).data,
+                "duplicado": PacienteLightSerializer(duplicado).data,
+                "registros": [
+                    {"clave": clave, **valores} for clave, valores in plan.conteos.items()
+                ],
+                "campos_completables": plan.campos_completables,
+                "bloqueos": plan.bloqueos,
+                "avisos": plan.avisos,
+                "puede_fusionar": plan.puede_fusionar,
+            }
+        )
+
+    @action(detail=False, methods=["post"], url_path="fusion/ejecutar")
+    def fusion_ejecutar(self, request):
+        """Fusiona y borra la ficha duplicada.
+
+        Body: ``conservar_id``, ``duplicado_id``, ``confirmar_dni_duplicado``
+        (doble check), ``completar_datos`` (default true),
+        ``usar_dni_duplicado`` (default false).
+        """
+        self._deny_si_no_puede_fusionar()
+        conservar, duplicado = self._par_fusion(request.data)
+        confirmar = str(request.data.get("confirmar_dni_duplicado") or "").strip()
+        if confirmar != str(duplicado.dni).strip():
+            return Response(
+                {"detail": "El DNI de confirmación no coincide con el de la ficha duplicada."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        def _bool(nombre: str, default: bool) -> bool:
+            valor = request.data.get(nombre, default)
+            if isinstance(valor, str):
+                return valor.strip().lower() in ("1", "true", "si", "sí", "yes")
+            return bool(valor)
+
+        try:
+            resultado = ejecutar_fusion(
+                conservar_id=conservar.pk,
+                duplicado_id=duplicado.pk,
+                actor=request.user,
+                completar_datos=_bool("completar_datos", True),
+                usar_dni_duplicado=_bool("usar_dni_duplicado", False),
+            )
+        except FusionPacienteError as exc:
+            return Response(
+                {"detail": "No se pudo fusionar.", "bloqueos": exc.bloqueos},
+                status=status.HTTP_409_CONFLICT,
+            )
+        logger.info(
+            "Fusión de pacientes: #%s en #%s por %s",
+            duplicado.pk,
+            conservar.pk,
+            getattr(request.user, "username", "anon"),
+        )
+        conservado = Paciente.objects.get(pk=conservar.pk)
+        return Response(
+            {**resultado, "paciente": PacienteLightSerializer(conservado).data}
         )
 
     @action(detail=True, methods=["get"], url_path="timeline")

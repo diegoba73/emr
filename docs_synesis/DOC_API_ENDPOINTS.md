@@ -214,6 +214,9 @@ Upload en create/update: campo `adjunto_resultado` / `consentimiento_informado` 
 | Ruta aproximada | Método | Descripción |
 |-----------------|--------|-------------|
 | `/api/pacientes/buscar/` | GET | Búsqueda `q` |
+| `/api/pacientes/fusion/sospechosos/` | GET | Grupos con mismo apellido+nombre (admin, secretaría lab) |
+| `/api/pacientes/fusion/previsualizar/` | GET | `conservar_id`, `duplicado_id` → registros, bloqueos, campos completables (no escribe) |
+| `/api/pacientes/fusion/ejecutar/` | POST | Fusiona y borra la duplicada; `confirmar_dni_duplicado`, `completar_datos`, `usar_dni_duplicado`; 409 con `bloqueos` |
 | `/api/historias-clinicas/{id}/resumen/` | GET | Resumen HC |
 | `/api/lab/pedidos-completos/` | POST | **Confirmación atómica** multi-material (N clínicas + M micros). Roles: médico, secretaría, LIMS write. Body: `paciente_id`, `fecha_programada_toma`, `solicitudes_lab[]` (`material_pedido`, `examenes_ids`, `paneles_ids`), `estudios_micro[]` (`material_pedido`, `tipo_cultivo_id`, `tipo_muestra_micro_id`). Header `Idempotency-Key` opcional (mismo payload → mismos IDs; payload distinto → 409). |
 | `/api/lab/solicitudes/{id}/tomar-muestra/` | POST | Genera tubos (`Muestra` en `PENDIENTE_TOMA`). **No** afirma `PENDIENTE` → `EN_PROCESO` en todos los casos: con tubos la orden puede seguir `PENDIENTE` hasta escanear `TOMADA`; sin tubos (legacy) puede avanzar en el mismo POST. |
@@ -343,6 +346,7 @@ Prefijos **`/api/lab/...`** y alias **`/api/laboratorio/...`** (mismos ViewSets)
 | `.../{id}/descartar/` | POST | admin/lab |
 | `.../{id}/cambiar-ubicacion/` | POST | admin/lab (`ubicacion` obligatoria; estados `RECIBIDA`/`CONSERVADA`) |
 | `.../{id}/cancelar/` | POST | admin/lab |
+| `.../{id}/cambiar-paciente/` | POST | `ROLES_LIMS_WRITE`. `paciente_id`, `motivo`. Mueve orden + tubos + micro al paciente correcto; 409 con `bloqueos` si hay algo validado/informado o choque O6. Reimprimir etiquetas. |
 | `.../{id}/eventos/` | GET | admin/lab/médico (médico: solo muestras de órdenes propias) |
 | `.../{id}/etiqueta/` | GET | PDF Code128 (tubo); admin/lab (+ médico vía permiso de acción; object: operadores) |
 | `.../{id}/etiqueta-zpl/` | GET | Vista previa JSON+ZPL 40×23 mm (PHI); **solo** admin/lab/bioquímico/superuser |

@@ -25,6 +25,14 @@ export const EAB_QUIROFANO_INCLUYE_CODIGOS = {
 };
 
 /**
+ * Lo que agrega el quirófano por encima del EAB estándar (glucosa + hematocrito).
+ * Al destildar el último panel de quirófano se quitan si los agregó la regla.
+ */
+export const EAB_QUIROFANO_SOLO_CODIGOS: readonly string[] = EAB_QUIROFANO_INCLUYE_CODIGOS.examenes.filter(
+  (c) => !(EAB_INCLUYE_CODIGOS.examenes as readonly string[]).includes(c)
+);
+
+/**
  * @deprecated El EAB estándar ya no agrega HTO. Conservado vacío por compat
  * de imports; el HTO de quirófano va en `EAB_QUIROFANO_INCLUYE_CODIGOS`.
  */

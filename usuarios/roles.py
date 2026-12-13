@@ -52,6 +52,12 @@ ROLES_SECRETARIA_ENTREGA_INFORME = frozenset({
     *ROLES_SECRETARIA_EMR,
 })
 
+# Fusión de fichas de paciente duplicadas (mueve todos los registros y borra la copia).
+ROLES_FUSION_PACIENTES = frozenset({
+    'admin',
+    *ROLES_SECRETARIA_LAB,
+})
+
 # Lectura operativa de pacientes y agenda (sin acceso clínico EMR completo).
 ROLES_LECTURA_OPERATIVA = frozenset({
     *ROLES_LIMS_OPERADOR,

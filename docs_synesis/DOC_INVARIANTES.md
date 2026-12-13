@@ -12,10 +12,10 @@ Cada invariante debe poder verificarse por tests, reglas de modelo o política d
 | ID | Invariante | Estado |
 |----|------------|--------|
 | P1 | DNI único en `Paciente`. | **[IMPLEMENTADO]** |
-| P2 | Paciente con historia clínica u órdenes no se elimina físicamente sin proceso controlado. | **[RECTOR]** — delete no es flujo estándar |
+| P2 | Paciente con historia clínica u órdenes no se elimina físicamente sin proceso controlado. | **[RECTOR]** — delete no es flujo estándar; único proceso controlado: fusión (P5) |
 | P3 | Usuario `rol=paciente` accede solo a su ficha (salvo staff). | **[IMPLEMENTADO]** con filtros en views |
 | P4 | No existen dos pacientes “oficiales” para el mismo DNI. | **[IMPLEMENTADO]** DB; **[DEUDA]** duplicados por error de carga CSV |
-| P5 | Fusión de pacientes preserva trazabilidad. | **[OBJETIVO]** |
+| P5 | Fusión de pacientes preserva trazabilidad. | **[IMPLEMENTADO]** — `pacientes/fusion.py`: transacción única, IDs movidos en `AuditEvent` (`pacientes.fusion`); la ficha duplicada se borra solo sin relaciones |
 
 ---
 
