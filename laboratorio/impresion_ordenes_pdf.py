@@ -1639,7 +1639,9 @@ def _origen_extraccion_listado(obj: SolicitudExamen | EstudioMicrobiologia) -> s
 def generar_listado_ordenes_dia_pdf_bytes(
     items: list[ItemImpresion], fecha_label: str = ""
 ) -> tuple[bytes, int]:
-    objs = _cargar_objetos(items)
+    objs = [obj for obj in _cargar_objetos(items) if getattr(obj, "estado", None) != "CANCELADO"]
+    if not objs:
+        raise ImpresionOrdenesError("No hay órdenes para imprimir.")
     buf = BytesIO()
     page = landscape(A4)
     doc = SimpleDocTemplate(

@@ -321,6 +321,64 @@ class TestImpresionOrdenes(TestCase):
         self.assertTrue(r.content.startswith(b"%PDF"))
         # Columnas Origen/sin Tipo: ver test_origen_listado_* (texto PDF comprimido).
 
+    def test_listado_dia_omite_ordenes_canceladas(self):
+        cancelada = SolicitudExamen.objects.create(
+            paciente=self.paciente, medico_interno=self.medico,
+            origen_solicitud="AMBULATORIO_CEHTA", estado="CANCELADO",
+        )
+        cancelada.tipos_examen.add(self.glu)
+        micro_cancelado = EstudioMicrobiologia.objects.create(
+            paciente=self.paciente, medico_interno=self.medico,
+            origen_solicitud="AMBULATORIO_CEHTA", estado="CANCELADO",
+            tipo_estudio="UROCULTIVO",
+        )
+        pdf, total = generar_listado_ordenes_dia_pdf_bytes(
+            parsear_items(
+                self._items(
+                    ("LAB_CLINICO", cancelada.pk),
+                    ("LAB_CLINICO", self.sol.pk),
+                    ("MICROBIOLOGIA", micro_cancelado.pk),
+                    ("MICROBIOLOGIA", self.uro.pk),
+                )
+            ),
+            fecha_label="03/10/2026",
+        )
+        self.assertEqual(total, 2)
+        self.assertTrue(pdf.startswith(b"%PDF"))
+
+        with self.assertRaises(ImpresionOrdenesError):
+            generar_listado_ordenes_dia_pdf_bytes(
+                parsear_items(self._items(("LAB_CLINICO", cancelada.pk))),
+                fecha_label="03/10/2026",
+            )
+
+    def test_api_listado_dia_omite_canceladas(self):
+        cancelada = SolicitudExamen.objects.create(
+            paciente=self.paciente2, medico_interno=self.medico,
+            origen_solicitud="AMBULATORIO_CEHTA", estado="CANCELADO",
+        )
+        self.client.force_authenticate(self.lab)
+        r = self.client.post(
+            URL_LISTADO,
+            {
+                "fecha": "2026-09-30",
+                "items": self._items(
+                    ("LAB_CLINICO", cancelada.pk),
+                    ("LAB_CLINICO", self.sol.pk),
+                ),
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.content)
+        self.assertTrue(r.content.startswith(b"%PDF"))
+
+        r_solo = self.client.post(
+            URL_LISTADO,
+            {"fecha": "2026-09-30", "items": self._items(("LAB_CLINICO", cancelada.pk))},
+            format="json",
+        )
+        self.assertEqual(r_solo.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_listado_dia_genera_pdf_con_orden_de_items(self):
         """Listado del día: índice visual en celda Pedido (sin columna # aparte)."""
         pdf, total = generar_listado_ordenes_dia_pdf_bytes(
