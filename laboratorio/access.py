@@ -81,6 +81,9 @@ def q_lectura_micro_medico(user, *, estudio_path: str = "") -> Q:
     Los pedidos de microbiología actuales se crean sin ``SolicitudExamen``
     (``crear_estudio_desde_pedido``); filtrar solo por la solicitud dejaba
     afuera todos esos estudios y el médico no veía los resultados.
+
+    El informe liberado no usa este filtro: el médico lo consulta desde
+    Laboratorio sobre cualquier estudio que puede abrir.
     """
     def field(name: str) -> str:
         return f"{estudio_path}__{name}" if estudio_path else name

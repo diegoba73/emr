@@ -373,8 +373,9 @@ const InformesMicrobiologiaPanel: React.FC<InformesMicrobiologiaPanelProps> = ({
                       />
                     ) : (
                       <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
-                        {(inf.texto || '').slice(0, 200)}
-                        {(inf.texto || '').length > 200 ? '…' : ''}
+                        {lecturasolo
+                          ? inf.texto || ''
+                          : `${(inf.texto || '').slice(0, 200)}${(inf.texto || '').length > 200 ? '…' : ''}`}
                       </Typography>
                     )}
                   </TableCell>

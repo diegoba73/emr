@@ -1870,11 +1870,14 @@ class InformeMicrobiologiaViewSet(viewsets.ModelViewSet):
                 )
             else:
                 qs = qs.filter(estado="VALIDADO", tipo="FINAL")
-            if role == "medico":
-                from laboratorio.access import filtrar_lectura_micro_medico
-
-                qs = filtrar_lectura_micro_medico(qs, user, estudio_path="estudio")
-            elif role not in ("laboratorio", "enfermeria") and role not in ROLES_SECRETARIA_ENTREGA_INFORME:
+            # El médico abre desde Laboratorio cualquier estudio liberado
+            # (el listado clínico no se limita al solicitante). El informe
+            # liberado sigue esa misma lectura, igual que el lab clínico.
+            if (
+                role != "medico"
+                and role not in ("laboratorio", "enfermeria")
+                and role not in ROLES_SECRETARIA_ENTREGA_INFORME
+            ):
                 return qs.none()
         return _apply_estudio_id_query_filter(qs, self.request)
 

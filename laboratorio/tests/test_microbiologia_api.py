@@ -1888,7 +1888,7 @@ class TestInformeMicrobiologiaAPI(TestCase):
         )
         self.assertEqual(r_list.status_code, status.HTTP_200_OK)
 
-    def test_medico_ajeno_no_lee(self):
+    def test_medico_ajeno_lee_informe_final_validado(self):
         self.client.force_authenticate(self.bio)
         r = self._post_informe(tipo="FINAL", texto="x")
         iid = r.json()["id"]
@@ -1901,7 +1901,15 @@ class TestInformeMicrobiologiaAPI(TestCase):
         self.client.post(f"/api/lab/microbiologia/informes/{iid}/validar/", {}, format="json")
         self.client.force_authenticate(self.med_user_otro)
         r2 = self.client.get(f"/api/lab/microbiologia/informes/{iid}/")
-        self.assertEqual(r2.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(r2.status_code, status.HTTP_200_OK, r2.content)
+        self.assertTrue(r2.json().get("contenido_visible"))
+        self.assertIn("Texto.", r2.json().get("texto") or "")
+        r_list = self.client.get(
+            f"/api/lab/microbiologia/informes/?estudio_id={self.ctx['estudio'].pk}"
+        )
+        self.assertEqual(r_list.status_code, status.HTTP_200_OK)
+        results = r_list.json().get("results", r_list.json())
+        self.assertEqual([row["id"] for row in results], [iid])
 
     def test_paciente_bloqueado(self):
         self.client.force_authenticate(self.pac_u)

@@ -101,4 +101,18 @@ class TestMedicoLeeMicroSinSolicitud(TestCase):
         self.client.force_authenticate(self.otro_user)
         self.assertEqual(self._ids("siembras"), [])
         self.assertEqual(self._ids("aislados"), [])
-        self.assertEqual(self._ids("informes"), [])
+        # El informe liberado se consulta desde Laboratorio aunque el médico
+        # no sea el solicitante ni tenga vínculo clínico con el paciente.
+        self.assertEqual(self._ids("informes"), [self.informe.pk])
+        r = self.client.get(f"{BASE}/informes/{self.informe.pk}/")
+        self.assertEqual(r.status_code, status.HTTP_200_OK)
+        self.assertIn("Final OK", r.json().get("texto") or "")
+
+    def test_medico_ajeno_no_lee_informe_en_borrador(self):
+        borrador = InformeMicrobiologia.objects.create(
+            estudio=self.estudio, tipo="PRELIMINAR", estado="BORRADOR", texto="Pendiente"
+        )
+        self.client.force_authenticate(self.otro_user)
+        self.assertEqual(self._ids("informes"), [self.informe.pk])
+        r = self.client.get(f"{BASE}/informes/{borrador.pk}/")
+        self.assertEqual(r.status_code, status.HTTP_404_NOT_FOUND)
