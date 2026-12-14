@@ -316,7 +316,11 @@ const OrdenLimsDetalle: React.FC = () => {
   const cancelada = e === 'CANCELADO';
   const listaParaValidar = ordenListaParaValidar(e, resultadosCompletos);
   const puedeEnviarInforme = ordenPuedeEnviarInforme(e) && progreso.conValor > 0;
-  const informeEnviado = Boolean(orden.fecha_informe_enviado);
+  const ultimoEnvio = orden.tipo_ultimo_informe_enviado === 'PARCIAL'
+    ? 'Último envío parcial'
+    : orden.tipo_ultimo_informe_enviado === 'DEFINITIVO'
+      ? 'Último envío definitivo'
+      : 'Envío previo sin tipo registrado';
   const osPermiteValidar = ordenPuedeValidarObraSocial(orden);
   const bloqueoObraSocial = !osPermiteValidar && e !== 'FINALIZADO' && !cancelada;
   const tubosPendientesRecepcion = orden.tubos_pendientes_recepcion || [];
@@ -409,8 +413,8 @@ const OrdenLimsDetalle: React.FC = () => {
             variant="outlined"
           />
         )}
-        {informeEnviado && (
-          <Chip size="small" label="Informe enviado" color="info" variant="outlined" />
+        {orden.fecha_informe_enviado && (
+          <Chip size="small" label={ultimoEnvio} color="info" variant="outlined" />
         )}
         {finalizada && validadorInfo?.validado_por_nombre && (
           <Chip

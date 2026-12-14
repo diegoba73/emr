@@ -64,10 +64,34 @@ const EnviarInformeOrdenDialog: React.FC<EnviarInformeOrdenDialogProps> = ({
 
   const algunoSeleccionado =
     emailPaciente || whatsappPaciente || emailMedico || whatsappMedico;
+  const soloWhatsappParcial = ordenParcial && !emailPaciente && !emailMedico;
+  const accion = soloWhatsappParcial
+    ? 'Preparar PDF para WhatsApp'
+    : ordenParcial ? 'Enviar parcial' : 'Enviar informe';
 
   const cerrarTrasExito = (resultado: SolicitudExamenLims) => {
     onSuccess(resultado);
     onClose();
+  };
+
+  const descargarParaChat = async (resultado: EnviarInformeOrdenResponse) => {
+    try {
+      await downloadInformeLimsPdf(
+        resultado.id,
+        resultado.estado === 'INFORMADO_PARCIAL' ? 'INFORMADO_PARCIAL' : 'FINALIZADO'
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const reintentarDescarga = async () => {
+    if (!pasoWhatsapp || sending) return;
+    setSending(true);
+    const pdfDescargado = await descargarParaChat(pasoWhatsapp.resultado);
+    setPasoWhatsapp({ ...pasoWhatsapp, pdfDescargado });
+    setSending(false);
   };
 
   const handleEnviar = async () => {
@@ -84,6 +108,7 @@ const EnviarInformeOrdenDialog: React.FC<EnviarInformeOrdenDialogProps> = ({
     setSending(true);
     try {
       const res = await postEnviarInformeOrden(orden.id, {
+        estado_esperado: ordenParcial ? 'INFORMADO_PARCIAL' : 'FINALIZADO',
         email: emailPaciente,
         whatsapp: whatsappPaciente,
         email_medico: emailMedico,
@@ -125,13 +150,7 @@ const EnviarInformeOrdenDialog: React.FC<EnviarInformeOrdenDialogProps> = ({
       (envio?.advertencias || []).forEach((w) => toast(w, { icon: 'ℹ️', duration: 5000 }));
 
       if (necesitaPasoManual) {
-        let pdfDescargado = false;
-        try {
-          await downloadInformeLimsPdf(orden.id);
-          pdfDescargado = true;
-        } catch {
-          /* el operador puede descargar desde la orden */
-        }
+        const pdfDescargado = await descargarParaChat(res);
         setPasoWhatsapp({ enlaces: enlacesFallback, pdfDescargado, resultado: res });
         return;
       }
@@ -160,10 +179,23 @@ const EnviarInformeOrdenDialog: React.FC<EnviarInformeOrdenDialogProps> = ({
       </DialogTitle>
       <DialogContent>
         {pasoWhatsapp ? (
-          <WhatsAppAbrirChatsStep
-            enlaces={pasoWhatsapp.enlaces}
-            pdfDescargado={pasoWhatsapp.pdfDescargado}
-          />
+          pasoWhatsapp.resultado.estado === 'INFORMADO_PARCIAL' && !pasoWhatsapp.pdfDescargado ? (
+            <>
+              <Alert severity="error" sx={{ mb: 2 }}>
+                No se pudo descargar el PDF parcial. Reintentá la descarga antes de abrir WhatsApp.
+                Si la orden cambió, cerrá este diálogo y volvé a abrir la orden.
+              </Alert>
+              <Button onClick={reintentarDescarga} disabled={sending}>
+                {sending ? 'Descargando…' : 'Reintentar descarga del PDF'}
+              </Button>
+            </>
+          ) : (
+            <WhatsAppAbrirChatsStep
+              enlaces={pasoWhatsapp.enlaces}
+              pdfDescargado={pasoWhatsapp.pdfDescargado}
+              adjuntarParcial={pasoWhatsapp.resultado.estado === 'INFORMADO_PARCIAL'}
+            />
+          )
         ) : (
           <>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -172,8 +204,8 @@ const EnviarInformeOrdenDialog: React.FC<EnviarInformeOrdenDialogProps> = ({
             </Typography>
             {ordenParcial && (
               <Alert severity="warning" sx={{ mb: 2 }}>
-                Se enviará el <strong>informe parcial</strong> (PDF con leyenda). Al validar el
-                definitivo, este avance deja de estar vigente.
+                El <strong>informe parcial</strong> se comparte solo como PDF, sin enlace.
+                Cuando esté validado, enviá el definitivo por separado.
               </Alert>
             )}
             {!puedeEnviarAhora && (
@@ -283,17 +315,18 @@ const EnviarInformeOrdenDialog: React.FC<EnviarInformeOrdenDialogProps> = ({
               />
             </Box>
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 2 }}>
-          El correo se envía solo. WhatsApp no: después te pedimos que abras el chat y pulses
-          Enviar. En esta PC (localhost) el mensaje no lleva link — adjuntá el PDF descargado.
-          En el servidor público sí se incluye el enlace.
+              El correo incluye el PDF adjunto.{' '}
+              {ordenParcial
+                ? 'Para WhatsApp se descarga el PDF. Adjuntalo manualmente en cada chat.'
+                : 'El enlace del informe definitivo no vence. Si se abre WhatsApp, confirmá el envío en el chat.'}
             </Typography>
           </>
         )}
       </DialogContent>
       <DialogActions>
         {pasoWhatsapp ? (
-          <Button variant="contained" onClick={() => cerrarTrasExito(pasoWhatsapp.resultado)}>
-            Listo
+          <Button variant="contained" disabled={sending} onClick={() => cerrarTrasExito(pasoWhatsapp.resultado)}>
+            Cerrar
           </Button>
         ) : (
           <>
@@ -306,11 +339,7 @@ const EnviarInformeOrdenDialog: React.FC<EnviarInformeOrdenDialogProps> = ({
               onClick={handleEnviar}
               disabled={sending || !algunoSeleccionado || !puedeEnviarAhora}
             >
-              {sending
-                ? 'Enviando…'
-                : ordenParcial
-                  ? 'Enviar parcial'
-                  : 'Enviar informe'}
+              {sending ? (soloWhatsappParcial ? 'Preparando PDF…' : 'Enviando…') : accion}
             </Button>
           </>
         )}

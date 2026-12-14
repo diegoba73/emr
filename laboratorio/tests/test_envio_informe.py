@@ -1,13 +1,18 @@
 """Tests envío de informes LIMS (email / WhatsApp)."""
 from unittest.mock import MagicMock, patch
+from urllib.parse import unquote
 
 import pytest
+from django.core import mail
+from django.utils import timezone
 from django.test import override_settings
 from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from auditoria.models import AuditEvent
 from laboratorio.informe_entrega_token import (
+    asignar_token_entrega,
     crear_token_entrega_informe,
     verificar_token_entrega_informe,
 )
@@ -198,6 +203,167 @@ class TestEnvioInformeAPI(APITestCase):
         self.assertTrue(r.json()["envio"]["email_enviado"])
         self.assertTrue(r.json()["envio"]["email_adjunto_pdf"])
         mock_send.assert_called_once()
+
+    @override_settings(
+        PUBLIC_API_BASE_URL="https://lab.example.com",
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    )
+    @patch("laboratorio.services_envio_informe._intentar_twilio_whatsapp")
+    def test_parcial_pdf_sin_enlace_para_ambos_destinatarios(self, twilio):
+        self.medico.user = User.objects.create_user(
+            username="med_parcial", email="med-parcial@example.com", rol="medico",
+            telefono="01166667777",
+        )
+        self.medico.save(update_fields=["user"])
+        sol = self._sol_parcial()
+        with self.captureOnCommitCallbacks(execute=True):
+            r = self.client.post(
+                f"/api/lab/solicitudes/{sol.pk}/enviar-informe/",
+                {"email": True, "whatsapp": True, "email_medico": True,
+                 "whatsapp_medico": True, "estado_esperado": "INFORMADO_PARCIAL"},
+                format="json",
+            )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["tipo_ultimo_informe_enviado"], "PARCIAL")
+        envio = r.data["envio"]
+        self.assertIsNone(envio["informe_enlace_descarga"])
+        self.assertFalse(envio["whatsapp_enviado"])
+        self.assertFalse(envio["whatsapp_pdf_adjunto"])
+        twilio.assert_not_called()
+        self.assertEqual(len(mail.outbox), 2)
+        for msg in mail.outbox:
+            self.assertIn("INFORME PARCIAL", msg.body)
+            self.assertNotIn("https://", msg.body)
+            self.assertEqual(len(msg.attachments), 1)
+            self.assertTrue(msg.attachments[0][1].startswith(b"%PDF"))
+        self.assertEqual({e["rol"] for e in envio["whatsapp_enlaces"]}, {"paciente", "medico"})
+        for item in envio["whatsapp_enlaces"]:
+            texto = unquote(item["enlace"].split("?text=")[1])
+            self.assertIn("INFORME PARCIAL", texto)
+            self.assertNotIn("http", texto)
+        sol.refresh_from_db()
+        self.assertIsNone(sol.informe_entrega_token)
+        self.assertFalse(sol.informe_enviado_whatsapp)
+        self.assertTrue(sol.informe_enviado_email)
+        evento = AuditEvent.objects.get(entity_id=str(sol.pk), metadata__accion="enviar_informe")
+        self.assertEqual(evento.metadata["tipo_informe"], "PARCIAL")
+        self.assertNotIn("email_destinos", evento.metadata)
+        self.assertNotIn("@", str(evento.metadata))
+        # La validación posterior no convierte el envío en definitivo.
+        sol.estado = "FINALIZADO"
+        sol.save(update_fields=["estado"])
+        detalle = self.client.get(f"/api/lab/solicitudes/{sol.pk}/")
+        self.assertEqual(detalle.data["tipo_ultimo_informe_enviado"], "PARCIAL")
+
+    @override_settings(PUBLIC_API_BASE_URL="https://lab.example.com")
+    @patch("laboratorio.services_envio_informe._intentar_twilio_whatsapp")
+    def test_whatsapp_parcial_manual_preserva_enlace_historico_sin_compartirlo(self, twilio):
+        sol = self._sol_parcial()
+        previo = asignar_token_entrega(sol)
+        expira = timezone.now()
+        sol.informe_entrega_token_expira = expira
+        sol.save(update_fields=["informe_entrega_token", "informe_entrega_token_expira"])
+        with self.captureOnCommitCallbacks(execute=True):
+            r = self.client.post(
+                f"/api/lab/solicitudes/{sol.pk}/enviar-informe/", {"whatsapp": True}, format="json",
+            )
+        self.assertEqual(r.status_code, 200)
+        twilio.assert_not_called()
+        self.assertIsNone(r.data["envio"]["informe_enlace_descarga"])
+        self.assertNotIn(previo, str(r.data))
+        self.assertNotIn("informe-entrega", str(r.data))
+        self.assertIsNone(r.data["tipo_ultimo_informe_enviado"])
+        sol.refresh_from_db()
+        self.assertIsNone(sol.fecha_informe_enviado)
+        self.assertFalse(sol.informe_enviado_whatsapp)
+        self.assertEqual(sol.informe_entrega_token, previo)
+        self.assertEqual(sol.informe_entrega_token_expira, expira)
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_id=str(sol.pk), metadata__accion="preparar_whatsapp_informe",
+            metadata__tipo_informe="PARCIAL",
+        ).exists())
+        self.assertEqual(self.client.get(f"/api/lab/solicitudes/informe-entrega/{previo}/").status_code, 404)
+
+    @override_settings(PUBLIC_API_BASE_URL="https://lab.example.com")
+    @patch("laboratorio.services_envio_informe._intentar_twilio_whatsapp", return_value=(False, None))
+    @patch("laboratorio.services_envio_informe.EmailMessage.send", return_value=1)
+    def test_definitivo_reutiliza_link_permanente_y_distingue_envio(self, correo, twilio):
+        from datetime import timedelta
+
+        sol = self._sol_finalizada()
+        sol.fecha_informe_enviado = timezone.now() - timedelta(days=7)
+        sol.save(update_fields=["fecha_informe_enviado"])
+        ruta = f"/api/lab/solicitudes/{sol.pk}/"
+        self.assertIsNone(self.client.get(ruta).data["tipo_ultimo_informe_enviado"])
+        with self.captureOnCommitCallbacks(execute=True):
+            r = self.client.post(ruta + "enviar-informe/", {"email": True}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["tipo_ultimo_informe_enviado"], "DEFINITIVO")
+        url = r.data["envio"]["informe_enlace_descarga"]
+        sol.refresh_from_db()
+        self.assertIn(sol.informe_entrega_token, url)
+        self.assertIsNone(sol.informe_entrega_token_expira)
+        with self.captureOnCommitCallbacks(execute=True):
+            segundo = self.client.post(ruta + "enviar-informe/", {"whatsapp": True}, format="json")
+        self.assertEqual(segundo.data["envio"]["informe_enlace_descarga"], url)
+        self.assertIn(url, unquote(segundo.data["envio"]["whatsapp_enlace"]))
+        self.assertEqual(self.client.get(ruta).data["tipo_ultimo_informe_enviado"], "DEFINITIVO")
+        self.client.force_authenticate(user=None)
+        futuro = timezone.now() + timedelta(days=3650)
+        with patch("django.utils.timezone.now", return_value=futuro):
+            r = self.client.get(f"/api/lab/solicitudes/informe-entrega/{sol.informe_entrega_token}/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], "application/pdf")
+
+    @patch("laboratorio.views.enviar_informe_solicitud")
+    def test_permiso_de_objeto_antes_de_emitir(self, enviar):
+        sol = self._sol_parcial()
+        secretaria = User.objects.create_user(username="sec_parcial", rol="secretaria")
+        self.client.force_authenticate(user=secretaria)
+        r = self.client.post(
+            f"/api/lab/solicitudes/{sol.pk}/enviar-informe/",
+            {"email": True, "whatsapp": True}, format="json",
+        )
+        self.assertEqual(r.status_code, 403)
+        enviar.assert_not_called()
+
+    @patch("laboratorio.views.enviar_informe_solicitud")
+    def test_estado_esperado_impide_cambiar_de_informe_entre_pasos(self, enviar):
+        sol = self._sol_finalizada()
+        ruta = f"/api/lab/solicitudes/{sol.pk}/"
+        r = self.client.post(ruta + "enviar-informe/", {
+            "whatsapp": True, "estado_esperado": "INFORMADO_PARCIAL",
+        }, format="json")
+        self.assertEqual(r.status_code, 409)
+        enviar.assert_not_called()
+        self.assertEqual(self.client.get(
+            ruta + "informe-pdf/?estado_esperado=INFORMADO_PARCIAL"
+        ).status_code, 409)
+        self.assertEqual(self.client.get(
+            ruta + "informe-pdf/?estado_esperado=FINALIZADO"
+        ).status_code, 200)
+
+    @patch("laboratorio.services_envio_informe.EmailMessage.send", return_value=0)
+    def test_correo_sin_aceptacion_no_marca_envio(self, correo):
+        sol = self._sol_parcial()
+        r = self.client.post(
+            f"/api/lab/solicitudes/{sol.pk}/enviar-informe/", {"email": True}, format="json",
+        )
+        self.assertEqual(r.status_code, 400)
+        correo.assert_called_once()
+        sol.refresh_from_db()
+        self.assertIsNone(sol.fecha_informe_enviado)
+        self.assertFalse(sol.informe_enviado_email)
+
+    @patch("laboratorio.views.enviar_informe_solicitud")
+    def test_filtro_de_orden_excluida_no_envia(self, enviar):
+        sol = self._sol_parcial()
+        r = self.client.post(
+            f"/api/lab/solicitudes/{sol.pk}/enviar-informe/?fecha_muestra=2000-01-01",
+            {"email": True}, format="json",
+        )
+        self.assertEqual(r.status_code, 404)
+        enviar.assert_not_called()
 
     @patch("laboratorio.services_envio_informe.EmailMessage.send", return_value=1)
     def test_enviar_email_medico_solicitante(self, mock_send):

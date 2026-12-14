@@ -6,6 +6,7 @@ import logging
 from django.http import HttpResponse
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
+from rest_framework.exceptions import APIException
 from laboratorio.entrega_publica_http import cabeceras_entrega_publica
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -1232,11 +1233,22 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
         ser.is_valid(raise_exception=True)
         try:
             with transaction.atomic():
+                # Algunos filtros agregan DISTINCT, incompatible con FOR UPDATE
+                # en PostgreSQL. Limitar el bloqueo a la fila de la orden.
+                permitidas = self.filter_queryset(self.get_queryset()).values('pk')
                 solicitud = (
-                    SolicitudExamen.objects.select_for_update(of=('self',))
+                    SolicitudExamen.objects.filter(pk__in=permitidas)
+                    .select_for_update(of=('self',))
                     .select_related('paciente', 'medico_interno', 'medico_interno__user')
                     .get(pk=pk)
                 )
+                self.check_object_permissions(request, solicitud)
+                esperado = ser.validated_data.get('estado_esperado')
+                if esperado and solicitud.estado != esperado:
+                    return Response(
+                        {'error': 'Cambió el estado del informe. Volvé a abrir la orden.'},
+                        status=status.HTTP_409_CONFLICT,
+                    )
                 public_base = request.build_absolute_uri('/').rstrip('/')
                 resultado = enviar_informe_solicitud(
                     solicitud,
@@ -1252,6 +1264,8 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
             return Response(status=status.HTTP_404_NOT_FOUND)
         except EnvioInformeError as exc:
             return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except APIException:
+            raise
         except Exception:
             logger.error("Error enviando informe LIMS", exc_info=True)
             return Response(
@@ -1259,8 +1273,12 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        solicitud = self.get_object()
         data = self.get_serializer(solicitud).data
+        if resultado.email_enviado or resultado.whatsapp_enviado:
+            # La transacción exterior puede tener pendiente el evento on_commit.
+            data['tipo_ultimo_informe_enviado'] = (
+                'PARCIAL' if solicitud.estado == 'INFORMADO_PARCIAL' else 'DEFINITIVO'
+            )
         data['envio'] = {
             'email_enviado': resultado.email_enviado,
             'email_destino': resultado.email_destino,
@@ -1517,12 +1535,30 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
         return Response(self.get_serializer(solicitud).data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=['get'], url_path='informe-pdf')
+    @transaction.atomic
     def informe_pdf(self, request, pk=None):
         """
         Descarga informe LIMS básico en PDF (generado en memoria).
         No modifica estado ni persiste archivos.
         """
         solicitud = self.get_object()
+        esperado = request.query_params.get('estado_esperado')
+        if esperado is not None:
+            if esperado not in ('INFORMADO_PARCIAL', 'FINALIZADO'):
+                return Response(
+                    {'error': 'Estado de informe inválido.'}, status=status.HTTP_400_BAD_REQUEST,
+                )
+            # La descarga manual se pide después del POST. No adjuntar otro tipo
+            # de informe si la orden cambió durante ese intervalo.
+            estado = (
+                SolicitudExamen.objects.select_for_update()
+                .filter(pk=solicitud.pk).values_list('estado', flat=True).first()
+            )
+            if estado != esperado or estado != solicitud.estado:
+                return Response(
+                    {'error': 'Cambió el estado del informe. Volvé a abrir la orden.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
         role = get_normalized_role(request.user)
         if request.user.is_superuser:
             role = 'admin'

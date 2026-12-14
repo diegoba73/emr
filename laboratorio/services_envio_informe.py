@@ -15,7 +15,7 @@ from django.conf import settings
 from django.core.mail import EmailMessage
 from django.utils import timezone
 
-from auditoria.audit_service import log_update
+from auditoria.audit_service import log_event, log_update
 from auditoria.snapshot import safe_model_snapshot
 from core.telefonos import normalize_whatsapp_phone
 from laboratorio.informe_entrega_token import (
@@ -110,41 +110,37 @@ def _mensaje_whatsapp_con_enlace(intro: str, enlace: str | None, fallback: str) 
     return f"{intro} {fallback}"
 
 
+_MENSAJE_WHATSAPP_PARCIAL = (
+    "Hola, le adjuntamos el INFORME PARCIAL de laboratorio. "
+    "Aún quedan resultados pendientes de completar o validar."
+)
+
+
 def _mensaje_whatsapp_paciente(solicitud: SolicitudExamen, enlace_descarga: str | None) -> str:
+    if solicitud.estado == "INFORMADO_PARCIAL":
+        return _MENSAJE_WHATSAPP_PARCIAL
     numero = solicitud.numero or f"#{solicitud.pk}"
-    es_parcial = getattr(solicitud, "estado", None) == "INFORMADO_PARCIAL"
-    if es_parcial:
-        intro = (
-            f"Hola, le enviamos el INFORME PARCIAL de laboratorio con los resultados "
-            f"de su orden {numero}. Aún faltan determinaciones; no es el informe definitivo."
-        )
-    else:
-        intro = (
-            f"Hola, le enviamos el informe de laboratorio con los resultados "
-            f"de su orden {numero}."
-        )
+    intro = (
+        f"Hola, le enviamos el informe de laboratorio con los resultados "
+        f"de su orden {numero}."
+    )
     return _mensaje_whatsapp_con_enlace(
         intro, enlace_descarga, "Puede solicitarlo en la institución."
     )
 
 
 def _mensaje_whatsapp_medico(solicitud: SolicitudExamen, enlace_descarga: str | None) -> str:
+    if solicitud.estado == "INFORMADO_PARCIAL":
+        return _MENSAJE_WHATSAPP_PARCIAL
     numero = solicitud.numero or f"#{solicitud.pk}"
     paciente_nombre = ""
     if solicitud.paciente_id:
         paciente_nombre = getattr(solicitud.paciente, "nombre_completo", "") or ""
-    es_parcial = getattr(solicitud, "estado", None) == "INFORMADO_PARCIAL"
     del_paciente = f" del paciente {paciente_nombre}" if paciente_nombre else ""
-    if es_parcial:
-        intro = (
-            f"Hola, le enviamos el INFORME PARCIAL de laboratorio con los resultados "
-            f"de la orden {numero}{del_paciente}. Aún incompleto; no es el informe definitivo."
-        )
-    else:
-        intro = (
-            f"Hola, le enviamos el informe de laboratorio con los resultados "
-            f"de la orden {numero}{del_paciente}."
-        )
+    intro = (
+        f"Hola, le enviamos el informe de laboratorio con los resultados "
+        f"de la orden {numero}{del_paciente}."
+    )
     return _mensaje_whatsapp_con_enlace(
         intro, enlace_descarga, "Puede consultarlo en el sistema."
     )
@@ -238,7 +234,7 @@ def _enviar_email_pdf(
             "ATENCIÓN: este es un INFORME PARCIAL. Faltan determinaciones o la orden "
             "aún no fue validada. No reemplaza el informe definitivo.\n\n"
         )
-    if enlace_descarga:
+    elif enlace_descarga:
         cuerpo += f"También puede descargarlo desde: {enlace_descarga}\n\n"
     cuerpo += "Mensaje generado por el sistema de laboratorio."
     msg = EmailMessage(
@@ -249,7 +245,7 @@ def _enviar_email_pdf(
     )
     msg.attach(filename, pdf_bytes, "application/pdf")
     try:
-        msg.send(fail_silently=False)
+        aceptado = msg.send(fail_silently=False)
     except (TimeoutError, socket.timeout) as exc:
         logger.exception("Timeout enviando email informe LIMS")
         raise EnvioInformeError(
@@ -272,6 +268,8 @@ def _enviar_email_pdf(
         raise EnvioInformeError(
             "No se pudo enviar el correo. Verifique la configuración SMTP del servidor."
         ) from exc
+    if not aceptado:
+        raise EnvioInformeError("El servidor de correo no aceptó el envío del informe.")
 
 
 def enviar_informe_solicitud(
@@ -304,12 +302,17 @@ def enviar_informe_solicitud(
         )
 
     paciente = solicitud.paciente
+    es_parcial = solicitud.estado == "INFORMADO_PARCIAL"
     role = _role_operacion(actor)
-    pdf_bytes = generar_informe_lims_pdf_bytes(solicitud, role=role)
+    # En WhatsApp manual el navegador descarga el PDF por la ruta autenticada.
+    pdf_bytes = generar_informe_lims_pdf_bytes(solicitud, role=role) if (
+        enviar_email or enviar_email_medico or not es_parcial
+    ) else None
     filename = nombre_archivo_pdf_seguro(solicitud.pk)
     resultado = ResultadoEnvioInforme()
 
-    base_url = resolver_base_url_publica(public_base_url=public_base_url)
+    # El enlace apunta a la orden, nunca a una versión parcial del PDF.
+    base_url = "" if es_parcial else resolver_base_url_publica(public_base_url=public_base_url)
     if base_url:
         # Reutilizar token si existe: el enlace compartido no debe rotar ni caducar.
         asignar_token_entrega(solicitud, renovar=False)
@@ -319,7 +322,7 @@ def enviar_informe_solicitud(
     resultado.informe_enlace_descarga = enlace_descarga
     enlace_wa = url_alcanzable_por_destinatario(enlace_descarga)
 
-    if not base_url:
+    if not es_parcial and not base_url:
         resultado.advertencias.append(
             "PUBLIC_API_BASE_URL no configurada: el mensaje de WhatsApp no incluirá "
             "un enlace de descarga. Se abre el chat y se descarga el PDF para adjuntarlo."
@@ -336,7 +339,7 @@ def enviar_informe_solicitud(
     medico_nombre, medico_email, medico_tel_raw = _medico_contacto(solicitud)
 
     # --- Email paciente ---
-    if enviar_email:
+    if enviar_email and pdf_bytes is not None:
         destino = (paciente.email or "").strip()
         if not destino:
             resultado.advertencias.append("El paciente no tiene email registrado.")
@@ -356,7 +359,7 @@ def enviar_informe_solicitud(
             update_fields.append("informe_enviado_email")
 
     # --- Email médico ---
-    if enviar_email_medico:
+    if enviar_email_medico and pdf_bytes is not None:
         if not solicitud.medico_interno_id:
             resultado.advertencias.append(
                 "La orden no tiene médico interno: no se puede enviar al solicitante."
@@ -396,11 +399,14 @@ def enviar_informe_solicitud(
             resultado.advertencias.append(sin_tel_msg)
             return
         media_url = enlace_wa
-        enviado_api, error_api = _intentar_twilio_whatsapp(
-            telefono,
-            mensaje,
-            media_url=media_url,
-        )
+        # Twilio obtiene el adjunto por URL pública. El parcial requiere adjunto manual.
+        enviado_api, error_api = False, None
+        if not es_parcial:
+            enviado_api, error_api = _intentar_twilio_whatsapp(
+                telefono,
+                mensaje,
+                media_url=media_url,
+            )
         enlace = _enlace_whatsapp_web(telefono, mensaje)
         resultado.whatsapp_enlaces.append(
             {"rol": rol, "telefono": telefono, "enlace": enlace}
@@ -419,7 +425,7 @@ def enviar_informe_solicitud(
                 resultado.advertencias.append(
                     f"WhatsApp ({rol}) enviado solo como texto (sin URL pública para el PDF)."
                 )
-        else:
+        elif not es_parcial:
             if error_api and error_api not in resultado.advertencias:
                 resultado.advertencias.append(error_api)
             resultado.advertencias.append(
@@ -451,48 +457,53 @@ def enviar_informe_solicitud(
                 ),
             )
 
-    if resultado.email_enviado or resultado.whatsapp_enviado:
+    enviado = resultado.email_enviado or resultado.whatsapp_enviado
+    if not enviado and not resultado.whatsapp_enlaces:
+        raise EnvioInformeError(
+            " ".join(resultado.advertencias)
+            or "No hay datos de contacto del paciente ni del médico para enviar el informe."
+        )
+
+    if enviado:
         solicitud.fecha_informe_enviado = timezone.now()
         update_fields.append("fecha_informe_enviado")
         if actor and getattr(actor, "pk", None):
             solicitud.informe_enviado_por = actor
             update_fields.append("informe_enviado_por")
 
-    if solicitud.informe_entrega_token:
+    if enlace_descarga:
         update_fields.extend(
             ["informe_entrega_token", "informe_entrega_token_expira"]
         )
 
     if update_fields:
         solicitud.save(update_fields=list(dict.fromkeys(update_fields)))
+    metadata = {
+        "accion": "enviar_informe" if enviado else "preparar_whatsapp_informe",
+        "tipo_informe": "PARCIAL" if es_parcial else "DEFINITIVO",
+        "view": view,
+        "email": resultado.email_enviado,
+        "cantidad_destinos_email": len(resultado.email_destinos),
+        "email_adjunto_pdf": resultado.email_adjunto_pdf,
+        "whatsapp": resultado.whatsapp_enviado,
+        "whatsapp_pdf_adjunto": resultado.whatsapp_pdf_adjunto,
+        "whatsapp_roles": [e["rol"] for e in resultado.whatsapp_enlaces],
+        "solicitud_id": solicitud.pk,
+    }
+    if enviado:
+        metadata["fecha_envio"] = solicitud.fecha_informe_enviado.isoformat()
+    if update_fields:
         log_update(
             actor=actor,
             entity=solicitud,
             before=before,
             module="laboratorio",
-            metadata={
-                "accion": "enviar_informe",
-                "view": view,
-                "email": resultado.email_enviado,
-                "email_adjunto_pdf": resultado.email_adjunto_pdf,
-                "email_destinos": resultado.email_destinos,
-                "whatsapp": resultado.whatsapp_enviado,
-                "whatsapp_pdf_adjunto": resultado.whatsapp_pdf_adjunto,
-                "whatsapp_roles": [e.get("rol") for e in resultado.whatsapp_enlaces],
-                "solicitud_id": solicitud.pk,
-            },
+            metadata=metadata,
         )
-
-    tiene_fallback_wa = bool(resultado.whatsapp_enlaces)
-    if (
-        not resultado.email_enviado
-        and not resultado.whatsapp_enviado
-        and not tiene_fallback_wa
-    ):
-        if resultado.advertencias:
-            raise EnvioInformeError(" ".join(resultado.advertencias))
-        raise EnvioInformeError(
-            "No hay datos de contacto del paciente ni del médico para enviar el informe."
+    else:
+        log_event(
+            action="UPDATE", actor=actor, entity=solicitud, module="laboratorio",
+            entity_repr=f"laboratorio.SolicitudExamen:{solicitud.pk}", metadata=metadata,
         )
 
     return resultado

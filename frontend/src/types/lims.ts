@@ -289,6 +289,7 @@ export interface SolicitudExamenLims {
   fecha_entrega_prometida?: string | null;
   observaciones?: string;
   fecha_informe_enviado?: string | null;
+  tipo_ultimo_informe_enviado?: 'PARCIAL' | 'DEFINITIVO' | null;
   informe_enviado_email?: boolean;
   informe_enviado_whatsapp?: boolean;
   fecha_cancelacion?: string | null;

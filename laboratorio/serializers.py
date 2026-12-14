@@ -7,6 +7,7 @@ from decimal import Decimal
 from rest_framework import serializers
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Q
 from .models import (
     TipoMuestra,
     TipoExamen,
@@ -572,6 +573,7 @@ class SolicitudExamenSerializer(serializers.ModelSerializer):
     Incluye paciente (nombre, dni), medico (lógica híbrida), y resultados (nested many=True).
     """
     paciente_nombre = serializers.SerializerMethodField()
+    tipo_ultimo_informe_enviado = serializers.SerializerMethodField()
     paciente_dni = serializers.CharField(
         source='paciente.dni',
         read_only=True,
@@ -703,6 +705,7 @@ class SolicitudExamenSerializer(serializers.ModelSerializer):
             'fecha_entrega_prometida',
             'observaciones',
             'fecha_informe_enviado',
+            'tipo_ultimo_informe_enviado',
             'informe_enviado_email',
             'informe_enviado_whatsapp',
             'fecha_cancelacion',
@@ -784,10 +787,28 @@ class SolicitudExamenSerializer(serializers.ModelSerializer):
         es_listado = getattr(view, 'action', None) == 'list' or getattr(self, 'parent', None)
         if es_listado:
             fields.pop('resultados', None)
+            fields.pop('tipo_ultimo_informe_enviado', None)
             fields.pop('derivaciones_resumen', None)
             fields.pop('paneles_resumen', None)
             fields.pop('orden_grupos_informe', None)
         return fields
+
+    def get_tipo_ultimo_informe_enviado(self, obj):
+        # La orden puede haberse validado o reabierto desde el último envío.
+        # Para envíos históricos sin evidencia específica devolvemos null.
+        if not obj.fecha_informe_enviado:
+            return None
+        from auditoria.models import AuditEvent
+
+        tipo = AuditEvent.objects.filter(
+            module='laboratorio', action='UPDATE', success=True,
+            entity_type=SolicitudExamen._meta.label, entity_id=str(obj.pk),
+            metadata__accion='enviar_informe',
+            metadata__fecha_envio=obj.fecha_informe_enviado.isoformat(),
+        ).filter(
+            Q(metadata__email=True) | Q(metadata__whatsapp=True)
+        ).values_list('metadata__tipo_informe', flat=True).first()
+        return tipo if tipo in ('PARCIAL', 'DEFINITIVO') else None
 
     def validate(self, attrs):
         if 'fecha_programada_toma' in attrs and self.instance is not None:
@@ -1977,6 +1998,9 @@ class EnviarInformeOrdenSerializer(serializers.Serializer):
     whatsapp = serializers.BooleanField(required=False, default=False)
     email_medico = serializers.BooleanField(required=False, default=False)
     whatsapp_medico = serializers.BooleanField(required=False, default=False)
+    estado_esperado = serializers.ChoiceField(
+        choices=('INFORMADO_PARCIAL', 'FINALIZADO'), required=False,
+    )
 
     def validate(self, attrs):
         if not (
