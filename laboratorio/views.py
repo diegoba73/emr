@@ -175,8 +175,23 @@ class TipoExamenViewSet(viewsets.ModelViewSet):
         )
 
     def perform_update(self, serializer):
+        from laboratorio.resultados_clinicos import (
+            CAMPOS_REFERENCIA_TIPO_EXAMEN,
+            referencias_tipo_examen_cambiaron,
+            refrescar_snapshots_resultados_no_validados,
+        )
+
         before = safe_model_snapshot(serializer.instance)
-        instance = serializer.save()
+        refs_antes = {
+            campo: getattr(serializer.instance, campo, None)
+            for campo in CAMPOS_REFERENCIA_TIPO_EXAMEN
+        }
+        with transaction.atomic():
+            instance = serializer.save()
+            resultados_refrescados = 0
+            if referencias_tipo_examen_cambiaron(refs_antes, instance):
+                # Pendientes de validar toman el rango nuevo; validados conservan el informado.
+                resultados_refrescados = refrescar_snapshots_resultados_no_validados(instance)
         log_update(
             actor=getattr(self.request, 'user', None),
             entity=instance,
@@ -187,6 +202,7 @@ class TipoExamenViewSet(viewsets.ModelViewSet):
                 'tipo_examen_id': instance.pk,
                 'codigo': instance.codigo,
                 'activo_nuevo': instance.activo,
+                'resultados_no_validados_refrescados': resultados_refrescados,
                 'view': 'TipoExamenViewSet.partial_update',
             },
         )

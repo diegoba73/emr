@@ -209,3 +209,82 @@ def aplicar_carga_estructurada(resultado, tipo_examen, item: dict[str, Any]) -> 
     audit["es_patologico_nuevo"] = resultado.es_patologico
     audit["es_critico_nuevo"] = resultado.es_critico
     return audit
+
+
+CAMPOS_REFERENCIA_TIPO_EXAMEN = (
+    "rango_referencia_texto",
+    "rango_min",
+    "rango_max",
+    "valor_critico_min",
+    "valor_critico_max",
+    "unidad_default",
+    "campos_detalle",
+    "tabla_interpretacion",
+)
+
+_CAMPOS_SNAPSHOT_RESULTADO = (
+    "rango_referencia_snapshot",
+    "rango_min_snapshot",
+    "rango_max_snapshot",
+    "valor_critico_min_snapshot",
+    "valor_critico_max_snapshot",
+    "campos_detalle_snapshot",
+    "tabla_interpretacion_snapshot",
+    "es_patologico",
+    "es_critico",
+)
+
+
+def referencias_tipo_examen_cambiaron(before: dict[str, Any], tipo_examen) -> bool:
+    """True si cambió algún campo del catálogo que se copia al resultado."""
+    for campo in CAMPOS_REFERENCIA_TIPO_EXAMEN:
+        if before.get(campo) != getattr(tipo_examen, campo, None):
+            return True
+    return False
+
+
+def refrescar_snapshots_resultados_no_validados(tipo_examen) -> int:
+    """
+    Re-copia rangos/críticos/detalle del catálogo a los resultados con valor
+    cargado que todavía no fueron validados, y recalcula fuera de rango/crítico.
+
+    Los resultados validados (o de órdenes finalizadas/canceladas) conservan el
+    rango con el que se informaron. Los resultados sin valor no tienen snapshot
+    y ya muestran el catálogo vigente.
+
+    Retorna la cantidad de resultados actualizados.
+    """
+    from laboratorio.models import ResultadoExamen
+
+    qs = (
+        ResultadoExamen.objects.filter(
+            tipo_examen=tipo_examen,
+            validado_por__isnull=True,
+            fecha_validacion__isnull=True,
+        )
+        .exclude(valor_obtenido="")
+        .exclude(solicitud__estado__in=("FINALIZADO", "CANCELADO"))
+    )
+    actualizados = []
+    for resultado in qs.iterator():
+        aplicar_snapshots_desde_tipo_examen(resultado, tipo_examen)
+        pat = calcular_es_patologico(
+            resultado.valor_numerico,
+            resultado.rango_min_snapshot,
+            resultado.rango_max_snapshot,
+        )
+        if pat is not None:
+            resultado.es_patologico = pat
+        crit = calcular_es_critico(
+            resultado.valor_numerico,
+            resultado.valor_critico_min_snapshot,
+            resultado.valor_critico_max_snapshot,
+        )
+        if crit is not None:
+            resultado.es_critico = crit
+        actualizados.append(resultado)
+    if actualizados:
+        ResultadoExamen.objects.bulk_update(
+            actualizados, list(_CAMPOS_SNAPSHOT_RESULTADO), batch_size=500
+        )
+    return len(actualizados)

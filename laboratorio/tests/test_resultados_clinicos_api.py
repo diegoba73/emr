@@ -301,3 +301,61 @@ class TestResultadosClinicosAPI(APITestCase):
             self.assertNotIn(forbidden, meta)
         self.assertTrue(meta.get("valor_presente"))
         self.assertTrue(meta.get("valor_nuevo_presente"))
+
+
+@pytest.mark.django_db
+class TestRefrescoRangosAlEditarCatalogo(APITestCase):
+    """Editar el rango de un examen impacta resultados sin validar, no validados."""
+
+    setUp = TestResultadosClinicosAPI.setUp
+    _sol_y_res = TestResultadosClinicosAPI._sol_y_res
+
+    def _cargar(self, sol, res, valor):
+        r = self.client.post(
+            f"/api/lab/solicitudes/{sol.pk}/cargar-resultados/",
+            {"resultados": [{"id": res.pk, "valor": str(valor), "valor_numerico": valor}]},
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK)
+        res.refresh_from_db()
+
+    def _patch_rango(self, **data):
+        r = self.client.patch(
+            f"/api/lab/examenes/{self.tipo_examen.pk}/", data, format="json"
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.content)
+
+    def test_resultado_sin_validar_toma_rango_nuevo(self):
+        sol, res = self._sol_y_res()
+        self._cargar(sol, res, 105)
+        self.assertFalse(res.es_patologico)
+        self.assertEqual(res.rango_referencia_snapshot, "70-110 mg/dL")
+
+        self._patch_rango(rango_max="100", rango_referencia_texto="70-100 mg/dL")
+
+        res.refresh_from_db()
+        self.assertEqual(res.rango_referencia_snapshot, "70-100 mg/dL")
+        self.assertEqual(res.rango_max_snapshot, Decimal("100"))
+        self.assertTrue(res.es_patologico)
+
+    def test_resultado_validado_conserva_rango_informado(self):
+        from django.utils import timezone
+
+        sol, res = self._sol_y_res()
+        self._cargar(sol, res, 105)
+        ResultadoExamen.objects.filter(pk=res.pk).update(
+            validado_por=self.user_lab, fecha_validacion=timezone.now()
+        )
+
+        self._patch_rango(rango_max="100", rango_referencia_texto="70-100 mg/dL")
+
+        res.refresh_from_db()
+        self.assertEqual(res.rango_referencia_snapshot, "70-110 mg/dL")
+        self.assertEqual(res.rango_max_snapshot, Decimal("110"))
+        self.assertFalse(res.es_patologico)
+
+    def test_resultado_pendiente_sigue_sin_snapshot(self):
+        sol, res = self._sol_y_res()
+        self._patch_rango(rango_max="100", rango_referencia_texto="70-100 mg/dL")
+        res.refresh_from_db()
+        self.assertEqual(res.rango_referencia_snapshot, "")
