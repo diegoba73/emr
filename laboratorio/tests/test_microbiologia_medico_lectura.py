@@ -97,8 +97,9 @@ class TestMedicoLeeMicroSinSolicitud(TestCase):
             self.assertEqual(len(self._ids("aislados")), 1)
             self.assertEqual(self._ids("informes"), [self.informe.pk])
 
-    def test_medico_ajeno_no_ve_resultados(self):
+    def test_medico_sin_vinculo_ve_resultados(self):
+        """Igual que lab clínico: cualquier médico lee el detalle micro."""
         self.client.force_authenticate(self.otro_user)
-        self.assertEqual(self._ids("siembras"), [])
-        self.assertEqual(self._ids("aislados"), [])
-        self.assertEqual(self._ids("informes"), [])
+        self.assertEqual(len(self._ids("siembras")), 1)
+        self.assertEqual(len(self._ids("aislados")), 1)
+        self.assertEqual(self._ids("informes"), [self.informe.pk])

@@ -2,8 +2,7 @@
 Búsqueda libre en listados LIMS (pantalla Laboratorio / Solicitudes):
 
 - Solo dígitos ("1612") busca por DNI **o** por número de orden/estudio.
-- Médico buscando ve estudios de micro en todos los estados; sin búsqueda
-  (bandeja del día) sigue viendo solo los liberados.
+- Médico ve estudios de micro en todos los estados (bandeja y búsqueda).
 """
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -67,7 +66,7 @@ class TestBusquedaNumericaListados(TestCase):
         r = self.client.get(MICRO_URL, {"search": "LAB-2026-01613"})
         self.assertEqual(_ids(r), {self.micro_pend.pk})
 
-    def test_medico_bandeja_sin_busqueda_solo_liberados(self):
+    def test_medico_bandeja_sin_busqueda_todos_los_estados(self):
         r = self.client.get(MICRO_URL)
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(_ids(r), {self.micro_val.pk})
+        self.assertEqual(_ids(r), {self.micro_pend.pk, self.micro_val.pk})

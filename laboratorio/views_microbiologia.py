@@ -356,21 +356,8 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
             except (TypeError, ValueError):
                 qs = qs.none()
 
-        # Médico en bandeja global: solo liberados. Con ?paciente= (ficha 360)
-        # o buscando (?search= / ?numero=) ve todos los estados, igual que las
-        # órdenes de lab clínico y que el detalle del estudio.
-        buscando = bool(
-            (self.request.query_params.get("search") or "").strip()
-            or (self.request.query_params.get("numero") or "").strip()
-        )
-        if (
-            not user.is_superuser
-            and get_normalized_role(user) == "medico"
-            and getattr(self, "action", None) == "list"
-            and not paciente
-            and not buscando
-        ):
-            qs = qs.filter(estado__in=("VALIDADO", "INFORMADO"))
+        # Médico: todos los estados (bandeja, búsqueda y ficha), igual que las
+        # órdenes de lab clínico (reglas/usuarios-y-permisos.md, lectura micro).
 
         numero = (self.request.query_params.get("numero") or "").strip()
         if numero:
