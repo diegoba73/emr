@@ -302,15 +302,15 @@ class TestMicroEstudioIdFilter(TestCase):
         self.assertEqual(r.status_code, status.HTTP_200_OK, r.content)
         self.assertEqual(_results_ids(r), {self.estudio_ajeno.pk})
 
-    def test_medico_listado_oculta_estudios_no_liberados(self):
-        """El listado de médico no incluye pedidos en proceso."""
+    def test_medico_listado_incluye_estudios_no_liberados(self):
+        """El listado de médico incluye pedidos en proceso (como lab clínico)."""
         self.assertEqual(self.estudio_ajeno.estado, "PENDIENTE")
         self.client.force_authenticate(self.med_user)
         r = self.client.get(
             f"/api/lab/microbiologia/estudios/?estudio_id={self.estudio_ajeno.pk}"
         )
         self.assertEqual(r.status_code, status.HTTP_200_OK, r.content)
-        self.assertEqual(_results_ids(r), set())
+        self.assertEqual(_results_ids(r), {self.estudio_ajeno.pk})
 
     def test_medico_estudio_ajeno_sin_recursos_hijos_lista_vacia(self):
         """Sin siembras/informes del estudio ajeno, el filtro no inventa filas."""

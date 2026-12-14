@@ -553,8 +553,8 @@ class TestEstudioMicrobiologiaAPI(TestCase):
         self.assertIn(estudio.pk, ids)
         self.assertNotIn(otro.pk, ids)
 
-    def test_medico_listado_solo_estudios_liberados(self):
-        """Listado médico: solo VALIDADO/INFORMADO; retrieve de pendientes sigue OK."""
+    def test_medico_listado_todos_los_estados(self):
+        """Listado médico: todos los estados, igual que órdenes de lab clínico."""
         estudio = EstudioMicrobiologia.objects.create(
             solicitud=self.sol,
             muestra=self.muestra,
@@ -571,7 +571,7 @@ class TestEstudioMicrobiologiaAPI(TestCase):
         self.assertEqual(r_list.status_code, status.HTTP_200_OK, r_list.content)
         body = r_list.json()
         ids = {item["id"] for item in (body if isinstance(body, list) else body.get("results", []))}
-        self.assertNotIn(eid, ids)
+        self.assertIn(eid, ids)
 
         EstudioMicrobiologia.objects.filter(pk=eid).update(estado="VALIDADO")
         r_ok = self.client.get("/api/lab/microbiologia/estudios/")
@@ -1573,7 +1573,7 @@ class TestAntibiogramaAPI(TestCase):
         )
         self.assertEqual(r2.status_code, status.HTTP_400_BAD_REQUEST)
 
-    def test_medico_lee_solo_su_antibiograma(self):
+    def test_medico_lee_antibiograma_cualquier_estudio(self):
         self.client.force_authenticate(self.lab)
         r = self._post_antibiograma()
         ag_id = r.json()["id"]
@@ -1581,10 +1581,10 @@ class TestAntibiogramaAPI(TestCase):
         self.client.force_authenticate(self.med_user)
         r2 = self.client.get(f"/api/lab/microbiologia/antibiogramas/{ag_id}/")
         self.assertEqual(r2.status_code, status.HTTP_200_OK)
-        # Médico ajeno: no ve.
+        # Médico ajeno: también ve (misma lectura que lab clínico).
         self.client.force_authenticate(self.med_user_otro)
         r3 = self.client.get(f"/api/lab/microbiologia/antibiogramas/{ag_id}/")
-        self.assertEqual(r3.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(r3.status_code, status.HTTP_200_OK)
 
     def test_alias_laboratorio_antibiogramas(self):
         self.client.force_authenticate(self.lab)
@@ -1888,7 +1888,8 @@ class TestInformeMicrobiologiaAPI(TestCase):
         )
         self.assertEqual(r_list.status_code, status.HTTP_200_OK)
 
-    def test_medico_ajeno_no_lee(self):
+    def test_medico_ajeno_lee_informe_validado(self):
+        """Igual que lab clínico: cualquier médico lee el informe validado."""
         self.client.force_authenticate(self.bio)
         r = self._post_informe(tipo="FINAL", texto="x")
         iid = r.json()["id"]
@@ -1901,7 +1902,7 @@ class TestInformeMicrobiologiaAPI(TestCase):
         self.client.post(f"/api/lab/microbiologia/informes/{iid}/validar/", {}, format="json")
         self.client.force_authenticate(self.med_user_otro)
         r2 = self.client.get(f"/api/lab/microbiologia/informes/{iid}/")
-        self.assertEqual(r2.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(r2.status_code, status.HTTP_200_OK)
 
     def test_paciente_bloqueado(self):
         self.client.force_authenticate(self.pac_u)

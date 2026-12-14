@@ -42,7 +42,12 @@ export function focusNextLimsEnterField(
 export function handleLimsEnterNext(
   focusOrder: string[],
   currentKey: string,
-  opts?: { onAfterLast?: () => void; attr?: string }
+  opts?: {
+    onAfterLast?: () => void;
+    attr?: string;
+    /** Enter confirma el campo (p. ej. guardado en segundo plano). */
+    onConfirmar?: () => void;
+  }
 ): (ev: ReactKeyboardEvent) => void {
   return (ev) => {
     if (ev.key !== 'Enter' || ev.shiftKey || ev.nativeEvent.isComposing) return;
@@ -51,5 +56,6 @@ export function handleLimsEnterNext(
     if (target?.getAttribute('aria-expanded') === 'true') return;
     ev.preventDefault();
     focusNextLimsEnterField(focusOrder, currentKey, opts);
+    opts?.onConfirmar?.();
   };
 }

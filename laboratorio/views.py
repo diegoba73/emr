@@ -681,9 +681,11 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
         if not raw:
             return queryset
         digits = "".join(c for c in raw if c.isdigit())
-        # DNI / documento (mayoría dígitos)
+        # Mayoría dígitos: DNI o número de orden ("1612" → LAB-2026-01612).
         if digits and len(digits) >= 4 and sum(c.isdigit() for c in raw) >= max(1, len(raw) - 2):
-            return queryset.filter(paciente__dni__istartswith=digits)
+            return queryset.filter(
+                Q(paciente__dni__istartswith=digits) | Q(numero__icontains=raw)
+            )
 
         parts = raw.split()
         if len(parts) >= 2:

@@ -68,50 +68,22 @@ def filtrar_lectura_lims_medico(
     ).distinct()
 
 
-def q_lectura_micro_medico(user, *, estudio_path: str = "") -> Q:
-    """
-    Detalle de microbiología (siembras, lecturas, aislados, antibiogramas,
-    informes) visible para un médico en lectura, resuelto sobre el **estudio**:
-
-    - estudios que pidió (``estudio.medico_interno.user`` = usuario), o
-    - estudios legado colgados de una orden LIMS propia
-      (``estudio.solicitud.medico_interno.user``), o
-    - estudios de pacientes con vínculo clínico (turno, consulta HC o atención).
-
-    Los pedidos de microbiología actuales se crean sin ``SolicitudExamen``
-    (``crear_estudio_desde_pedido``); filtrar solo por la solicitud dejaba
-    afuera todos esos estudios y el médico no veía los resultados.
-    """
-    def field(name: str) -> str:
-        return f"{estudio_path}__{name}" if estudio_path else name
-
-    q = Q(**{field("medico_interno__user"): user}) | Q(
-        **{field("solicitud__medico_interno__user"): user}
-    )
-    try:
-        medico = user.medico
-    except Exception:
-        medico = None
-
-    if medico is not None:
-        from archivos_medicos.access import paciente_ids_vinculados_a_medico
-
-        ids = paciente_ids_vinculados_a_medico(medico)
-        if ids:
-            q = q | Q(**{f"{field('paciente_id')}__in": ids})
-    return q
-
-
 def filtrar_lectura_micro_medico(
     queryset: QuerySet,
     user,
     *,
     estudio_path: str = "",
 ) -> QuerySet:
-    """Aplica ``q_lectura_micro_medico`` al queryset."""
-    return queryset.filter(
-        q_lectura_micro_medico(user, estudio_path=estudio_path)
-    ).distinct()
+    """Lectura del detalle de micro por el médico: sin filtro de vínculo.
+
+    Misma audiencia que las órdenes de lab clínico
+    (``usuario_puede_ver_solicitud_lims`` / ``usuario_puede_ver_estudio_micro``):
+    el médico lee siembras, lecturas, aislados, antibiogramas e informes de
+    cualquier estudio, igual que los resultados de cualquier orden. Antes se
+    exigía médico solicitante o paciente vinculado y el médico veía el estudio
+    en el listado pero no su informe.
+    """
+    return queryset
 
 
 
