@@ -303,8 +303,14 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
         if not raw:
             return queryset
         digits = "".join(c for c in raw if c.isdigit())
+        # Mayoría dígitos: DNI o número de estudio/orden ("1612" → LAB-2026-01612).
         if digits and len(digits) >= 4 and sum(c.isdigit() for c in raw) >= max(1, len(raw) - 2):
-            return queryset.filter(paciente__dni__istartswith=digits)
+            return queryset.filter(
+                Q(paciente__dni__istartswith=digits)
+                | Q(numero__icontains=raw)
+                | Q(solicitud__numero__icontains=raw)
+                | Q(codigo_barra__icontains=raw)
+            )
         parts = raw.split()
         if len(parts) >= 2:
             a, b = parts[0], parts[1]
@@ -351,12 +357,18 @@ class EstudioMicrobiologiaViewSet(viewsets.ModelViewSet):
                 qs = qs.none()
 
         # Médico en bandeja global: solo liberados. Con ?paciente= (ficha 360)
-        # ve todos los del paciente, igual que la timeline.
+        # o buscando (?search= / ?numero=) ve todos los estados, igual que las
+        # órdenes de lab clínico y que el detalle del estudio.
+        buscando = bool(
+            (self.request.query_params.get("search") or "").strip()
+            or (self.request.query_params.get("numero") or "").strip()
+        )
         if (
             not user.is_superuser
             and get_normalized_role(user) == "medico"
             and getattr(self, "action", None) == "list"
             and not paciente
+            and not buscando
         ):
             qs = qs.filter(estado__in=("VALIDADO", "INFORMADO"))
 
