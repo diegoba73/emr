@@ -261,6 +261,22 @@ class TestSeedCatalogoSolicitudPapel:
         assert glu.rango_min is not None
         assert glu.rango_max is not None
 
+    def test_reseed_no_pisa_rangos_editados(self):
+        from decimal import Decimal
+
+        call_command("seed_catalogo_solicitud_papel")
+        TipoExamen.objects.filter(codigo="GLU").update(
+            rango_max=Decimal("99"), rango_referencia_texto="70-99 mg/dL"
+        )
+        call_command("seed_catalogo_solicitud_papel")
+        glu = TipoExamen.objects.get(codigo="GLU")
+        assert glu.rango_max == Decimal("99")
+        assert glu.rango_referencia_texto == "70-99 mg/dL"
+
+        call_command("seed_catalogo_solicitud_papel", sobrescribir_referencias=True)
+        glu.refresh_from_db()
+        assert glu.rango_referencia_texto != "70-99 mg/dL"
+
     def test_todos_los_examenes_tienen_referencia(self):
         # Relación A/G del proteinograma: calculada, sin rango impreso (3472302).
         # TFG_U25 (CKiD U25): complementario 18–25 años, sin rango impreso (PR #16).

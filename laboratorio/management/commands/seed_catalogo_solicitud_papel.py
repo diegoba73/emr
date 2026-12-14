@@ -4,6 +4,10 @@ Carga idempotente del catálogo LIMS según formulario «Solicitud de análisis�
 Uso:
     python manage.py seed_catalogo_solicitud_papel
     python manage.py seed_catalogo_solicitud_papel --dry-run
+    python manage.py seed_catalogo_solicitud_papel --sobrescribir-referencias
+
+Por defecto no pisa rangos de referencia ni críticos ya cargados en exámenes
+existentes (pueden haber sido editados en el catálogo); solo completa vacíos.
 """
 
 from __future__ import annotations
@@ -29,6 +33,14 @@ from laboratorio.tubos_catalogo import (
     tubo_codigo_para_examen,
 )
 
+CAMPOS_REFERENCIA_EDITABLES = (
+    "rango_referencia_texto",
+    "rango_min",
+    "rango_max",
+    "valor_critico_min",
+    "valor_critico_max",
+)
+
 
 class Command(BaseCommand):
     help = "Carga paneles y exámenes del formulario de solicitud de análisis en papel."
@@ -39,9 +51,18 @@ class Command(BaseCommand):
             action="store_true",
             help="Simula sin escribir en base de datos.",
         )
+        parser.add_argument(
+            "--sobrescribir-referencias",
+            action="store_true",
+            help=(
+                "Reemplaza rangos de referencia y críticos de exámenes existentes "
+                "por los del código (pisa ediciones hechas en el catálogo)."
+            ),
+        )
 
     def handle(self, *args, **options):
         dry_run = options["dry_run"]
+        self._sobrescribir_referencias = bool(options.get("sobrescribir_referencias"))
         if dry_run:
             self.stdout.write(self.style.WARNING("Modo dry-run: no se guardarán cambios."))
 
@@ -132,6 +153,7 @@ class Command(BaseCommand):
             tubo_codigo = tubo_codigo_para_examen(codigo, item.get("muestra"))
             tubo = contenedores.get(tubo_codigo) if tubo_codigo else None
             ref = self._referencia_defaults(codigo)
+            sobrescribir_referencias = getattr(self, "_sobrescribir_referencias", False)
             modo = ref.get("modo_entrada") or TipoExamen.ModoEntradaResultado.ESTANDAR
             sin_tubo_fisico = (
                 codigo in EXAMENES_SIN_CONTENEDOR
@@ -149,6 +171,14 @@ class Command(BaseCommand):
                 "requiere_muestra": not sin_tubo_fisico,
                 **ref,
             }
+            if not sobrescribir_referencias:
+                existente = TipoExamen.objects.filter(codigo=codigo).first()
+                if existente is not None:
+                    # No pisar rangos/críticos editados a mano en el catálogo:
+                    # solo se completan los que están vacíos.
+                    for campo in CAMPOS_REFERENCIA_EDITABLES:
+                        if campo in defaults and getattr(existente, campo) not in (None, ""):
+                            defaults.pop(campo)
             if dry_run:
                 obj, _ = TipoExamen.objects.get_or_create(codigo=codigo, defaults=defaults)
             else:
