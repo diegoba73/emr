@@ -8,10 +8,9 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import toast from 'react-hot-toast';
 import type { EstudioMicrobiologia } from '../../../types/lims';
 import { updateEstudioMicrobiologia } from '../../../services/limsMicroApi';
-import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../../../utils/apiError';
+import { useGuardadoEnterCampos } from './useGuardadoEnterCampos';
 import {
   type ExamenFrescoMicro,
   normalizarExamenFresco,
@@ -34,11 +33,20 @@ const EstudioMicroExamenFrescoTab: React.FC<EstudioMicroExamenFrescoTabProps> = 
   canOperate,
   onSaved,
 }) => {
-  const [form, setForm] = React.useState<ExamenFrescoMicro>(() =>
-    normalizarExamenFresco(estudio.examen_fresco)
+  const servidor = useMemo(
+    () => normalizarExamenFresco(estudio.examen_fresco),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [estudio.id, estudio.updated_at, estudio.examen_fresco]
   );
-  const [saving, setSaving] = React.useState(false);
-  const [dirty, setDirty] = React.useState(false);
+  const { form, setCampo, confirmarCampo, guardarTodo, saving, autoGuardando, dirty } =
+    useGuardadoEnterCampos<ExamenFrescoMicro>({
+      servidor,
+      servidorKey: `${estudio.id}:${estudio.updated_at ?? ''}:${JSON.stringify(estudio.examen_fresco ?? null)}`,
+      guardar: (valor) => updateEstudioMicrobiologia(estudio.id, { examen_fresco: valor }),
+      onSaved,
+      mensajeOk: `${TITULO_APARTADO_UI} guardado.`,
+      habilitado: canOperate,
+    });
   const saveBtnRef = useRef<HTMLButtonElement>(null);
 
   const secciones = useMemo(() => seccionesExamenDirecto(estudio), [estudio.tipo_estudio]);
@@ -47,31 +55,6 @@ const EstudioMicroExamenFrescoTab: React.FC<EstudioMicroExamenFrescoTabProps> = 
     [secciones]
   );
 
-  React.useEffect(() => {
-    setForm(normalizarExamenFresco(estudio.examen_fresco));
-    setDirty(false);
-  }, [estudio.id, estudio.examen_fresco, estudio.updated_at]);
-
-  const setCampo = (codigo: string, value: string) => {
-    setForm((prev) => ({ ...prev, [codigo]: value }));
-    setDirty(true);
-  };
-
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      const updated = await updateEstudioMicrobiologia(estudio.id, {
-        examen_fresco: form,
-      });
-      toast.success(`${TITULO_APARTADO_UI} guardado.`);
-      setDirty(false);
-      onSaved(updated);
-    } catch (e) {
-      toast.error(getSafeClinicalActionMessage(e, CLINICAL_ACTION_ERRORS.limsCargarOrdenes));
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <Stack spacing={2}>
@@ -129,6 +112,7 @@ const EstudioMicroExamenFrescoTab: React.FC<EstudioMicroExamenFrescoTabProps> = 
                     canOperate
                       ? handleLimsEnterNext(focusOrder, c.codigo, {
                           onAfterLast: () => saveBtnRef.current?.focus(),
+                          onConfirmar: () => confirmarCampo(c.codigo),
                         })
                       : undefined
                   }
@@ -149,11 +133,16 @@ const EstudioMicroExamenFrescoTab: React.FC<EstudioMicroExamenFrescoTabProps> = 
       ))}
 
       {canOperate && (
-        <Box display="flex" justifyContent="flex-end" gap={1}>
+        <Box display="flex" justifyContent="flex-end" alignItems="center" gap={1}>
+          {autoGuardando && (
+            <Typography variant="caption" color="text.secondary" aria-live="polite">
+              Guardando…
+            </Typography>
+          )}
           <Button
             ref={saveBtnRef}
             variant="contained"
-            onClick={() => void handleSave()}
+            onClick={() => void guardarTodo()}
             disabled={saving || !dirty}
             startIcon={saving ? <CircularProgress size={16} color="inherit" /> : undefined}
           >

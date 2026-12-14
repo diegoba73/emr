@@ -147,6 +147,9 @@ function CargaColGroup({ ticket }: { ticket: boolean }) {
  * FiO2 puede repetirse en UI (EAB art + ven); en Enter se deduplica la clave
  * para no volver al primer FiO2 al salir del panel arterial.
  */
+/** Índices del hemograma que se autocompletan desde HGB/HTO/Hematíes. */
+const INDICES_AUTOFILL = new Set(['VCM', 'HCM', 'CHCM']);
+
 export function buildCargaFocusOrder(
   grupos: ReturnType<typeof groupResultadosPorPanel>,
   tiposExamenMap: Map<number, LimsTipoExamen>
@@ -255,6 +258,10 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   const [draft, setDraft] = useState<Record<number, DraftCargaRow>>({});
   const [observacionesOrden, setObservacionesOrden] = useState('');
   const [saving, setSaving] = useState(false);
+  /** Guardado en segundo plano al hacer Enter en un resultado. */
+  const [autoGuardando, setAutoGuardando] = useState(false);
+  /** Se asigna más abajo (después de la cola de guardado). */
+  const autoGuardarFilaRef = useRef<(resultadoId: number) => void>(() => undefined);
   const [tallaCm, setTallaCm] = useState('');
   const [guardandoTalla, setGuardandoTalla] = useState(false);
   const [iqcPrecheck, setIqcPrecheck] = useState<IqcPrecheckResult | null>(null);
@@ -681,6 +688,8 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
       ev.preventDefault();
       commitEvalReferencia(resultadoId);
       focusNextField(currentKey);
+      // Enter = confirmar el valor: se guarda esa fila en segundo plano.
+      autoGuardarFilaRef.current(resultadoId);
     },
     [commitEvalReferencia, focusNextField]
   );
@@ -853,9 +862,29 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     );
   };
 
-  const handleGuardar = async (informarParcial = false) => {
+  /**
+   * Valores que la pantalla recalcula sola (CALCULADO: LDL, etc.; VCM/HCM/CHCM
+   * autocompletados). Al guardar una fila con Enter se envían junto con ella si
+   * cambiaron, para que el derivado no quede viejo en la base.
+   */
+  const esValorDerivadoAuto = (
+    r: (typeof resultados)[number],
+    te: LimsTipoExamen | undefined
+  ): boolean => {
+    if (isCalculadoEntrada(te, r.tipo_examen_codigo)) return true;
+    const codigo = (r.tipo_examen_codigo || te?.codigo || '').trim().toUpperCase();
+    return INDICES_AUTOFILL.has(codigo) && !indicesManualRef.current.has(r.id);
+  };
+
+  const handleGuardar = async (
+    informarParcial = false,
+    opts: { silencioso?: boolean; soloIds?: number[] } = {}
+  ) => {
+    const silencioso = Boolean(opts.silencioso);
+    const soloIds = opts.soloIds ? new Set(opts.soloIds) : null;
     const filasAGuardar = resultados.filter((r) => {
       const te = getTipoExamenCatalog(r.tipo_examen, tiposExamenMap);
+      if (soloIds && !soloIds.has(r.id) && !esValorDerivadoAuto(r, te)) return false;
       const row = draft[r.id] || emptyDraft();
       if (clearedIdsRef.current.has(r.id) && resultadoTieneValorGuardado(r)) {
         return true;
@@ -903,11 +932,15 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
       return;
     }
 
+    // Enter sin cambios en la fila confirmada: no guardar (ni sus derivados).
+    if (silencioso && !filasAGuardar.some((r) => !soloIds || soloIds.has(r.id))) return;
+
     if (iqcBloqueaCarga) {
       toast.error(
         iqcPrecheck?.problemas?.length
           ? `IQC no vigente: ${iqcPrecheck.problemas.join('; ')}`
-          : 'IQC no vigente. Ejecutá control de calidad antes de cargar resultados.'
+          : 'IQC no vigente. Ejecutá control de calidad antes de cargar resultados.',
+        { id: 'carga-iqc' }
       );
       return;
     }
@@ -952,6 +985,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     });
 
     if (!filasPayload.length) {
+      if (silencioso) return;
       if (resultadosYaCompletos) {
         toast.success(
           'Los resultados de la orden ya están completos, ya se pueden validar.'
@@ -992,7 +1026,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
       filasPayload.map((r) => r.id)
     );
     if (errMuestra) {
-      toast.error(errMuestra);
+      toast.error(errMuestra, silencioso ? { id: 'carga-auto-error' } : undefined);
       return;
     }
 
@@ -1003,11 +1037,12 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
       filasPayload.map((r) => r.id)
     );
     if (errValores) {
-      toast.error(errValores);
+      toast.error(errValores, silencioso ? { id: 'carga-auto-error' } : undefined);
       return;
     }
 
-    setSaving(true);
+    if (silencioso) setAutoGuardando(true);
+    else setSaving(true);
     try {
       const updated = await postCargarResultados(orden.id, payload, {
         observaciones: observacionesOrden,
@@ -1020,7 +1055,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         toast.success(
           'Los resultados de la orden ya están completos, ya se pueden validar.'
         );
-      } else {
+      } else if (!silencioso) {
         toast.success('Avance guardado');
       }
       if (!informarParcial && updated.estado === 'LISTO_PARA_VALIDAR') {
@@ -1034,10 +1069,34 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         informarParcial ? { informarParcial: true } : undefined
       );
     } catch (e) {
-      toast.error(getSafeClinicalActionMessage(e, CLINICAL_ACTION_ERRORS.limsGuardarResultado));
+      toast.error(
+        getSafeClinicalActionMessage(e, CLINICAL_ACTION_ERRORS.limsGuardarResultado),
+        silencioso ? { id: 'carga-auto-error' } : undefined
+      );
     } finally {
-      setSaving(false);
+      if (silencioso) setAutoGuardando(false);
+      else setSaving(false);
     }
+  };
+
+  // Todos los guardados (Enter por fila y botones) van en fila: uno a la vez y
+  // con el borrador más reciente, para no pisar ni duplicar envíos.
+  const handleGuardarRef = useRef(handleGuardar);
+  handleGuardarRef.current = handleGuardar;
+  const colaGuardadoRef = useRef<Promise<void>>(Promise.resolve());
+  const encolarGuardado = useCallback(
+    (informarParcial = false, opts: { silencioso?: boolean; soloIds?: number[] } = {}) => {
+      const next = colaGuardadoRef.current
+        .then(() => handleGuardarRef.current(informarParcial, opts))
+        .catch(() => undefined);
+      colaGuardadoRef.current = next;
+      return next;
+    },
+    []
+  );
+  autoGuardarFilaRef.current = (resultadoId: number) => {
+    if (!permitirEdicion || !canOperate) return;
+    void encolarGuardado(false, { silencioso: true, soloIds: [resultadoId] });
   };
 
   const resolveUnidad = useCallback(
@@ -1800,21 +1859,26 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
             <Button
               ref={guardarBtnRef}
               variant="contained"
-              onClick={() => void handleGuardar(false)}
+              onClick={() => void encolarGuardado(false)}
               disabled={saving || iqcBloqueaCarga}
               onKeyDown={(ev) => {
                 if (ev.key === 'Enter' && !saving && !iqcBloqueaCarga) {
                   ev.preventDefault();
-                  void handleGuardar(false);
+                  void encolarGuardado(false);
                 }
               }}
             >
               Guardar avance
             </Button>
+            {autoGuardando && (
+              <Typography variant="caption" color="text.secondary" aria-live="polite">
+                Guardando…
+              </Typography>
+            )}
             <Button
               variant="outlined"
               color="info"
-              onClick={() => void handleGuardar(true)}
+              onClick={() => void encolarGuardado(true)}
               disabled={saving || !puedeInformarParcial}
             >
               Guardar e informar parcialmente
