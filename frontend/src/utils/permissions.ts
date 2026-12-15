@@ -427,3 +427,10 @@ export function canConfigRecepcion(user: User | null | undefined): boolean {
   if (user.is_superuser) return true;
   return normalizeRol(user) === 'admin';
 }
+
+/** ABM de novedades del home: solo admin / superuser. */
+export function canManageNovedades(user: User | null | undefined): boolean {
+  if (!user) return false;
+  if (user.is_superuser) return true;
+  return normalizeRol(user) === 'admin';
+}

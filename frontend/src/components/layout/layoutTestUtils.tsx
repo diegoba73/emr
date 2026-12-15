@@ -87,7 +87,7 @@ const ADMIN_FULL = [
   '/laboratorio/catalogos/examenes|Exámenes', '/laboratorio/catalogos/tipos-muestra|Tipos de muestra',
   '/laboratorio/catalogos/paneles|Paneles', '/laboratorio/catalogos/paquetes-movil|Paquetes app móvil',
   '/laboratorio/microbiologia/catalogos|Catálogos micro', '/api/administracion/|Administración avanzada',
-  '/usuarios|Usuarios', '/recursos|Recursos', '/auditoria|Auditoría', '/catalogos/diagnosticos|CIE-10',
+  '/usuarios|Usuarios', '/recursos|Recursos', '/novedades|Novedades', '/auditoria|Auditoría', '/catalogos/diagnosticos|CIE-10',
   '/catalogos/estudios|Estudios / prácticas', '/catalogos/procedimientos|Procedimientos', '/catalogos/cirugias|Cirugías',
   '/catalogos/medicamentos|Medicamentos', '/catalogos/especialidades|Especialidades', '/catalogos/tipos-dieta|Tipos de dieta',
 ];

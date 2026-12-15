@@ -32,6 +32,7 @@ import {
   Timeline as PortalTimelineIcon,
   MeetingRoom as MeetingRoomIcon,
   MergeType as MergeIcon,
+  Campaign as CampaignIcon,
   HomeOutlined,
   PeopleOutline,
   MedicalServicesOutlined,
@@ -63,6 +64,7 @@ import {
   canAccessRecepcion,
   canConfigRecepcion,
   canManageHorarios,
+  canManageNovedades,
   isLaboratorioRole,
   isPacienteRole,
   isSecretariaLabRole,
@@ -180,6 +182,7 @@ const adminOnly: NavItem[] = [
   { text: 'Administración avanzada', icon: <CatalogIcon />, path: ADMINISTRACION_AVANZADA_PATH, roles: ['admin'] },
   { text: 'Usuarios', icon: <PeopleIcon />, path: '/usuarios', roles: ['admin'] },
   { text: 'Recursos', icon: <MeetingRoomIcon />, path: '/recursos', roles: ['admin'] },
+  { text: 'Novedades', icon: <CampaignIcon />, path: '/novedades', canAccess: canManageNovedades },
   { text: 'Auditoría', icon: <AuditIcon />, path: '/auditoria', canAccess: canAccessAuditoria },
 ];
 

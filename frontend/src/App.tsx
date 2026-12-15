@@ -39,6 +39,7 @@ import Profesionales from './pages/Profesionales';
 import GestionUsuarios from './pages/GestionUsuarios';
 import Perfil from './pages/Perfil';
 import Recursos from './pages/Recursos';
+import NovedadesAdmin from './pages/NovedadesAdmin';
 import DiagnosticosCIE10 from './pages/catalogos/DiagnosticosCIE10';
 import EstudiosDiagnostico from './pages/catalogos/EstudiosDiagnostico';
 import Procedimientos from './pages/catalogos/Procedimientos';
@@ -100,6 +101,7 @@ import {
   canAccessPortalResultados,
   canAccessPortalTurnos,
   canAccessSolicitudes,
+  canManageNovedades,
   isPacienteRole,
 } from './utils/permissions';
 import { canAccessEstudiosModule, canAsignarTurnoEstudio } from './modules/estudios/permissions';
@@ -593,6 +595,19 @@ const AppContent: React.FC = () => {
                 requiredRole="ADMIN"
               >
                 <Recursos />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/novedades"
+            element={
+              <ProtectedRoute
+                currentUser={currentUser}
+                isAuthenticated={isAuthenticated}
+                isLoading={isLoading}
+                canAccess={canManageNovedades}
+              >
+                <NovedadesAdmin />
               </ProtectedRoute>
             }
           />
