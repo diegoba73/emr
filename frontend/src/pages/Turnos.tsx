@@ -25,8 +25,12 @@ import {
   IconButton,
 	Tooltip,
 	Alert,
+	CircularProgress,
+	Paper,
 } from '@mui/material';
-import { Add, Clear, FilterList, Close } from '@mui/icons-material';
+import { Add, Clear, FilterList, Close, CalendarMonthOutlined } from '@mui/icons-material';
+import PageHeader from '../components/common/PageHeader';
+import { surfaceSx } from '../components/common/pageLayoutSx';
 import './Turnos.css';
 import {
 	extractSearchWords,
@@ -686,7 +690,16 @@ const Turnos: React.FC = () => {
 							whiteSpace: 'nowrap',
 						}}
 					>
-						{p.title ?? p.event?.title}
+						{currentView === 'week' ? (
+							<>
+								<span className="turnos-week-start" aria-hidden="true">
+									{formatHoraCorta(p.event.start)}
+								</span>
+								<span className="turnos-week-title">{p.title ?? p.event?.title}</span>
+							</>
+						) : (
+							p.title ?? p.event?.title
+						)}
 					</span>
 				</Tooltip>
 			);
@@ -796,20 +809,21 @@ const Turnos: React.FC = () => {
 
 	if (!hasLoadedOnce && isInitialCatalogLoading) {
 		return (
-			<div className="dashboard">
-				<div className="container">
-					<div className="loading">🔄 Cargando turnos...</div>
-				</div>
-			</div>
+			<Box
+				className="turnos-page"
+				role="status"
+				sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1.5, py: 8, color: 'text.secondary' }}
+			>
+				<CircularProgress size={22} />
+				<Typography variant="body2">Cargando turnos...</Typography>
+			</Box>
 		);
 	}
 
 	if (!puedeVerAgenda) {
 		return (
-			<Box className="dashboard" sx={{ p: 3 }}>
-				<Typography variant="h5" gutterBottom>
-					Agenda de turnos
-				</Typography>
+			<Box className="turnos-page">
+				<PageHeader titulo="Agenda de turnos" />
 				<Typography variant="body1" color="text.secondary">
 					Tu rol no tiene acceso a la agenda de turnos.
 				</Typography>
@@ -818,23 +832,62 @@ const Turnos: React.FC = () => {
 	}
 
 	  return (
-    <div className="dashboard fade-in" data-demo="page-turnos">
-      <div className="container">
+    <Box className="turnos-page" data-demo="page-turnos">
+      <Box>
         {/* Header */}
-        <div className="turnos-header">
-				<h1>📅 Calendario</h1>
-			</div>
+        <PageHeader
+          titulo={
+            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+              <CalendarMonthOutlined aria-hidden sx={{ color: 'primary.main', fontSize: { xs: 24, sm: 28 } }} />
+              Calendario
+            </Box>
+          }
+          acciones={
+            userCanCreateTurno ? (
+              <Button
+                variant="contained"
+                color="primary"
+                startIcon={<Add fontSize="small" />}
+                onClick={() => {
+                  setEditingTurno(null);
+                  setSelectedDateTime(null);
+                  setCrearComoSobreturno(false);
+                  setSobreturnoMedicoId(null);
+                  setSobreturnoRecursoId(null);
+                  setShowModal(true);
+                }}
+              >
+                Nuevo turno
+              </Button>
+            ) : undefined
+          }
+        />
 
       {/* Search and Filters */}
-      <Box data-demo="turnos-filters" sx={{ mb: 3, p: 3, borderRadius: 2, bgcolor: 'background.paper', boxShadow: 1 }}>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}>
+      <Paper
+        variant="outlined"
+        data-demo="turnos-filters"
+        sx={{ ...surfaceSx, mb: 2, p: { xs: 1.25, sm: 1.5 } }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 1.5,
+            alignItems: 'center',
+            '& > .MuiFormControl-root, & > .MuiTextField-root, & > .MuiAutocomplete-root': {
+              minWidth: { xs: '100%', sm: 200 },
+              flex: { xs: '1 1 100%', sm: '0 1 auto' },
+            },
+          }}
+        >
           <TextField
             size="small"
             label="Buscar paciente"
             placeholder="Nombre o apellido..."
             value={filterPaciente}
             onChange={(e) => setFilterPaciente(e.target.value)}
-            sx={{ minWidth: 220 }}
+            sx={{ minWidth: { sm: 220 } }}
           />
 
           <Autocomplete
@@ -879,13 +932,13 @@ const Turnos: React.FC = () => {
                 label="Filtrar por médico"
                 size="small"
                 placeholder="Escribe al menos 2 letras..."
-                sx={{ minWidth: 260 }}
+                sx={{ minWidth: { sm: 260 } }}
               />
             )}
             noOptionsText={medicoInputValue.trim().length < 2 ? 'Escribe al menos 2 letras' : 'No se encontraron médicos'}
           />
 
-          <FormControl size="small" sx={{ minWidth: 200 }}>
+          <FormControl size="small" sx={{ minWidth: { sm: 200 } }}>
             <InputLabel>Recurso / sala</InputLabel>
             <Select
               value={filterTipoRecurso}
@@ -901,7 +954,7 @@ const Turnos: React.FC = () => {
             </Select>
           </FormControl>
 
-          <FormControl size="small" sx={{ minWidth: 180 }}>
+          <FormControl size="small" sx={{ minWidth: { sm: 180 } }}>
             <InputLabel>Estado</InputLabel>
             <Select
               value={filterEstado}
@@ -922,6 +975,7 @@ const Turnos: React.FC = () => {
                 <IconButton
                   size="small"
                   color="error"
+                  aria-label="Limpiar filtros"
                   onClick={() => {
                     setFilterPaciente('');
                     setFilterMedico('');
@@ -936,28 +990,10 @@ const Turnos: React.FC = () => {
                 </IconButton>
               </Tooltip>
             )}
-            {userCanCreateTurno && (
-              <Button
-                variant="contained"
-                color="primary"
-                size="small"
-                startIcon={<Add fontSize="small" />}
-                onClick={() => {
-                  setEditingTurno(null);
-                  setSelectedDateTime(null);
-                  setCrearComoSobreturno(false);
-                  setSobreturnoMedicoId(null);
-                  setSobreturnoRecursoId(null);
-                  setShowModal(true);
-                }}
-              >
-                Nuevo turno
-              </Button>
-            )}
           </Box>
         </Box>
 
-        <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+        <Box sx={{ mt: 1.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
           <Typography variant="body2" color="text.secondary" sx={{ mr: 0.5 }}>
             Ver:
           </Typography>
@@ -979,7 +1015,7 @@ const Turnos: React.FC = () => {
           })}
         </Box>
 
-        <Box sx={{ mt: 2, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <Box sx={{ mt: 1.5, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           <FilterList sx={{ fontSize: 18, color: 'text.secondary' }} />
           <Typography variant="body2" color="text.secondary">
             Mostrando {filteredTurnos.length} de {turnos.length} turnos
@@ -1028,7 +1064,7 @@ const Turnos: React.FC = () => {
             })}
           </Box>
         </Box>
-      </Box>
+      </Paper>
 
 			{enModoAgendarEstudio && estudioAgendaPendiente && (
 				<Alert
@@ -1229,8 +1265,8 @@ const Turnos: React.FC = () => {
 				currentUserRole={currentUser?.rol}
 				onIntervencionSaved={refreshTurnos}
 			/>
-		</div>
-		</div>
+		</Box>
+		</Box>
 	);
 };
 

@@ -594,7 +594,7 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
 
       {!esPaciente ? (
         <PacienteAgendaSelect
-          label="Paciente *"
+          label="Paciente"
           value={paciente}
           onChange={setPaciente}
           required
@@ -620,7 +620,7 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
         renderInput={(params) => (
           <TextField
             {...params}
-            label={tipoActividad === 'CIRUGIA' ? 'Cirujano *' : 'Profesional / médico *'}
+            label={tipoActividad === 'CIRUGIA' ? 'Cirujano' : 'Profesional / médico'}
             required
             helperText={
               tipoActividad === 'ESTUDIO' && tipoEstudioId && medicoIdsCatalogo.length === 0
@@ -638,7 +638,7 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
           onChange={(_e, opt) => setAnestesista(opt)}
           getOptionLabel={labelMedico}
           isOptionEqualToValue={(a, b) => a.id === b.id}
-          renderInput={(params) => <TextField {...params} label="Anestesista *" required />}
+          renderInput={(params) => <TextField {...params} label="Anestesista" required />}
         />
       )}
 
@@ -725,13 +725,13 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
           }}
           getOptionLabel={(o) => o.label}
           isOptionEqualToValue={(a, b) => a.value === b.value}
-          renderInput={(params) => <TextField {...params} label="Estudio *" required />}
+          renderInput={(params) => <TextField {...params} label="Estudio" required />}
         />
       )}
 
       {tipoActividad === 'PROCEDIMIENTO' && (
         <AsyncAutocomplete<{ id: number; nombre: string; clasificacion_quirurgica?: string }>
-          label="Procedimiento *"
+          label="Procedimiento"
           endpoint="/procedimientos-catalogo/"
           value={procSeleccionado}
           onChange={(opt) => {
@@ -762,7 +762,7 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
             getOptionLabel={(o) => o.nombre}
             isOptionEqualToValue={(a, b) => a.id === b.id}
             renderInput={(params) => (
-              <TextField {...params} label="Especialidad quirúrgica *" required />
+              <TextField {...params} label="Especialidad quirúrgica" required />
             )}
           />
           <Autocomplete
@@ -776,7 +776,7 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
             getOptionLabel={(o) => o.nombre}
             isOptionEqualToValue={(a, b) => a.id === b.id}
             renderInput={(params) => (
-              <TextField {...params} label="Procedimiento quirúrgico *" required />
+              <TextField {...params} label="Procedimiento quirúrgico" required />
             )}
           />
           <Autocomplete
@@ -851,7 +851,7 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
           </Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
             <TextField
-              label="Fecha *"
+              label="Fecha"
               type="date"
               value={fechaManual}
               onChange={(e) => setFechaManual(e.target.value)}
@@ -860,7 +860,7 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
               sx={{ minWidth: 160 }}
             />
             <TextField
-              label="Hora *"
+              label="Hora"
               type="time"
               value={horaManual}
               onChange={(e) => setHoraManual(e.target.value)}
@@ -902,7 +902,7 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
               }
               isOptionEqualToValue={(a, b) => a.id === b.id}
               renderInput={(params) => (
-                <TextField {...params} label="Sala / quirófano *" required />
+                <TextField {...params} label="Sala / quirófano" required />
               )}
             />
           )}

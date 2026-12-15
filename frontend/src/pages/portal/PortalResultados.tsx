@@ -7,8 +7,10 @@ import {
   List,
   ListItem,
   ListItemText,
-  Typography,
+  Paper,
 } from '@mui/material';
+import PageHeader from '../../components/common/PageHeader';
+import { emptyStateSx, tableSurfaceSx } from '../../components/common/pageLayoutSx';
 import toast from 'react-hot-toast';
 import { useData } from '../../contexts/DataContext';
 import { downloadInformeLimsPdf, listSolicitudesExamen } from '../../services/limsApi';
@@ -43,38 +45,40 @@ const PortalResultados: React.FC = () => {
   };
 
   return (
-    <Box sx={{ p: 2 }} data-demo="page-portal-resultados">
-      <Typography variant="h5" fontWeight={700} gutterBottom>
-        Resultados de laboratorio
-      </Typography>
-      {loading && <CircularProgress size={24} />}
-      <List>
-        {ordenes.length === 0 && !loading && (
-          <ListItem>
-            <ListItemText primary="No hay resultados liberados" />
-          </ListItem>
-        )}
-        {ordenes.map((o) => (
-          <ListItem
-            key={o.id}
-            secondaryAction={
+    <Box data-demo="page-portal-resultados">
+      <PageHeader titulo="Resultados de laboratorio" />
+      {loading && <CircularProgress size={24} sx={{ mb: 1 }} />}
+      <Paper variant="outlined" sx={tableSurfaceSx}>
+        <List disablePadding>
+          {ordenes.length === 0 && !loading && (
+            <ListItem sx={emptyStateSx}>
+              <ListItemText primary="No hay resultados liberados" />
+            </ListItem>
+          )}
+          {ordenes.map((o, i) => (
+            <ListItem
+              key={o.id}
+              divider={i < ordenes.length - 1}
+              sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}
+            >
+              <ListItemText
+                sx={{ flex: '1 1 180px', minWidth: 0 }}
+                primary={o.numero || `Orden #${o.id}`}
+                primaryTypographyProps={{ fontWeight: 600 }}
+                secondary={
+                  o.fecha_solicitud
+                    ? formatFechaHoraDisplay(o.fecha_solicitud)
+                    : undefined
+                }
+              />
+              <Chip size="small" label={o.estado} variant="outlined" color="success" />
               <Button size="small" variant="outlined" onClick={() => onPdf(o.id)}>
                 PDF
               </Button>
-            }
-          >
-            <ListItemText
-              primary={o.numero || `Orden #${o.id}`}
-              secondary={
-                o.fecha_solicitud
-                  ? formatFechaHoraDisplay(o.fecha_solicitud)
-                  : undefined
-              }
-            />
-            <Chip size="small" label={o.estado} sx={{ mr: 8 }} />
-          </ListItem>
-        ))}
-      </List>
+            </ListItem>
+          ))}
+        </List>
+      </Paper>
     </Box>
   );
 };

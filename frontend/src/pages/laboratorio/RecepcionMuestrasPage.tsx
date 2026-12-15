@@ -24,6 +24,8 @@ import { postRecibirLabCodigo } from '../../services/limsApi';
 import type { EstudioMicrobiologia, MuestraLookupLims } from '../../types/lims';
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../../utils/apiError';
 import { canOperateLims } from '../../utils/limsAccess';
+import PageHeader from '../../components/common/PageHeader';
+import { sectionSx } from '../../components/common/pageLayoutSx';
 
 interface RecepcionSesionItem {
   codigo: string;
@@ -124,24 +126,26 @@ const RecepcionMuestrasPage: React.FC = () => {
 
   if (!canOp) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Typography>La recepción por escaneo requiere rol laboratorio o administrador.</Typography>
       </Box>
     );
   }
 
   return (
-    <Box data-demo="page-lims-recepcion" sx={{ p: 2, maxWidth: 900, mx: 'auto' }}>
-      <Typography variant="h5" gutterBottom>
-        Recepción de muestras
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Escaneá tubos <strong>LAB-…-nn</strong> (lab clínico) o etiquetas de microbiología{' '}
-        <strong>LAB-…</strong> (mismo número de protocolo). El backend resuelve el tipo; no hace falta
-        elegir pantalla.
-      </Typography>
+    <Box data-demo="page-lims-recepcion" sx={{ maxWidth: 900, mx: 'auto' }}>
+      <PageHeader
+        titulo="Recepción de muestras"
+        contexto={
+          <>
+            Escaneá tubos <strong>LAB-…-nn</strong> (lab clínico) o etiquetas de microbiología{' '}
+            <strong>LAB-…</strong> (mismo número de protocolo). El backend resuelve el tipo; no hace falta
+            elegir pantalla.
+          </>
+        }
+      />
 
-      <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
+      <Paper variant="outlined" sx={sectionSx}>
         <TextField
           label="Ubicación de recepción"
           value={ubicacion}
@@ -175,12 +179,12 @@ const RecepcionMuestrasPage: React.FC = () => {
       {historial.length === 0 ? (
         <Alert severity="info">Aún no se recibieron muestras en esta sesión.</Alert>
       ) : (
-        <Paper variant="outlined" sx={{ p: 2 }}>
+        <Paper variant="outlined" sx={{ ...sectionSx, mb: 0 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
             <Typography variant="subtitle1">Recibidas en esta sesión</Typography>
             <Chip size="small" label={historial.length} color="primary" />
           </Box>
-          <TableContainer>
+          <TableContainer sx={{ overflowX: 'auto' }}>
             <Table size="small">
               <TableHead>
                 <TableRow>

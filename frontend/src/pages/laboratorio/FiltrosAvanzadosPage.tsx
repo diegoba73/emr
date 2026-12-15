@@ -27,6 +27,8 @@ import {
   type FiltrosAvanzadosPreview,
 } from '../../services/limsApi';
 import type { LimsTipoExamen } from '../../types/lims';
+import PageHeader from '../../components/common/PageHeader';
+import { sectionSx } from '../../components/common/pageLayoutSx';
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../../utils/apiError';
 import { canAccessFiltrosAvanzados } from '../../utils/limsAccess';
 
@@ -134,24 +136,26 @@ const FiltrosAvanzadosPage: React.FC = () => {
 
   if (!allowed) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Alert severity="warning">No tenés permiso para filtros avanzados.</Alert>
       </Box>
     );
   }
 
   return (
-    <Box sx={{ p: 3, maxWidth: 960 }}>
-      <Typography variant="h5" gutterBottom>
-        Filtros avanzados
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Definí los exámenes requeridos para armar el listado de pacientes del estudio. El sistema
-        cuenta cuántos pacientes cumplen el criterio y permite descargar un Excel (una fila por
-        orden; los exámenes elegidos van en columnas). Contiene DNI: uso local/estudio.
-      </Typography>
+    <Box sx={{ maxWidth: 960 }}>
+      <PageHeader
+        titulo="Filtros avanzados"
+        contexto={
+          <>
+            Definí los exámenes requeridos para armar el listado de pacientes del estudio. El sistema
+            cuenta cuántos pacientes cumplen el criterio y permite descargar un Excel (una fila por
+            orden; los exámenes elegidos van en columnas). Contiene DNI: uso local/estudio.
+          </>
+        }
+      />
 
-      <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Paper variant="outlined" sx={sectionSx}>
         <Autocomplete
           multiple
           loading={loadingCat}

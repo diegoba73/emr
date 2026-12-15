@@ -34,6 +34,13 @@ import {
 } from '../../services/limsApi';
 import { useData } from '../../contexts/DataContext';
 import { canAccessEstadisticasLims } from '../../utils/permissions';
+import PageHeader from '../../components/common/PageHeader';
+import {
+  sectionSx,
+  sectionTitleSx,
+  surfaceSx,
+  tableSurfaceSx,
+} from '../../components/common/pageLayoutSx';
 
 function todayISO() {
   return new Date().toISOString().slice(0, 10);
@@ -185,7 +192,7 @@ const EstadisticasPage: React.FC = () => {
 
   if (!allowed) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Alert severity="warning">
           Solo secretaría de laboratorio, bioquímico o administrador.
         </Alert>
@@ -194,15 +201,13 @@ const EstadisticasPage: React.FC = () => {
   }
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Typography variant="h5" fontWeight={700} gutterBottom>
-        Estadísticas
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Volúmenes LIMS (órdenes y exámenes) por período, sin datos de pacientes.
-      </Typography>
+    <Box>
+      <PageHeader
+        titulo="Estadísticas"
+        contexto="Volúmenes LIMS (órdenes y exámenes) por período, sin datos de pacientes."
+      />
 
-      <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Paper variant="outlined" sx={sectionSx}>
         <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mb: 2 }}>
           <Chip
             label="Hoy"
@@ -341,19 +346,19 @@ const EstadisticasPage: React.FC = () => {
       {!loading && resumen && (
         <>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
-            <Paper variant="outlined" sx={{ p: 2, flex: 1 }}>
+            <Paper variant="outlined" sx={{ ...surfaceSx, p: 2, flex: 1 }}>
               <Typography variant="overline" color="text.secondary">
                 Órdenes
               </Typography>
               <Typography variant="h4">{resumen.total_ordenes}</Typography>
             </Paper>
-            <Paper variant="outlined" sx={{ p: 2, flex: 1 }}>
+            <Paper variant="outlined" sx={{ ...surfaceSx, p: 2, flex: 1 }}>
               <Typography variant="overline" color="text.secondary">
                 Exámenes
               </Typography>
               <Typography variant="h4">{resumen.total_examenes}</Typography>
             </Paper>
-            <Paper variant="outlined" sx={{ p: 2, flex: 1 }}>
+            <Paper variant="outlined" sx={{ ...surfaceSx, p: 2, flex: 1 }}>
               <Typography variant="overline" color="text.secondary">
                 Período
               </Typography>
@@ -363,8 +368,8 @@ const EstadisticasPage: React.FC = () => {
             </Paper>
           </Stack>
 
-          <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-            <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+          <Paper variant="outlined" sx={sectionSx}>
+            <Typography component="h2" sx={sectionTitleSx}>
               Serie temporal
             </Typography>
             {!serie?.puntos.length ? (
@@ -412,19 +417,20 @@ const EstadisticasPage: React.FC = () => {
             )}
           </Paper>
 
-          <Paper variant="outlined" sx={{ mb: 2 }}>
+          <Paper variant="outlined" sx={tableSurfaceSx}>
             <Tabs
               value={tab}
               onChange={(_, v: TabKey) => setTab(v)}
               variant="scrollable"
               scrollButtons="auto"
+              sx={{ px: 1, borderBottom: 1, borderColor: 'divider' }}
             >
               <Tab value="examen" label="Por examen" />
               <Tab value="obra_social" label="Obra social" />
               <Tab value="origen" label="Origen" />
               <Tab value="estado" label="Estado" />
             </Tabs>
-            <TableContainer>
+            <TableContainer sx={{ overflowX: 'auto' }}>
               <Table size="small">
                 <TableHead>
                   <TableRow>

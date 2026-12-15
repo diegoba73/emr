@@ -17,6 +17,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { alpha, type SxProps, type Theme } from '@mui/material/styles';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
@@ -125,15 +126,97 @@ export interface CargaResultadosLimsProps {
 }
 
 /** Anchos fijos para que Valor/Unidad/Referencia alineen entre paneles. */
-const CARGA_COL_WIDTHS_STD = ['34%', '28%', '12%', '20%', '52px'] as const;
-const CARGA_COL_WIDTHS_TICKET = ['28%', '18%', '14%', '12%', '20%', '52px'] as const;
+/** La última columna («Informe», orden en el informe) alcanza para el título sin quebrarlo. */
+export const CARGA_COL_WIDTHS_STD = ['34%', '28%', '12%', '20%', '72px'] as const;
+export const CARGA_COL_WIDTHS_TICKET = ['28%', '18%', '14%', '12%', '20%', '72px'] as const;
+/**
+ * Anchos mínimos en px para pantallas angostas: Examen + Valor + Unidad entran juntos al
+ * inicio (300 px) y Referencia / Informe se recorren con el scroll
+ * horizontal interno del panel, sin que las columnas se pisen. Suma = ancho mínimo de la tabla.
+ * En angosto el padding horizontal de celda baja a 6 px (ver `cargaTablaSx`).
+ */
+export const CARGA_COL_MIN_STD = [112, 128, 60, 150, 68] as const;
+export const CARGA_COL_MIN_TICKET = [112, 120, 96, 64, 150, 68] as const;
+const MQ_CARGA_ANGOSTA = '@media (max-width: 759.95px)';
+
+const sumar = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
+
+/**
+ * Estilo visual de la grilla de carga (solo presentación): cabecera tenue, fila con foco
+ * resaltada suavemente y campo enfocado bien delineado para ver dónde se escribe.
+ * El foco no pisa el borde de error (.Mui-error) ni el resaltado clínico (fondo de
+ * fuera de referencia).
+ */
+const cargaTablaSx = (ticket: boolean): SxProps<Theme> => {
+  const pct = ticket ? CARGA_COL_WIDTHS_TICKET : CARGA_COL_WIDTHS_STD;
+  const min = ticket ? CARGA_COL_MIN_TICKET : CARGA_COL_MIN_STD;
+  const colsDesktop: Record<string, { width: string }> = {};
+  const colsAngosta: Record<string, { width: string }> = {};
+  pct.forEach((w, i) => {
+    colsDesktop[`& col.carga-col-${i}`] = { width: w };
+    colsAngosta[`& col.carga-col-${i}`] = { width: `${min[i]}px` };
+  });
+  return {
+    tableLayout: 'fixed',
+    width: '100%',
+    minWidth: ticket ? 720 : 600,
+    ...colsDesktop,
+    [MQ_CARGA_ANGOSTA]: {
+      minWidth: sumar(min),
+      ...colsAngosta,
+      '& .MuiTableCell-root': { px: 0.75 },
+      ...(!ticket && {
+        '& input.MuiInputBase-input[data-carga-focus]': {
+          px: 0.75,
+          '&::placeholder': { fontSize: '0.8125rem' },
+        },
+      }),
+    },
+    ...cargaTablaBaseSx,
+  } as SxProps<Theme>;
+};
+
+const cargaTablaBaseSx = {
+  '& .MuiTableCell-root': {
+    textAlign: 'left',
+    verticalAlign: 'top',
+    borderBottomColor: 'divider',
+    overflowWrap: 'break-word',
+  },
+  '& tbody .MuiTableCell-root[rowspan]': {
+    verticalAlign: 'middle',
+  },
+  '& thead .MuiTableCell-root': {
+    fontSize: '0.75rem',
+    fontWeight: 600,
+    color: 'text.secondary',
+    letterSpacing: 0.2,
+    py: 1,
+    bgcolor: (t: Theme) =>
+      t.palette.mode === 'dark' ? alpha(t.palette.common.white, 0.04) : alpha(t.palette.grey[500], 0.07),
+  },
+  '& tbody tr:last-of-type > td': { borderBottom: 0 },
+  '& tbody tr': { transition: 'background-color 120ms ease' },
+  '& tbody tr:focus-within': {
+    bgcolor: (t: Theme) => alpha(t.palette.primary.main, t.palette.mode === 'dark' ? 0.14 : 0.06),
+  },
+  // Foco visible solo en campos sin error: el borde rojo de .Mui-error se conserva tal cual
+  // y no se cambia el fondo (respeta el resaltado de fuera de referencia).
+  '& tbody .MuiOutlinedInput-root.Mui-focused:not(.Mui-error) .MuiOutlinedInput-notchedOutline': {
+    borderWidth: 2,
+    borderColor: 'primary.main',
+  },
+  '& tbody .MuiOutlinedInput-root.Mui-focused:not(.Mui-error)': {
+    boxShadow: (t: Theme) => `0 0 0 3px ${alpha(t.palette.primary.main, 0.18)}`,
+  },
+};
 
 function CargaColGroup({ ticket }: { ticket: boolean }) {
   const widths = ticket ? CARGA_COL_WIDTHS_TICKET : CARGA_COL_WIDTHS_STD;
   return (
     <colgroup>
-      {widths.map((w, i) => (
-        <col key={i} style={{ width: w }} />
+      {widths.map((_w, i) => (
+        <col key={i} className={`carga-col-${i}`} />
       ))}
     </colgroup>
   );
@@ -1345,7 +1428,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
           ) : ticketEntry ? (
             <>
               <TableCell>
-                <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, flexWrap: 'nowrap' }}>
+                <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, flexWrap: 'wrap' }}>
                   <Box sx={{ flex: '1 1 auto', minWidth: 88 }}>
                     <TextField
                       size="small"
@@ -1402,7 +1485,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
             </>
           ) : (
             <TableCell>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                 <Box sx={{ flex: '1 1 120px', minWidth: 100 }}>
                   <TextField
                     size="small"
@@ -1450,7 +1533,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
               </Box>
             </TableCell>
           )}
-          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+          <TableCell>
             <Typography variant="body2">
               {esFormula && FORMULA_LEUCO_CODIGOS.has(codigoUpper) && valorDisplayExtra
                 ? '—'
@@ -1696,9 +1779,11 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
               return isFormulaPercent(te, r.tipo_examen_codigo);
             });
             const esGrupoHemograma = grupo.codigo === PANEL_HEMOGRAMA;
+            // Grupo de un solo examen sin ayuda extra: menos aire (título y controles intactos).
+            const grupoSimple = grupo.resultados.length === 1 && !usaTicket && !esGrupoHemograma;
             return (
-              <Box key={grupo.key} sx={{ mb: 3 }}>
-                <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1 }}>
+              <Box key={grupo.key} sx={{ mb: grupoSimple ? 2 : 3 }}>
+                <Typography variant="subtitle1" fontWeight={700} sx={{ mb: grupoSimple ? 0.5 : 1 }}>
                   {grupo.titulo}
                   {grupo.codigo ? (
                     <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
@@ -1721,20 +1806,16 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
                     )}
                   </Alert>
                 )}
-                <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto' }}>
+                <TableContainer
+                  component={Paper}
+                  variant="outlined"
+                  role="region"
+                  aria-label={`Carga de resultados: ${grupo.titulo}`}
+                  sx={{ overflowX: 'auto', overscrollBehaviorX: 'contain', borderRadius: '12px' }}
+                >
                   <Table
                     size="small"
-                    sx={{
-                      tableLayout: 'fixed',
-                      width: '100%',
-                      '& .MuiTableCell-root': {
-                        textAlign: 'left',
-                        verticalAlign: 'top',
-                      },
-                      '& tbody .MuiTableCell-root[rowspan]': {
-                        verticalAlign: 'middle',
-                      },
-                    }}
+                    sx={cargaTablaSx(usaTicket)}
                   >
                     <CargaColGroup ticket={usaTicket} />
                     <TableHead>
@@ -1750,7 +1831,13 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
                         )}
                         <TableCell>Unidad</TableCell>
                         <TableCell>Referencia</TableCell>
-                        <TableCell align="left">Informe</TableCell>
+                        <TableCell
+                          align="left"
+                          className="carga-th-informe"
+                          sx={{ whiteSpace: 'nowrap', px: 0.75 }}
+                        >
+                          Informe
+                        </TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>

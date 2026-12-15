@@ -78,6 +78,8 @@ import {
   isProtectedDeleteError,
 } from '../../../utils/apiError';
 import { formatFechaHoraDisplay } from '../../../utils/dateFieldFormat';
+import PageHeader from '../../../components/common/PageHeader';
+import { limsPillTabsSx } from '../../../components/lims/limsListadoSx';
 import QcHoyPage from './QcHoyPage';
 import {
   filterCalibracionesBusqueda,
@@ -1073,14 +1075,14 @@ const QcHubPage: React.FC = () => {
   };
 
   return (
-    <Box sx={{ p: 2 }}>
-      <Typography variant="h5" fontWeight={700} gutterBottom>
-        Control de calidad
-      </Typography>
-      <Tabs value={mainTab} onChange={(_e, v) => setMainTab(v)} sx={{ mb: 2 }}>
-        <Tab label="Hoy" />
-        <Tab label="Catálogo / lotes" />
-      </Tabs>
+    <Box>
+      <PageHeader titulo="Control de calidad" />
+      <Box sx={{ mb: 2 }}>
+        <Tabs value={mainTab} onChange={(_e, v) => setMainTab(v)} sx={limsPillTabsSx}>
+          <Tab label="Hoy" />
+          <Tab label="Catálogo / lotes" />
+        </Tabs>
+      </Box>
       {mainTab === 0 && <QcHoyPage />}
       {mainTab === 1 && (
         <Box>
@@ -1089,7 +1091,14 @@ const QcHubPage: React.FC = () => {
         el equipo con S1+S2. VIDAS y Finecare siguen con control por ensayo. Cartas lun/vie en química,
         hemo, coag e iones; VIDAS, Finecare y EDAN cargan valores a demanda (lote / calibración).
       </Typography>
-      <Tabs value={tab} onChange={(_e, v) => setTab(v)} sx={{ mb: 2 }}>
+      <Tabs
+        value={tab}
+        onChange={(_e, v) => setTab(v)}
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
+        sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
+      >
         <Tab label="Levey-Jennings" />
         <Tab label="Corridas" />
         <Tab label="Materiales / Lotes" />

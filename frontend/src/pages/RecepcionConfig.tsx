@@ -28,6 +28,8 @@ import {
 } from '../services/recepcionApi';
 import type { PuestoRecepcion, ReglaRuteoRecepcion } from '../types/recepcion';
 import { getSafeClinicalActionMessage } from '../utils/apiError';
+import PageHeader from '../components/common/PageHeader';
+import { filterBarSx, sectionTitleSx } from '../components/common/pageLayoutSx';
 
 const TIPOS = [
   { value: '', label: '(Cualquier tipo)' },
@@ -92,22 +94,22 @@ const RecepcionConfig: React.FC = () => {
   };
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Typography variant="h5" fontWeight={700} gutterBottom>
-        Configuración de recepción
-      </Typography>
-      <Button
-        href="/recepcion/qr-anuncio"
-        variant="outlined"
-        sx={{ mb: 2 }}
-      >
-        Imprimir QR de anuncio
-      </Button>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Puestos físicos neutrales (Puesto 1 / Puesto 2 / Sala de extracción). Qué atiende cada
-        secretaria (T/S/E/P) se configura en el tablero como <strong>cobertura del día</strong>. Las
-        reglas tipo→puesto quedan solo para laboratorio (EXTRACCION → Sala de extracción).
-      </Typography>
+    <Box>
+      <PageHeader
+        titulo="Configuración de recepción"
+        contexto={
+          <>
+            Puestos físicos neutrales (Puesto 1 / Puesto 2 / Sala de extracción). Qué atiende cada
+            secretaria (T/S/E/P) se configura en el tablero como <strong>cobertura del día</strong>. Las
+            reglas tipo→puesto quedan solo para laboratorio (EXTRACCION → Sala de extracción).
+          </>
+        }
+        acciones={
+          <Button href="/recepcion/qr-anuncio" variant="outlined">
+            Imprimir QR de anuncio
+          </Button>
+        }
+      />
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
           {error}
@@ -119,7 +121,7 @@ const RecepcionConfig: React.FC = () => {
         </Alert>
       )}
 
-      <Typography variant="h6" sx={{ mt: 2, mb: 1 }}>
+      <Typography component="h2" sx={{ ...sectionTitleSx, mb: 1 }}>
         Puestos
       </Typography>
       <TableContainer component={Paper} sx={{ mb: 3 }}>
@@ -199,14 +201,14 @@ const RecepcionConfig: React.FC = () => {
         </Table>
       </TableContainer>
 
-      <Typography variant="h6" sx={{ mb: 1 }}>
+      <Typography component="h2" sx={{ ...sectionTitleSx, mb: 1 }}>
         Reglas de ruteo (legacy / laboratorio)
       </Typography>
       <Alert severity="info" sx={{ mb: 2 }}>
         Deprecado para secretaría: el ruteo T/S/E/P es por cobertura del día. Mantener solo la regla{' '}
         <strong>EXTRACCION → Sala de extracción</strong>.
       </Alert>
-      <Paper sx={{ p: 2, mb: 2, display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}>
+      <Paper variant="outlined" sx={filterBarSx}>
         <FormControl size="small" sx={{ minWidth: 180 }}>
           <InputLabel>Puesto</InputLabel>
           <Select

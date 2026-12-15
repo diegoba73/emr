@@ -28,6 +28,8 @@ import { formatLimsPdfDownloadError } from '../utils/limsDownload';
 import { ordenPuedeEnviarInforme } from '../utils/limsEstadosOrden';
 import { resolveNavBack } from '../utils/navBack';
 import EstadoOrdenLimsChip from '../components/lims/EstadoOrdenLimsChip';
+import PageHeader from '../components/common/PageHeader';
+import { sectionSx, sectionTitleSx } from '../components/common/pageLayoutSx';
 
 const SolicitudLabDetalle: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -127,34 +129,41 @@ const SolicitudLabDetalle: React.FC = () => {
     ordenPuedeEnviarInforme(orden.estado) && canEnviarInformeLims(currentUser, orden.estado);
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Button size="small" onClick={goBack} sx={{ mb: 2 }}>
+    <Box>
+      <Button size="small" onClick={goBack} sx={{ mb: 1 }}>
         {back.label}
       </Button>
 
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, mb: 2 }}>
-        <Typography variant="h5">
-          Orden {orden.numero || `#${orden.id}`}
-        </Typography>
-        <EstadoOrdenLimsChip
-          size="medium"
-          orden={{
-            estado: orden.estado,
-            tubos_pendientes_extraccion: orden.tubos_pendientes_extraccion,
-            extraccion_completa: orden.extraccion_completa,
-          }}
-        />
-        {puedeEnviar && (
-          <Button variant="contained" onClick={() => setOpenEnviarInforme(true)}>
-            Enviar informe
-          </Button>
-        )}
-        {puedePdf && (
-          <Button variant="outlined" disabled={downloadingPdf} onClick={handleDownloadPdf}>
-            {downloadingPdf ? 'Descargando…' : 'Descargar informe PDF'}
-          </Button>
-        )}
-      </Box>
+      <PageHeader
+        titulo={`Orden ${orden.numero || `#${orden.id}`}`}
+        acciones={
+          puedeEnviar || puedePdf ? (
+            <>
+              {puedeEnviar && (
+                <Button variant="contained" onClick={() => setOpenEnviarInforme(true)}>
+                  Enviar informe
+                </Button>
+              )}
+              {puedePdf && (
+                <Button variant="outlined" disabled={downloadingPdf} onClick={handleDownloadPdf}>
+                  {downloadingPdf ? 'Descargando…' : 'Descargar informe PDF'}
+                </Button>
+              )}
+            </>
+          ) : undefined
+        }
+      >
+        <Box sx={{ mt: 0.75 }}>
+          <EstadoOrdenLimsChip
+            size="medium"
+            orden={{
+              estado: orden.estado,
+              tubos_pendientes_extraccion: orden.tubos_pendientes_extraccion,
+              extraccion_completa: orden.extraccion_completa,
+            }}
+          />
+        </Box>
+      </PageHeader>
 
       {orden.estado === 'INFORMADO_PARCIAL' && puedeVerResultados && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -165,7 +174,7 @@ const SolicitudLabDetalle: React.FC = () => {
       )}
 
       {modoEntrega ? (
-        <Paper sx={{ p: 2 }}>
+        <Paper variant="outlined" sx={sectionSx}>
           <Typography variant="overline" color="text.secondary" display="block">
             Paciente
           </Typography>
@@ -202,8 +211,8 @@ const SolicitudLabDetalle: React.FC = () => {
             <SugerirInterpretacionPanel ordenId={orden.id} estadoOrden={orden.estado} />
           ) : null}
 
-          <Paper sx={{ p: 2 }}>
-            <Typography variant="h6" gutterBottom>
+          <Paper variant="outlined" sx={sectionSx}>
+            <Typography component="h2" sx={{ ...sectionTitleSx, mb: 0.5 }}>
               Resultados
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>

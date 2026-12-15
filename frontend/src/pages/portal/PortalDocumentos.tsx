@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Box, Chip, CircularProgress, List, ListItem, ListItemText, Typography } from '@mui/material';
+import { Box, Chip, CircularProgress, List, ListItem, ListItemText, Paper, Typography } from '@mui/material';
+import PageHeader from '../../components/common/PageHeader';
+import { sectionSx, sectionTitleSx } from '../../components/common/pageLayoutSx';
 import { useData } from '../../contexts/DataContext';
 import { apiClient } from '../../services/apiClient';
 
@@ -40,43 +42,50 @@ const PortalDocumentos: React.FC = () => {
   );
 
   return (
-    <Box data-demo="page-portal-documentos" sx={{ p: 2 }}>
-      <Typography variant="h5" fontWeight={700} gutterBottom>
-        Mis documentos
-      </Typography>
-      {loading && <CircularProgress size={24} />}
-      <Typography variant="subtitle1" sx={{ mt: 2 }}>
-        Archivos médicos
-      </Typography>
-      <List dense>
-        {archivos.length === 0 && (
-          <ListItem>
-            <ListItemText primary="Sin archivos" />
-          </ListItem>
-        )}
-        {archivos.map((a) => (
-          <ListItem key={a.id}>
-            <ListItemText primary={a.titulo} secondary={a.tipo_archivo} />
-          </ListItem>
-        ))}
-      </List>
-      <Typography variant="subtitle1" sx={{ mt: 2 }}>
-        Estudios complementarios entregados
-      </Typography>
-      <List dense>
-        {estudios.map((e) => (
-          <ListItem key={e.id} secondaryAction={<Chip size="small" label={e.estado} />}>
-            <ListItemText
-              primary={e.tipo_estudio_nombre || e.practica || `Estudio #${e.id}`}
-              secondary={
-                e.fecha_solicitud
-                  ? new Date(e.fecha_solicitud).toLocaleDateString('es-AR')
-                  : undefined
-              }
-            />
-          </ListItem>
-        ))}
-      </List>
+    <Box data-demo="page-portal-documentos">
+      <PageHeader titulo="Mis documentos" />
+      {loading && <CircularProgress size={24} sx={{ mb: 1 }} />}
+      <Paper variant="outlined" sx={sectionSx}>
+        <Typography component="h2" sx={sectionTitleSx}>
+          Archivos médicos
+        </Typography>
+        <List dense disablePadding>
+          {archivos.length === 0 && (
+            <ListItem disableGutters>
+              <ListItemText primary="Sin archivos" primaryTypographyProps={{ color: 'text.secondary' }} />
+            </ListItem>
+          )}
+          {archivos.map((a, i) => (
+            <ListItem key={a.id} disableGutters divider={i < archivos.length - 1}>
+              <ListItemText primary={a.titulo} secondary={a.tipo_archivo} />
+            </ListItem>
+          ))}
+        </List>
+      </Paper>
+      <Paper variant="outlined" sx={sectionSx}>
+        <Typography component="h2" sx={sectionTitleSx}>
+          Estudios complementarios entregados
+        </Typography>
+        <List dense disablePadding>
+          {estudios.map((e, i) => (
+            <ListItem
+              key={e.id}
+              disableGutters
+              divider={i < estudios.length - 1}
+              secondaryAction={<Chip size="small" label={e.estado} variant="outlined" />}
+            >
+              <ListItemText
+                primary={e.tipo_estudio_nombre || e.practica || `Estudio #${e.id}`}
+                secondary={
+                  e.fecha_solicitud
+                    ? new Date(e.fecha_solicitud).toLocaleDateString('es-AR')
+                    : undefined
+                }
+              />
+            </ListItem>
+          ))}
+        </List>
+      </Paper>
     </Box>
   );
 };

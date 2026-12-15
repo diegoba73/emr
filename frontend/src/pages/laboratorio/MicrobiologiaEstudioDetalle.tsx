@@ -53,6 +53,9 @@ import { MotivoDialog, useMotivoDialog } from '../../components/lims/micro/Motiv
 import { ordenPuedeValidarObraSocial } from '../../utils/limsObraSocial';
 import { formatLimsPdfDownloadError } from '../../utils/limsDownload';
 import { EstudioMicrobiologiaEstadoBadge } from '../../components/lims/micro/MicroBadges';
+import PageHeader from '../../components/common/PageHeader';
+import { sectionSx } from '../../components/common/pageLayoutSx';
+import { limsPillTabsSx } from '../../components/lims/limsListadoSx';
 import { estudioAdmiteExamenOrina } from '../../utils/limsExamenOrinaMicro';
 import {
   estudioAdmiteExamenFresco,
@@ -277,7 +280,7 @@ const MicrobiologiaEstudioDetalle: React.FC = () => {
 
   if (!allowed) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Typography>Sin acceso.</Typography>
       </Box>
     );
@@ -293,7 +296,7 @@ const MicrobiologiaEstudioDetalle: React.FC = () => {
 
   if (!estudio) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Button size="small" onClick={handleVolver} sx={{ mb: 1 }}>
           ← Volver
         </Button>
@@ -315,27 +318,34 @@ const MicrobiologiaEstudioDetalle: React.FC = () => {
     const puedePdf = canDownloadInformeMicroPdf(currentUser, estudio.estado, informeOpts);
     const puedeEnviar = canEnviarInformeMicro(currentUser, estudio.estado, informeOpts);
     return (
-      <Box sx={{ p: 3 }}>
-        <Button size="small" onClick={handleVolver} sx={{ mb: 2 }}>
+      <Box>
+        <Button size="small" onClick={handleVolver} sx={{ mb: 1 }}>
           ← Volver
         </Button>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, mb: 2 }}>
-          <Typography variant="h5">
-            Estudio {estudio.numero || `#${estudio.id}`}
-          </Typography>
-          <EstudioMicrobiologiaEstadoBadge estado={estudio.estado} size="medium" />
-          {puedeEnviar && (
-            <Button variant="contained" onClick={() => setOpenEnviarInforme(true)}>
-              Enviar informe
-            </Button>
-          )}
-          {puedePdf && (
-            <Button variant="outlined" disabled={downloadingPdf} onClick={() => void handleDownloadPdf()}>
-              {downloadingPdf ? 'Descargando…' : 'Descargar informe PDF'}
-            </Button>
-          )}
-        </Box>
-        <Paper sx={{ p: 2 }}>
+        <PageHeader
+          titulo={`Estudio ${estudio.numero || `#${estudio.id}`}`}
+          acciones={
+            puedeEnviar || puedePdf ? (
+              <>
+                {puedeEnviar && (
+                  <Button variant="contained" onClick={() => setOpenEnviarInforme(true)}>
+                    Enviar informe
+                  </Button>
+                )}
+                {puedePdf && (
+                  <Button variant="outlined" disabled={downloadingPdf} onClick={() => void handleDownloadPdf()}>
+                    {downloadingPdf ? 'Descargando…' : 'Descargar informe PDF'}
+                  </Button>
+                )}
+              </>
+            ) : undefined
+          }
+        >
+          <Box sx={{ mt: 0.75 }}>
+            <EstudioMicrobiologiaEstadoBadge estado={estudio.estado} size="medium" />
+          </Box>
+        </PageHeader>
+        <Paper variant="outlined" sx={sectionSx}>
           <Typography variant="overline" color="text.secondary" display="block">
             Paciente
           </Typography>
@@ -378,7 +388,7 @@ const MicrobiologiaEstudioDetalle: React.FC = () => {
 
   if (modoPedidoPendiente) {
     return (
-      <Box sx={{ p: 2 }}>
+      <Box>
         <Button size="small" onClick={handleVolver} sx={{ mb: 1 }}>
           ← Volver a pendientes
         </Button>
@@ -420,14 +430,15 @@ const MicrobiologiaEstudioDetalle: React.FC = () => {
   }
 
   return (
-    <Box sx={{ p: 2 }}>
+    <Box>
       <Button size="small" onClick={handleVolver} sx={{ mb: 1 }}>
         ← Volver
       </Button>
+      <Box sx={{ mb: 2 }}>
       <Tabs
         value={tab}
         onChange={(_, v: DetalleTab) => setTab(v)}
-        sx={{ mb: 2 }}
+        sx={limsPillTabsSx}
         variant="scrollable"
         allowScrollButtonsMobile
       >
@@ -439,6 +450,7 @@ const MicrobiologiaEstudioDetalle: React.FC = () => {
         <Tab value="antibiograma" label="Antibiograma" />
         <Tab value="informes" label="Informes" />
       </Tabs>
+      </Box>
 
       {estudioCerrado && (
         <Alert

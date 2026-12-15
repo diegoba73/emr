@@ -46,6 +46,8 @@ import {
 } from '../../services/limsApi';
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../../utils/apiError';
 import { canAccessLimsCatalogos, canEditLimsCatalogos } from '../../utils/limsAccess';
+import PageHeader from '../../components/common/PageHeader';
+import { emptyStateMessageSx, filterBarSx, tableSurfaceSx } from '../../components/common/pageLayoutSx';
 
 type FormState = {
   codigo: string;
@@ -212,7 +214,7 @@ const PaquetesMovilCatalogo: React.FC = () => {
 
   if (!allowed) {
     return (
-      <Box p={3}>
+      <Box>
         <Alert severity="warning">No tenés acceso a este catálogo.</Alert>
         <Button sx={{ mt: 2 }} onClick={() => navigate('/laboratorio/ordenes')}>
           Volver
@@ -222,38 +224,40 @@ const PaquetesMovilCatalogo: React.FC = () => {
   }
 
   return (
-    <Box p={3}>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={2} gap={2} flexWrap="wrap">
-        <Box>
-          <Typography variant="h5" fontWeight={700}>
-            Paquetes app móvil
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
+    <Box>
+      <PageHeader
+        titulo="Paquetes app móvil"
+        contexto={
+          <>
             Armá combos por contexto (guardia, ambulatorio, internación) para que el médico pida
             rápido desde el celular. Siempre puede complementar con exámenes sueltos.
-          </Typography>
-        </Box>
-        {canEdit && (
-          <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>
-            Nuevo paquete
-          </Button>
-        )}
-      </Box>
-
-      <TextField
-        size="small"
-        placeholder="Buscar…"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        sx={{ mb: 2, minWidth: 280 }}
-        InputProps={{
-          startAdornment: (
-            <InputAdornment position="start">
-              <SearchIcon fontSize="small" />
-            </InputAdornment>
-          ),
-        }}
+          </>
+        }
+        acciones={
+          canEdit ? (
+            <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>
+              Nuevo paquete
+            </Button>
+          ) : undefined
+        }
       />
+
+      <Paper variant="outlined" sx={filterBarSx}>
+        <TextField
+          size="small"
+          placeholder="Buscar…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          sx={{ minWidth: { xs: '100%', sm: 280 } }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon fontSize="small" />
+              </InputAdornment>
+            ),
+          }}
+        />
+      </Paper>
 
       {!canEdit && (
         <Alert severity="info" sx={{ mb: 2 }}>
@@ -261,7 +265,7 @@ const PaquetesMovilCatalogo: React.FC = () => {
         </Alert>
       )}
 
-      <TableContainer component={Paper}>
+      <TableContainer component={Paper} variant="outlined" sx={{ ...tableSurfaceSx, overflowX: 'auto' }}>
         <Table size="small">
           <TableHead>
             <TableRow>
@@ -282,7 +286,9 @@ const PaquetesMovilCatalogo: React.FC = () => {
             {!loading && !filtered.length && (
               <TableRow>
                 <TableCell colSpan={6}>
-                  No hay paquetes. Creá uno para Guardia, Ambulatorio o Internación.
+                  <Box sx={emptyStateMessageSx}>
+                    No hay paquetes. Creá uno para Guardia, Ambulatorio o Internación.
+                  </Box>
                 </TableCell>
               </TableRow>
             )}

@@ -30,6 +30,8 @@ import {
   Search,
 } from '@mui/icons-material';
 import { useData } from '../contexts/DataContext';
+import PageHeader from '../components/common/PageHeader';
+import { emptyStateMessageSx, filterBarSx } from '../components/common/pageLayoutSx';
 import {
   canAccessMedicos,
   canCreateMedico,
@@ -293,7 +295,7 @@ const Medicos: React.FC = () => {
 
   if (!canAccess) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Alert severity="error">
           No tiene permisos para acceder a esta sección.
         </Alert>
@@ -310,39 +312,38 @@ const Medicos: React.FC = () => {
   }
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" fontWeight={600}>
-          Médicos
-        </Typography>
-        {canCreate && (
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={() => handleOpenDialog()}
-          >
-            Nuevo Médico
-          </Button>
-        )}
-      </Box>
+    <Box>
+      <PageHeader
+        titulo="Médicos"
+        acciones={
+          canCreate ? (
+            <Button
+              variant="contained"
+              startIcon={<Add />}
+              onClick={() => handleOpenDialog()}
+            >
+              Nuevo Médico
+            </Button>
+          ) : undefined
+        }
+      />
 
-      <Paper sx={{ mb: 2 }}>
-        <Box sx={{ p: 2, display: 'flex', gap: 2 }}>
+      <Paper variant="outlined" sx={filterBarSx}>
           <TextField
             size="small"
             placeholder="Buscar por nombre, apellido, matrícula o especialidad..."
+            inputProps={{ 'aria-label': 'Buscar médicos' }}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             InputProps={{
               startAdornment: <Search sx={{ mr: 1, color: 'text.secondary' }} />,
             }}
-            sx={{ flex: 1 }}
+            sx={{ flex: '1 1 280px', maxWidth: { md: 560 } }}
           />
-        </Box>
       </Paper>
 
       <TableContainer component={Paper}>
-        <Table>
+        <Table size="small" sx={{ minWidth: 900 }}>
           <TableHead>
             <TableRow>
               <TableCell><strong>Nombre</strong></TableCell>
@@ -360,7 +361,7 @@ const Medicos: React.FC = () => {
             {paginatedMedicos.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={9} align="center" sx={{ py: 4 }}>
-                  <Typography color="text.secondary">
+                  <Typography color="text.secondary" sx={emptyStateMessageSx}>
                     {searchTerm ? 'No se encontraron médicos' : 'No hay médicos registrados'}
                   </Typography>
                 </TableCell>
@@ -501,8 +502,18 @@ const Medicos: React.FC = () => {
               }
               fullWidth
               helperText="Solo ambulatorio oculta Guardia e Internación en web y app móvil."
+              // En teléfono la opción larga pasa a dos líneas en lugar de cortarse con «…».
+              sx={{
+                '&& .MuiSelect-select.MuiInputBase-input': {
+                  whiteSpace: 'normal',
+                  overflowWrap: 'anywhere',
+                  textOverflow: 'clip',
+                },
+              }}
             >
-              <MenuItem value="COMPLETO">Completo (ambulatorio, guardia e internación)</MenuItem>
+              <MenuItem value="COMPLETO" sx={{ whiteSpace: 'normal' }}>
+                Completo (ambulatorio, guardia e internación)
+              </MenuItem>
               <MenuItem value="AMBULATORIO">Solo ambulatorio</MenuItem>
             </TextField>
             <Autocomplete

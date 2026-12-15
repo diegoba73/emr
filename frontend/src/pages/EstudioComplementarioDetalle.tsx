@@ -104,6 +104,7 @@ import ArchivoMedicoPreviewDialog, {
 } from '../components/archivos/ArchivoMedicoPreviewDialog';
 import { inferTipoArchivoFromFileName } from '../utils/archivoMedicoPreview';
 import { listRecursosEstudioAgenda } from '../utils/recursosEstudio';
+import { sectionSx, sectionTitleSx } from '../components/common/pageLayoutSx';
 
 function toDatetimeLocalValue(iso: string | null | undefined): string {
   if (!iso) return '';
@@ -333,7 +334,7 @@ const EstudioComplementarioDetalle: React.FC = () => {
 
   if (!canAccessEstudiosModule(currentUser)) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Alert severity="warning">No tiene acceso a estudios complementarios.</Alert>
       </Box>
     );
@@ -349,7 +350,7 @@ const EstudioComplementarioDetalle: React.FC = () => {
 
   if (!estudio) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Alert severity="error">{error || 'Estudio no encontrado.'}</Alert>
         <Button sx={{ mt: 2 }} onClick={goBack}>
           {back.label}
@@ -362,8 +363,8 @@ const EstudioComplementarioDetalle: React.FC = () => {
   const informePendienteValidar = informes.find((i) => i.estado === 'EMITIDO');
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Button startIcon={<ArrowBack />} onClick={goBack} sx={{ mb: 2 }}>
+    <Box>
+      <Button startIcon={<ArrowBack />} onClick={goBack} size="small" sx={{ mb: 1.5 }}>
         {back.label.replace(/^←\s*/, '') || 'Volver'}
       </Button>
 
@@ -373,10 +374,13 @@ const EstudioComplementarioDetalle: React.FC = () => {
         </Alert>
       )}
 
-      <Paper sx={{ p: 2, mb: 2 }}>
+      <Paper variant="outlined" sx={sectionSx}>
         <Stack direction="row" justifyContent="space-between" alignItems="flex-start" flexWrap="wrap" gap={2}>
-          <Box>
-            <Typography variant="h5" fontWeight={600}>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography
+              component="h1"
+              sx={{ fontSize: { xs: '1.375rem', sm: '1.5625rem' }, fontWeight: 700, lineHeight: 1.25, mb: 0.5 }}
+            >
               {estudio.tipo_actividad === 'CIRUGIA'
                 ? `Cirugía #${estudio.id}`
                 : estudio.tipo_actividad === 'PROCEDIMIENTO'
@@ -596,9 +600,9 @@ const EstudioComplementarioDetalle: React.FC = () => {
         </Box>
       </Paper>
 
-      <Paper sx={{ p: 2, mb: 2 }}>
+      <Paper variant="outlined" sx={sectionSx}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1} flexWrap="wrap" gap={1}>
-          <Typography variant="h6">Archivos del estudio</Typography>
+          <Typography component="h2" sx={{ ...sectionTitleSx, mb: 0 }}>Archivos del estudio</Typography>
           <Stack direction="row" gap={1} flexWrap="wrap">
             {writeAccess && canSubirArchivoEstudio(currentUser, estudio) && (
               <Button
@@ -690,8 +694,8 @@ const EstudioComplementarioDetalle: React.FC = () => {
         )}
       </Paper>
 
-      <Paper sx={{ p: 2 }}>
-        <Typography variant="h6" gutterBottom>
+      <Paper variant="outlined" sx={sectionSx}>
+        <Typography component="h2" sx={sectionTitleSx}>
           Informes
         </Typography>
 

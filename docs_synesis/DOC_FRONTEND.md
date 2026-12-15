@@ -153,6 +153,17 @@ Lista completa de API en `DOC_API_ENDPOINTS.md`.
 
 **Stack:** React + TypeScript + MUI + React Router; cliente HTTP con sesión/cookies; tests CRA/Jest.
 
+### Menú superior, listados y formularios
+
+La navegación web comparte las rutas y reglas de visibilidad de `components/layout/navConfig.tsx`. Desde 1024 px, `TopNav` agrupa los accesos en una barra horizontal. Por debajo de ese ancho, el botón de menú abre las mismas secciones desde arriba con `SidebarContent`. La página usa todo el ancho disponible.
+
+- `filterByRole` y `getNavSections` determinan qué entradas muestra el menú. `App.tsx` conserva los controles de acceso a las rutas. El servidor sigue autorizando cada operación y delimitando los datos disponibles para el usuario.
+- `theme/buildAppTheme.ts` reúne los temas claro y oscuro, las tablas, el foco visible y los controles de acceso y registro. La paginación usa español por defecto y respeta las opciones de cada pantalla.
+- `components/common/PageHeader.tsx` presenta título, contexto y acciones. `components/common/pageLayoutSx.ts` comparte estilos de filtros, tablas y formularios. `emptyStateMessageSx` mantiene a la vista el mensaje de una tabla vacía en el teléfono.
+- En Órdenes LIMS y Pendientes, `components/lims/ListadoLimsRetornoProvider.tsx` conserva en memoria los filtros elegidos al abrir el detalle y volver. Descarta esa selección al salir del recorrido, cambiar de usuario o perfil efectivo, cerrar sesión o recargar. No guarda filas de la API ni escribe la búsqueda en la URL, el almacenamiento del navegador o los registros.
+- La orden se abre en una pantalla propia. La carga mantiene visibles los datos de identificación disponibles. Enter conserva el avance entre campos y el guardado de los valores editados. «Guardar avance», «Guardar e informar parcialmente» y «Validar y liberar» conservan sus condiciones según el perfil y el estado de la orden. La liberación requiere una acción explícita.
+- En Paciente 360, las tarjetas de la columna lateral toman la altura de su contenido y la línea de tiempo conserva su desplazamiento.
+
 ### Rutas LIMS — UI-2 Microbiología
 
 | Ruta | Componente |

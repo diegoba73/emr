@@ -8,13 +8,23 @@ import {
   MenuItem,
   Paper,
   Select,
-  Stack,
   Tab,
   Tabs,
   TextField,
   Typography,
   CircularProgress,
 } from '@mui/material';
+import { limsPillTabsSx } from '../../components/lims/limsListadoSx';
+import PrintOutlined from '@mui/icons-material/PrintOutlined';
+import LibraryBooksOutlined from '@mui/icons-material/LibraryBooksOutlined';
+import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
+import AddOutlined from '@mui/icons-material/AddOutlined';
+import SearchOutlined from '@mui/icons-material/SearchOutlined';
+import ViewAgendaOutlined from '@mui/icons-material/ViewAgendaOutlined';
+import CheckOutlined from '@mui/icons-material/CheckOutlined';
+import LimsSubNav from '../../components/lims/LimsSubNav';
+import LimsPageHeader from '../../components/lims/LimsPageHeader';
+import { useListadoLimsRetorno } from '../../components/lims/ListadoLimsRetornoProvider';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useData } from '../../contexts/DataContext';
@@ -44,7 +54,7 @@ import {
   startOfLocalDay,
 } from '../../utils/limsOrdenesFecha';
 import OrdenesLimsTabla from '../../components/lims/OrdenesLimsTabla';
-import { ESTADOS_ORDEN_LIMS } from '../../utils/limsEstadosOrden';
+import { ESTADOS_ORDEN_LIMS, labelEstadoOrdenLims } from '../../utils/limsEstadosOrden';
 import { withNavBack } from '../../utils/navBack';
 import {
   estadosMicroDesdeFiltroLab,
@@ -75,6 +85,19 @@ const DIAS_PESTANAS_INICIAL = 7;
 const BUSQUEDA_TAB = '__busqueda__';
 
 type ModoLista = 'dia' | 'busqueda';
+
+/** Estado UI de filtros recordado al volver del detalle (sin datos devueltos por la API). */
+type FiltrosOrdenesLims = {
+  filtroNumero: string;
+  filtroPaciente: string;
+  filtroDeterminacion: DeterminacionFiltro | null;
+  /** Día seleccionado (YYYY-MM-DD local). */
+  dia: string;
+  diasPestanas: number;
+  modoLista: ModoLista;
+  estadoFiltro: string;
+  compacto: boolean;
+};
 
 const MICRO_EN_BANDEJA = new Set([
   'RECIBIDO',
@@ -131,29 +154,43 @@ async function cargarMicrosConEstados(
 const OrdenesLims: React.FC = () => {
   const navigate = useNavigate();
   const { currentUser } = useData();
+  /** Filtros UI recordados en memoria React al volver de «Ver» (nunca filas ni resultados). */
+  const { inicial: filtrosPrevios, recordar: recordarFiltros } =
+    useListadoLimsRetorno<FiltrosOrdenesLims>('ordenes');
   const [rows, setRows] = useState<PendientePedidoRow[]>([]);
   const [loading, setLoading] = useState(true);
   /** Descarta respuestas viejas si cambian filtros mientras un fetch sigue en vuelo. */
   const loadSeqRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
-  const [filtroNumero, setFiltroNumero] = useState('');
-  const [filtroNumeroDebounced, setFiltroNumeroDebounced] = useState('');
-  const [filtroPaciente, setFiltroPaciente] = useState('');
-  const [filtroPacienteDebounced, setFiltroPacienteDebounced] = useState('');
-  const [filtroDeterminacion, setFiltroDeterminacion] = useState<DeterminacionFiltro | null>(null);
-  const [diaSeleccionado, setDiaSeleccionado] = useState(() => startOfLocalDay());
-  const [diasPestanas, setDiasPestanas] = useState(DIAS_PESTANAS_INICIAL);
-  const [modoLista, setModoLista] = useState<ModoLista>('dia');
+  const [filtroNumero, setFiltroNumero] = useState(() => filtrosPrevios?.filtroNumero ?? '');
+  const [filtroNumeroDebounced, setFiltroNumeroDebounced] = useState(
+    () => filtrosPrevios?.filtroNumero ?? ''
+  );
+  const [filtroPaciente, setFiltroPaciente] = useState(() => filtrosPrevios?.filtroPaciente ?? '');
+  const [filtroPacienteDebounced, setFiltroPacienteDebounced] = useState(
+    () => filtrosPrevios?.filtroPaciente ?? ''
+  );
+  const [filtroDeterminacion, setFiltroDeterminacion] = useState<DeterminacionFiltro | null>(
+    () => filtrosPrevios?.filtroDeterminacion ?? null
+  );
+  const [diaSeleccionado, setDiaSeleccionado] = useState(() =>
+    filtrosPrevios?.dia ? parseFechaLocal(filtrosPrevios.dia) : startOfLocalDay()
+  );
+  const [diasPestanas, setDiasPestanas] = useState(
+    () => filtrosPrevios?.diasPestanas ?? DIAS_PESTANAS_INICIAL
+  );
+  const [modoLista, setModoLista] = useState<ModoLista>(() => filtrosPrevios?.modoLista ?? 'dia');
   const [imprimiendoListado, setImprimiendoListado] = useState(false);
   const [dialogPedidosOpen, setDialogPedidosOpen] = useState(false);
   const [countSinFinalizar, setCountSinFinalizar] = useState<number | null>(null);
+  const [compacto, setCompacto] = useState(() => filtrosPrevios?.compacto ?? false);
 
   const allowed = canAccessLimsOrdenes(currentUser);
   const vistaLimitada = isLimsOperativaLimitada(currentUser);
   const puedeObraSocial = canOperateLims(currentUser);
   const modoBusqueda = !vistaLimitada && modoLista === 'busqueda';
 
-  const [estadoFiltro, setEstadoFiltro] = useState<string>('');
+  const [estadoFiltro, setEstadoFiltro] = useState<string>(() => filtrosPrevios?.estadoFiltro ?? '');
 
   const fechaApi = formatFechaLocal(diaSeleccionado);
   const interpNumero = useMemo(
@@ -470,6 +507,16 @@ const OrdenesLims: React.FC = () => {
   };
 
   const onVer = (row: PendientePedidoRow) => {
+    recordarFiltros({
+      filtroNumero,
+      filtroPaciente,
+      filtroDeterminacion,
+      dia: fechaApi,
+      diasPestanas,
+      modoLista,
+      estadoFiltro,
+      compacto,
+    });
     if (row.tipo === 'MICROBIOLOGIA') {
       navigate(
         `/laboratorio/microbiologia/estudios/${row.id}`,
@@ -491,34 +538,43 @@ const OrdenesLims: React.FC = () => {
     );
   }
 
+  // «hoy» / «ayer» / «el lun 3 dic»: evita «el Hoy» / «el Ayer» en las frases.
+  const etiquetaDia = labelDiaOrden(diaSeleccionado);
+  const cuandoDia =
+    etiquetaDia === 'Hoy' ? 'hoy' : etiquetaDia === 'Ayer' ? 'ayer' : `el ${etiquetaDia}`;
+  const deDia =
+    etiquetaDia === 'Hoy' ? 'de hoy' : etiquetaDia === 'Ayer' ? 'de ayer' : `del ${etiquetaDia}`;
+
+  const textoContexto =
+    modoBusqueda && busquedaPorProtocolo && interpNumero.tipo === 'exacto'
+      ? `Búsqueda global · protocolo ${interpNumero.numero}${
+          busquedaPorDeterminacion ? ` · con ${etiquetaDeterminacion}` : ''
+        }.`
+      : modoBusqueda && (busquedaPorPaciente || busquedaPorDeterminacion)
+        ? `Búsqueda global${busquedaPorPaciente ? ` por paciente «${qPaciente}»` : ''}${
+            busquedaPorDeterminacion ? ` · órdenes con ${etiquetaDeterminacion}` : ''
+          } (incluye finalizadas).`
+        : modoBusqueda
+          ? 'Búsqueda: órdenes sin finalizar (todos los días). Extracción y etiquetas en '
+          : hayBusquedaTexto
+            ? `Filtro sobre los pedidos ${deDia}.`
+            : vistaLimitada
+              ? `Pedidos finalizados / informados con actividad ${cuandoDia}. Las pendientes de recepción están en `
+              : `Lab clínico (muestra tomada) y microbiología (recibidos) ${cuandoDia}. Pendientes de recepción en `;
+
   return (
-    <Box sx={{ p: 2 }} data-demo="page-lims-ordenes">
-      <Stack direction="row" justifyContent="space-between" alignItems="flex-start" sx={{ mb: 2 }}>
-        <Box>
-          <Typography variant="h5" gutterBottom>
-            Órdenes LIMS
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {modoBusqueda && busquedaPorProtocolo && interpNumero.tipo === 'exacto'
-              ? `Búsqueda global · protocolo ${interpNumero.numero}${
-                  busquedaPorDeterminacion ? ` · con ${etiquetaDeterminacion}` : ''
-                }.`
-              : modoBusqueda && (busquedaPorPaciente || busquedaPorDeterminacion)
-                ? `Búsqueda global${busquedaPorPaciente ? ` por paciente «${qPaciente}»` : ''}${
-                    busquedaPorDeterminacion ? ` · órdenes con ${etiquetaDeterminacion}` : ''
-                  } (incluye finalizadas).`
-                : modoBusqueda
-                  ? 'Búsqueda: órdenes sin finalizar (todos los días). Extracción y etiquetas en '
-                  : hayBusquedaTexto
-                    ? `Filtro en el día ${labelDiaOrden(diaSeleccionado)}.`
-                    : vistaLimitada
-                      ? `Pedidos finalizados / informados con actividad el ${labelDiaOrden(diaSeleccionado)}. Las pendientes de recepción están en `
-                      : `Lab clínico (muestra tomada) y microbiología (recibidos) el ${labelDiaOrden(diaSeleccionado)}. Pendientes de recepción en `}
+    <Box sx={{ width: '100%', minWidth: 0 }} data-demo="page-lims-ordenes">
+      <LimsSubNav activo="ordenes" />
+      <LimsPageHeader
+        titulo="Órdenes LIMS"
+        contexto={
+          <>
+            {textoContexto}
             {!hayBusquedaTexto && (
               <>
                 <Button
                   size="small"
-                  sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline' }}
+                  sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline', textTransform: 'none' }}
                   onClick={() => navigate('/laboratorio/pendientes')}
                 >
                   Pendientes
@@ -526,65 +582,89 @@ const OrdenesLims: React.FC = () => {
                 .
               </>
             )}
-          </Typography>
-        </Box>
-      </Stack>
+          </>
+        }
+        acciones={
+          puedeObraSocial ? (
+            <>
+              <Button
+                variant="outlined"
+                onClick={imprimirListado}
+                disabled={loading || imprimiendoListado || filtradas.length === 0}
+                startIcon={
+                  imprimiendoListado ? <CircularProgress size={16} /> : <PrintOutlined fontSize="small" />
+                }
+              >
+                Imprimir listado
+              </Button>
+              <Button
+                variant="contained"
+                disableElevation
+                onClick={() => setDialogPedidosOpen(true)}
+                disabled={loading || filtradas.length === 0}
+                startIcon={<LibraryBooksOutlined fontSize="small" />}
+              >
+                Imprimir pedidos
+              </Button>
+            </>
+          ) : null
+        }
+      />
 
-      <Paper sx={{ mb: 2 }}>
-        <Box
-          sx={{
-            px: 2,
-            pt: 1.5,
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 1,
-          }}
+      {/* Día de toma / recepción o Búsqueda (sin tarjeta: barra liviana). */}
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 1,
+          pb: 1.25,
+          mb: 1.5,
+          borderBottom: 1,
+          borderColor: 'divider',
+        }}
+      >
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ fontWeight: 600, flexBasis: '100%', lineHeight: 1.2 }}
         >
-          <Typography variant="subtitle2">
-            {modoBusqueda ? 'Búsqueda' : 'Día de toma / recepción'}
-          </Typography>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
-            <TextField
-              type="date"
-              size="small"
-              label="Ir a fecha"
-              value={fechaApi}
-              onChange={(e) => handleFechaManual(e.target.value)}
-              InputLabelProps={{ shrink: true }}
-            />
-            <Button size="small" variant="outlined" onClick={() => setDiasPestanas((n) => n + 7)}>
-              Ver más días
-            </Button>
-          </Box>
-        </Box>
+          {modoBusqueda ? 'Búsqueda' : 'Día de toma / recepción'}
+        </Typography>
+        <Box sx={{ flex: '1 1 420px', minWidth: 0 }}>
         <Tabs
           value={tabValue}
           onChange={handleTabChange}
           variant="scrollable"
           scrollButtons="auto"
-          sx={{ px: 1, minHeight: 64, '& .MuiTab-root': { minHeight: 64 } }}
+          aria-label={modoBusqueda ? 'Búsqueda' : 'Día de toma / recepción'}
+          sx={limsPillTabsSx}
         >
           {!vistaLimitada && (
             <Tab
               value={BUSQUEDA_TAB}
-              sx={{ fontWeight: 700, py: 1 }}
+              icon={<SearchOutlined fontSize="small" />}
+              iconPosition="start"
               label={
-                <Box sx={{ textAlign: 'center', lineHeight: 1.2 }}>
-                  <Box component="span" sx={{ display: 'block' }}>
-                    BUSQUEDA
-                  </Box>
-                  <Typography
+                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                  Búsqueda
+                  <Box
                     component="span"
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ display: 'block', fontWeight: 500, fontSize: '0.7rem' }}
+                    sx={{
+                      fontSize: '0.7rem',
+                      fontWeight: 600,
+                      color: 'text.secondary',
+                      bgcolor: 'action.hover',
+                      borderRadius: '6px',
+                      px: 0.75,
+                      py: 0.1,
+                      whiteSpace: 'nowrap',
+                    }}
                   >
                     {countSinFinalizar == null
                       ? '… sin finalizar'
                       : `${countSinFinalizar} sin finalizar`}
-                  </Typography>
+                  </Box>
                 </Box>
               }
             />
@@ -594,110 +674,138 @@ const OrdenesLims: React.FC = () => {
             return <Tab key={key} value={key} label={labelDiaOrden(d)} />;
           })}
         </Tabs>
-      </Paper>
+        </Box>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', ml: 'auto' }}>
+          <Button
+            size="small"
+            onClick={() => setDiasPestanas((n) => n + 7)}
+            startIcon={<AddOutlined fontSize="small" />}
+            sx={{ textTransform: 'none' }}
+          >
+            Ver más días
+          </Button>
+          <TextField
+            type="date"
+            size="small"
+            label="Ir a fecha"
+            value={fechaApi}
+            onChange={(e) => handleFechaManual(e.target.value)}
+            InputLabelProps={{ shrink: true }}
+            sx={{ width: 170 }}
+          />
+        </Box>
+      </Box>
 
-      <Paper sx={{ p: 2, mb: 2 }}>
+      {/* Filtros: Número, Paciente o DNI, Determinación, Estado. */}
+      <Box
+        role="search"
+        aria-label="Filtros de órdenes"
+        sx={{
+          // Grilla: la ayuda de cada campo queda en su flujo (no se superpone con el siguiente).
+          display: 'grid',
+          gridTemplateColumns: {
+            xs: 'minmax(0, 1fr)',
+            sm: 'repeat(2, minmax(0, 1fr))',
+            md: 'minmax(120px, 0.85fr) minmax(128px, 1.1fr) minmax(202px, 1.4fr) minmax(150px, 1fr) auto',
+            lg: 'minmax(130px, 170px) minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(150px, 200px) auto',
+          },
+          columnGap: { xs: 1, sm: 1.5, md: 1, lg: 1.5 },
+          rowGap: 1.25,
+          '@media (min-width: 360px) and (max-width: 599.95px)': {
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            rowGap: 1,
+          },
+          alignItems: 'start',
+          pb: 1.5,
+          mb: 0.5,
+          '& > .MuiTextField-root, & > .MuiAutocomplete-root, & > .MuiFormControl-root': {
+            width: '100%',
+            minWidth: 0,
+            m: 0,
+          },
+          '& .MuiFormHelperText-root': {
+            mx: 0,
+            mt: 0.25,
+            lineHeight: 1.25,
+            whiteSpace: 'normal',
+            overflowWrap: 'anywhere',
+          },
+        }}
+      >
+        <TextField
+          size="small"
+          label="Número"
+          value={filtroNumero}
+          onChange={(e) => setFiltroNumero(e.target.value)}
+          placeholder="130"
+          helperText="130 = año actual · 2025-00130"
+          inputProps={{ inputMode: 'numeric', 'aria-label': 'Número de protocolo' }}
+        />
+        <TextField
+          size="small"
+          label="Paciente"
+          value={filtroPaciente}
+          onChange={(e) => setFiltroPaciente(e.target.value)}
+          placeholder="Apellido o DNI"
+          helperText={
+            modoBusqueda
+              ? 'Global (incluye finalizadas)'
+              : 'Solo en este día'
+          }
+          disabled={busquedaPorProtocolo}
+          inputProps={{ 'aria-label': 'Buscar paciente' }}
+        />
+        <DeterminacionFiltroAutocomplete
+          value={filtroDeterminacion}
+          onChange={setFiltroDeterminacion}
+        />
+        <FormControl size="small">
+          <InputLabel id="ordenes-lims-estado">Estado</InputLabel>
+          <Select
+            labelId="ordenes-lims-estado"
+            label="Estado"
+            value={estadoFiltro}
+            onChange={(e) => setEstadoFiltro(e.target.value as string)}
+            disabled={vistaLimitada}
+            sx={{ '& .MuiSelect-select': { whiteSpace: 'normal' } }}
+          >
+            {!vistaLimitada && (
+              <MenuItem value="">
+                {modoBusqueda
+                  ? busquedaGlobal
+                    ? 'Todos'
+                    : 'Sin finalizar'
+                  : 'Todos (con muestra)'}
+              </MenuItem>
+            )}
+            {estadosFiltroOpciones.map((s) => (
+              <MenuItem key={s} value={s}>
+                {labelEstadoOrdenLims(s)}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
         <Box
           sx={{
             display: 'flex',
             flexWrap: 'wrap',
-            gap: 2,
             alignItems: 'center',
-            pb: 2.5,
-            '& .MuiTextField-root': {
-              position: 'relative',
-              '& .MuiFormHelperText-root': {
-                position: 'absolute',
-                left: 0,
-                top: '100%',
-                m: 0,
-                mt: 0.25,
-                lineHeight: 1.25,
-                whiteSpace: 'nowrap',
-              },
-            },
+            gap: 1,
+            minHeight: 40,
+            gridColumn: { xs: '1 / -1', md: 'auto' },
           }}
         >
-          <TextField
-            size="small"
-            label="Número"
-            value={filtroNumero}
-            onChange={(e) => setFiltroNumero(e.target.value)}
-            sx={{ width: 180 }}
-            placeholder="130"
-            helperText="130 = año actual · 2025-00130"
-            inputProps={{ inputMode: 'numeric', 'aria-label': 'Número de protocolo' }}
-          />
-          <TextField
-            size="small"
-            label="Paciente"
-            value={filtroPaciente}
-            onChange={(e) => setFiltroPaciente(e.target.value)}
-            sx={{ minWidth: 220, flex: '1 1 200px' }}
-            placeholder="Apellido o DNI"
-            helperText={
-              modoBusqueda
-                ? 'Global (incluye finalizadas)'
-                : 'Solo en este día'
-            }
-            disabled={busquedaPorProtocolo}
-            inputProps={{ 'aria-label': 'Buscar paciente' }}
-          />
-          <DeterminacionFiltroAutocomplete
-            value={filtroDeterminacion}
-            onChange={setFiltroDeterminacion}
-          />
-          <FormControl size="small" sx={{ minWidth: 200 }}>
-            <InputLabel>Estado</InputLabel>
-            <Select
-              label="Estado"
-              value={estadoFiltro}
-              onChange={(e) => setEstadoFiltro(e.target.value as string)}
-              disabled={vistaLimitada}
-            >
-              {!vistaLimitada && (
-                <MenuItem value="">
-                  {modoBusqueda
-                    ? busquedaGlobal
-                      ? 'Todos'
-                      : 'Sin finalizar'
-                    : 'Todos (con muestra)'}
-                </MenuItem>
-              )}
-              {estadosFiltroOpciones.map((s) => (
-                <MenuItem key={s} value={s}>
-                  {s}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-          <Button size="small" variant="outlined" onClick={load} disabled={loading}>
+          <Button
+            variant="outlined"
+            onClick={load}
+            disabled={loading}
+            startIcon={<RefreshOutlined fontSize="small" />}
+          >
             Actualizar
           </Button>
           <Chip size="small" label={`${filtradas.length} pedido(s)`} variant="outlined" />
-          {puedeObraSocial && (
-            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', ml: { sm: 'auto' } }}>
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={imprimirListado}
-                disabled={loading || imprimiendoListado || filtradas.length === 0}
-                startIcon={imprimiendoListado ? <CircularProgress size={16} /> : undefined}
-              >
-                Imprimir listado
-              </Button>
-              <Button
-                size="small"
-                variant="contained"
-                onClick={() => setDialogPedidosOpen(true)}
-                disabled={loading || filtradas.length === 0}
-              >
-                Imprimir pedidos
-              </Button>
-            </Box>
-          )}
         </Box>
-      </Paper>
+      </Box>
 
       <ImprimirPedidosDialog
         open={dialogPedidosOpen}
@@ -706,39 +814,72 @@ const OrdenesLims: React.FC = () => {
         diaLabel={etiquetaVista}
       />
 
-      {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-          <CircularProgress />
-        </Box>
-      ) : (
-        <Paper>
+      <Paper variant="outlined" sx={{ borderRadius: '12px', overflow: 'hidden' }}>
+        {loading ? (
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+            <CircularProgress aria-label="Cargando órdenes" />
+          </Box>
+        ) : (
           <OrdenesLimsTabla
             rows={filtradas}
             emptyMessage={
               busquedaPorDeterminacion
                 ? modoBusqueda
                   ? `Sin órdenes con ${etiquetaDeterminacion}${busquedaPorPaciente ? ' para ese paciente' : ''}.`
-                  : `Sin órdenes con ${etiquetaDeterminacion} el ${labelDiaOrden(diaSeleccionado).toLowerCase()}.`
+                  : `Sin órdenes con ${etiquetaDeterminacion} ${cuandoDia}.`
                 : busquedaPorProtocolo
                 ? modoBusqueda
                   ? 'Sin pedidos con ese número.'
-                  : `Sin pedidos con ese número el ${labelDiaOrden(diaSeleccionado).toLowerCase()}.`
+                  : `Sin pedidos con ese número ${cuandoDia}.`
                 : busquedaPorPaciente
                   ? modoBusqueda
                     ? 'Sin pedidos para ese paciente.'
-                    : `Sin pedidos para ese paciente el ${labelDiaOrden(diaSeleccionado).toLowerCase()}.`
+                    : `Sin pedidos para ese paciente ${cuandoDia}.`
                   : modoBusqueda
                     ? 'Sin órdenes abiertas (sin finalizar).'
-                    : `Sin pedidos el ${labelDiaOrden(diaSeleccionado).toLowerCase()}.`
+                    : `Sin pedidos ${cuandoDia}.`
             }
             mostrarIndiceDia={modoLista === 'dia'}
             determinacionResaltada={etiquetaDeterminacion || undefined}
             onVer={onVer}
             puedeObraSocial={puedeObraSocial}
+            mostrarCobertura={puedeObraSocial}
             onObraSocialSaved={load}
+            abrirConClicFila
+            compacto={compacto}
           />
-        </Paper>
-      )}
+        )}
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+            px: 2,
+            py: 0.75,
+            borderTop: 1,
+            borderColor: 'divider',
+          }}
+        >
+          <Typography variant="caption" color="text.secondary">
+            {loading ? 'Cargando…' : `${filtradas.length} pedido(s)`}
+          </Typography>
+          <Button
+            size="small"
+            color="inherit"
+            aria-pressed={compacto}
+            onClick={() => setCompacto((c) => !c)}
+            startIcon={compacto ? <CheckOutlined fontSize="small" /> : <ViewAgendaOutlined fontSize="small" />}
+            sx={{
+              textTransform: 'none',
+              color: compacto ? 'primary.main' : 'text.secondary',
+              bgcolor: compacto ? 'action.selected' : 'transparent',
+            }}
+          >
+            Compactar filas
+          </Button>
+        </Box>
+      </Paper>
     </Box>
   );
 };

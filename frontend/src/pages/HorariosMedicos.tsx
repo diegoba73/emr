@@ -62,6 +62,8 @@ import {
 import { Medico, Recurso } from '../types';
 import { getSafeClinicalActionMessage } from '../utils/apiError';
 import { formatFechaHoraDisplay } from '../utils/dateFieldFormat';
+import PageHeader from '../components/common/PageHeader';
+import { filterBarSx, sectionTitleSx } from '../components/common/pageLayoutSx';
 
 const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 const DIAS_CORTO = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sa', 'Do'];
@@ -467,14 +469,11 @@ export default function HorariosMedicos() {
   const stepSeconds = Math.max(60, duracion * 60);
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Typography variant="h5" gutterBottom>
-        Horarios de atención
-      </Typography>
-      <Typography sx={{ mb: 2 }}>
-        Configurá la semana completa del médico: días activos, horario, consultorio/sala y duración del
-        turno. Los cambios no modifican turnos ya reservados.
-      </Typography>
+    <Box>
+      <PageHeader
+        titulo="Horarios de atención"
+        contexto="Configurá la semana completa del médico: días activos, horario, consultorio/sala y duración del turno. Los cambios no modifican turnos ya reservados."
+      />
       {error && (
         <Alert severity="error" sx={{ mb: 2 }}>
           {error}
@@ -508,7 +507,7 @@ export default function HorariosMedicos() {
       )}
       {busy && <CircularProgress size={24} sx={{ mb: 2 }} />}
 
-      <Paper sx={{ p: 2, display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2 }}>
+      <Paper variant="outlined" sx={filterBarSx}>
         <TextField
           select
           label="Médico"
@@ -665,7 +664,7 @@ export default function HorariosMedicos() {
         </Paper>
       )}
 
-      <Typography variant="h6" gutterBottom>
+      <Typography component="h2" sx={sectionTitleSx}>
         Feriados de la clínica
       </Typography>
       <Typography sx={{ mb: 2 }}>
@@ -858,17 +857,17 @@ export default function HorariosMedicos() {
         </Table>
       </Paper>
 
-      <Typography variant="h6" gutterBottom sx={{ mt: 4 }}>
+      <Typography component="h2" sx={{ ...sectionTitleSx, mt: 3 }}>
         Licencias del profesional
       </Typography>
-      <Typography sx={{ mb: 2 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         Elegí el médico arriba, cargá el rango y el motivo. Mientras la licencia esté activa,{' '}
         <strong>no se pueden sacar turnos</strong> con ese profesional en esas fechas (igual que un
         feriado, pero solo para él). Los turnos ya existentes no se cancelan solos: secretaría debe
         reprogramarlos o cancelarlos.
       </Typography>
 
-      <Paper sx={{ p: 2, mb: 2, display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'flex-start' }}>
+      <Paper variant="outlined" sx={{ ...filterBarSx, alignItems: 'flex-start' }}>
         <TextField
           type="date"
           label="Desde"

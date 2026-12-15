@@ -15,7 +15,14 @@ import {
   Alert,
   CircularProgress,
 } from '@mui/material';
-import { Close } from '@mui/icons-material';
+import {
+  Close,
+  CalendarMonthOutlined,
+  CheckCircleOutline,
+  EditOutlined,
+  ScienceOutlined,
+  VisibilityOutlined,
+} from '@mui/icons-material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useData } from '../contexts/DataContext';
 import { notifyTurnosChanged } from '../hooks/useLiveRefresh';
@@ -1169,31 +1176,62 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
     >
       <Box
         sx={{
-          p: 2,
+          px: 2,
+          py: 1.25,
+          minHeight: 56,
+          flexShrink: 0,
           borderBottom: 1,
           borderColor: 'divider',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          gap: 1,
         }}
       >
-        <Typography variant="h6" component="div">
-          {editingTurno
-            ? isTurnoDeEstudio
-              ? '📊 Turno de estudio complementario'
-              : forceReadOnly || !canMutateByRole
-                ? '👁️ Ver turno (solo lectura)'
-                : isTurnoRealizado()
-                  ? '✅ Turno Realizado (Solo Lectura)'
-                  : `✏️ Editar ${TURNO_KIND_META[getTurnoAgendaKind(editingTurno)].label.toLowerCase()}`
-            : initialEsSobreturno
-              ? '📅 Nuevo sobreturno'
-              : '📅 Nuevo turno'}
+        <Typography
+          variant="h6"
+          component="div"
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 1,
+            minWidth: 0,
+            fontSize: { xs: '1rem', sm: '1.0625rem' },
+            '& .turno-modal-title-icon': { color: 'primary.main', fontSize: 22 },
+          }}
+        >
+          {editingTurno ? (
+            isTurnoDeEstudio ? (
+              <ScienceOutlined className="turno-modal-title-icon" aria-hidden />
+            ) : forceReadOnly || !canMutateByRole ? (
+              <VisibilityOutlined className="turno-modal-title-icon" aria-hidden />
+            ) : isTurnoRealizado() ? (
+              <CheckCircleOutline className="turno-modal-title-icon" aria-hidden />
+            ) : (
+              <EditOutlined className="turno-modal-title-icon" aria-hidden />
+            )
+          ) : (
+            <CalendarMonthOutlined className="turno-modal-title-icon" aria-hidden />
+          )}
+          <span>
+            {editingTurno
+              ? isTurnoDeEstudio
+                ? 'Turno de estudio complementario'
+                : forceReadOnly || !canMutateByRole
+                  ? 'Ver turno (solo lectura)'
+                  : isTurnoRealizado()
+                    ? 'Turno Realizado (Solo Lectura)'
+                    : `Editar ${TURNO_KIND_META[getTurnoAgendaKind(editingTurno)].label.toLowerCase()}`
+              : initialEsSobreturno
+                ? 'Nuevo sobreturno'
+                : 'Nuevo turno'}
+          </span>
           {editingTurno?.es_sobreturno && (
-            <Chip size="small" color="warning" label="Sobreturno" sx={{ ml: 1 }} />
+            <Chip size="small" color="warning" label="Sobreturno" />
           )}
         </Typography>
-        <IconButton onClick={onClose} sx={{ color: 'grey.500' }} aria-label="Cerrar panel de turno">
+        <IconButton onClick={onClose} sx={{ color: 'text.secondary', flexShrink: 0 }} aria-label="Cerrar panel de turno">
           <Close />
         </IconButton>
       </Box>
@@ -1346,7 +1384,7 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
                     renderInput={(params) => (
                       <TextField
                         {...params}
-                        label="Tipo de estudio *"
+                        label="Tipo de estudio"
                         required
                         placeholder="Buscar práctica…"
                         helperText={tiposEstudio.length === 0 ? 'Cargando tipos…' : undefined}

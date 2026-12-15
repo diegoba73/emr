@@ -18,7 +18,9 @@ import {
   LinearProgress,
   Tooltip,
   Alert,
+  useMediaQuery,
 } from '@mui/material';
+import { alpha, useTheme } from '@mui/material/styles';
 import {
   Phone,
   Email,
@@ -32,9 +34,14 @@ import PacienteFormDialog from '../components/PacienteFormDialog';
 import { canCreatePaciente, canUpdatePacienteDemographics } from '../utils/permissions';
 import { apiService } from '../services/api';
 import { formatFechaDisplay } from '../utils/dateFieldFormat';
+import PageHeader from '../components/common/PageHeader';
+import { emptyStateSx, paginationSx, rowPrimaryIconButtonSx, tableSurfaceSx } from '../components/common/pageLayoutSx';
 
 const Pacientes: React.FC = () => {
   const { currentUser, loadPacientes } = useData();
+  const theme = useTheme();
+  // Teléfono: filas apiladas con etiquetas (misma información y acciones que la tabla).
+  const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [page, setPage] = useState(0);
@@ -137,9 +144,70 @@ const Pacientes: React.FC = () => {
   const canCreate = canCreatePaciente(currentUser);
   const canEdit = canUpdatePacienteDemographics(currentUser);
 
+  const sexoLabel = (sexo: string | undefined) =>
+    sexo === 'M' ? 'Masculino' : sexo === 'F' ? 'Femenino' : sexo === 'O' ? 'Otro' : 'Sin dato';
+
+  /** Acciones por paciente (misma lógica en tabla y en vista apilada de teléfono). */
+  const renderAcciones = (paciente: Paciente) => (
+    <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center' }}>
+      {canEdit && (
+        <Tooltip title="Editar datos del paciente">
+          <IconButton
+            size="small"
+            onClick={() => openEdit(paciente)}
+            color="default"
+            sx={{ border: 1, borderColor: 'divider' }}
+          >
+            <Edit fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      )}
+      <Tooltip title="Ficha del paciente (vista 360)">
+        <IconButton
+          size="small"
+          onClick={() => openPatient360(paciente)}
+          sx={rowPrimaryIconButtonSx}
+        >
+          <Assignment fontSize="small" />
+        </IconButton>
+      </Tooltip>
+    </Box>
+  );
+
+  const renderIdentidad = (paciente: Paciente) => (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
+      <Avatar
+        sx={{
+          width: 36,
+          height: 36,
+          fontSize: '0.8125rem',
+          fontWeight: 600,
+          bgcolor: (t) => alpha(t.palette.primary.main, t.palette.mode === 'dark' ? 0.2 : 0.1),
+          color: 'primary.main',
+        }}
+      >
+        {paciente.nombre?.charAt(0)}{paciente.apellido?.charAt(0)}
+      </Avatar>
+      <Box sx={{ minWidth: 0 }}>
+        <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+          {paciente.nombre} {paciente.apellido}
+        </Typography>
+        <Typography variant="caption" color="text.secondary">
+          ID: {paciente.id}
+        </Typography>
+      </Box>
+    </Box>
+  );
+
+  const emptyMessage = debouncedSearch
+    ? 'No se encontraron pacientes con ese criterio'
+    : loadError
+      ? 'Sin datos — backend no disponible'
+      : 'No hay pacientes registrados';
+
   if (!currentUser) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <LinearProgress />
         <Typography variant="h6" sx={{ mt: 2 }}>
           Cargando sesión...
@@ -149,17 +217,15 @@ const Pacientes: React.FC = () => {
   }
 
   return (
-    <Box sx={{ p: 3 }} className="fade-in" data-demo="page-pacientes">
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h4" sx={{ fontWeight: 600, mb: 1 }}>
-          Gestión de Pacientes
-        </Typography>
-        <Typography variant="body1" color="text.secondary">
-          {totalCount > 0
+    <Box className="fade-in" data-demo="page-pacientes">
+      <PageHeader
+        titulo="Gestión de Pacientes"
+        contexto={
+          totalCount > 0
             ? `${totalCount.toLocaleString('es-AR')} pacientes en el sistema`
-            : 'Administra la información de los pacientes del sistema'}
-        </Typography>
-      </Box>
+            : 'Administra la información de los pacientes del sistema'
+        }
+      />
 
       <SearchAndFilters
         searchTerm={searchTerm}
@@ -189,51 +255,85 @@ const Pacientes: React.FC = () => {
 
       {loading && <LinearProgress sx={{ mb: 1 }} />}
 
-      <Paper sx={{ width: '100%', overflow: 'hidden' }}>
+      <Paper variant="outlined" sx={tableSurfaceSx}>
+        {isPhone ? (
+          <Box component="ul" aria-label="Listado de pacientes" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {!loading && pacientes.length === 0 ? (
+              <Box component="li" sx={emptyStateSx}>
+                <Typography variant="body2">{emptyMessage}</Typography>
+              </Box>
+            ) : (
+              pacientes.map((paciente) => (
+                <Box
+                  component="li"
+                  key={paciente.id}
+                  sx={{ px: 1.5, py: 1.25, borderBottom: 1, borderColor: 'divider', '&:last-of-type': { borderBottom: 0 } }}
+                >
+                  <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
+                    {renderIdentidad(paciente)}
+                    {renderAcciones(paciente)}
+                  </Box>
+                  <Box
+                    component="dl"
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: 'max-content 1fr',
+                      columnGap: 1.5,
+                      rowGap: 0.25,
+                      m: 0,
+                      mt: 1,
+                      fontSize: '0.8125rem',
+                      '& dt': { color: 'text.secondary' },
+                      '& dd': { m: 0, minWidth: 0, overflowWrap: 'anywhere' },
+                    }}
+                  >
+                    <dt>DNI</dt>
+                    <dd><strong>{paciente.dni || 'N/A'}</strong></dd>
+                    <dt>Fecha Nac.</dt>
+                    <dd>{formatDate(paciente.fecha_nacimiento)}</dd>
+                    <dt>Sexo</dt>
+                    <dd>{sexoLabel(paciente.sexo)}</dd>
+                    <dt>Teléfono</dt>
+                    <dd>{paciente.telefono || 'N/A'}</dd>
+                    <dt>Email</dt>
+                    <dd>{paciente.email || 'N/A'}</dd>
+                    <dt>Obra Social</dt>
+                    <dd>
+                      {paciente.obra_social || 'Sin obra social'}
+                      {paciente.numero_afiliado ? ` · N° ${paciente.numero_afiliado}` : ''}
+                    </dd>
+                  </Box>
+                </Box>
+              ))
+            )}
+          </Box>
+        ) : (
         <TableContainer sx={{ maxHeight: 600 }}>
-          <Table stickyHeader>
+          <Table stickyHeader size="small">
             <TableHead>
               <TableRow>
-                <TableCell sx={{ fontWeight: 600 }}>Paciente</TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>DNI</TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>Fecha Nac.</TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>Sexo</TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>Contacto</TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>Obra Social</TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>Acciones</TableCell>
+                <TableCell>Paciente</TableCell>
+                <TableCell>DNI</TableCell>
+                <TableCell>Fecha Nac.</TableCell>
+                <TableCell>Sexo</TableCell>
+                <TableCell>Contacto</TableCell>
+                <TableCell>Obra Social</TableCell>
+                <TableCell align="right">Acciones</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {!loading && pacientes.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} align="center" sx={{ py: 4 }}>
-                    <Typography variant="body1" color="text.secondary">
-                      {debouncedSearch
-                        ? 'No se encontraron pacientes con ese criterio'
-                        : loadError
-                          ? 'Sin datos — backend no disponible'
-                          : 'No hay pacientes registrados'}
+                  <TableCell colSpan={7} align="center" sx={emptyStateSx}>
+                    <Typography variant="body2" color="text.secondary">
+                      {emptyMessage}
                     </Typography>
                   </TableCell>
                 </TableRow>
               ) : (
                 pacientes.map((paciente) => (
                   <TableRow key={paciente.id} hover>
-                    <TableCell>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                        <Avatar sx={{ bgcolor: 'primary.main' }}>
-                          {paciente.nombre?.charAt(0)}{paciente.apellido?.charAt(0)}
-                        </Avatar>
-                        <Box>
-                          <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                            {paciente.nombre} {paciente.apellido}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            ID: {paciente.id}
-                          </Typography>
-                        </Box>
-                      </Box>
-                    </TableCell>
+                    <TableCell>{renderIdentidad(paciente)}</TableCell>
                     <TableCell>
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>
                         {paciente.dni || 'N/A'}
@@ -246,9 +346,10 @@ const Pacientes: React.FC = () => {
                     </TableCell>
                     <TableCell>
                       <Chip
-                        label={paciente.sexo === 'M' ? 'Masculino' : paciente.sexo === 'F' ? 'Femenino' : paciente.sexo === 'O' ? 'Otro' : 'Sin dato'}
+                        label={sexoLabel(paciente.sexo)}
                         color={getSexoColor(paciente.sexo)}
                         size="small"
+                        variant="outlined"
                       />
                     </TableCell>
                     <TableCell>
@@ -273,36 +374,8 @@ const Pacientes: React.FC = () => {
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell>
-                      <Box sx={{ display: 'flex', gap: 0.5 }}>
-                        {canEdit && (
-                          <Tooltip title="Editar datos del paciente">
-                            <IconButton
-                              size="small"
-                              onClick={() => openEdit(paciente)}
-                              color="default"
-                            >
-                              <Edit fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                        <Tooltip title="Ficha del paciente (vista 360)">
-                          <IconButton
-                            size="small"
-                            onClick={() => openPatient360(paciente)}
-                            color="primary"
-                            sx={{
-                              backgroundColor: 'primary.main',
-                              color: 'white',
-                              '&:hover': {
-                                backgroundColor: 'primary.dark',
-                              },
-                            }}
-                          >
-                            <Assignment />
-                          </IconButton>
-                        </Tooltip>
-                      </Box>
+                    <TableCell align="right">
+                      <Box sx={{ display: 'inline-flex' }}>{renderAcciones(paciente)}</Box>
                     </TableCell>
                   </TableRow>
                 ))
@@ -310,6 +383,7 @@ const Pacientes: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        )}
         <TablePagination
           rowsPerPageOptions={[10, 25, 50, 100]}
           component="div"
@@ -320,6 +394,7 @@ const Pacientes: React.FC = () => {
           onRowsPerPageChange={handleChangeRowsPerPage}
           labelRowsPerPage="Filas por página:"
           labelDisplayedRows={({ from, to, count }) => `${from}-${to} de ${count !== -1 ? count : `más de ${to}`}`}
+          sx={paginationSx}
         />
       </Paper>
 

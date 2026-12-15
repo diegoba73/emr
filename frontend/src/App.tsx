@@ -155,10 +155,10 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
           justifyContent: 'center',
           alignItems: 'center',
           height: '100vh',
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+          bgcolor: 'background.default',
         }}
       >
-        <CircularProgress size={40} sx={{ color: 'white' }} />
+        <CircularProgress size={36} aria-label="Cargando" />
       </Box>
     );
   }
@@ -208,7 +208,7 @@ const AppContent: React.FC = () => {
         <Route path="/kiosco-recepcion" element={<KioscoRecepcion />} />
         <Route path="/espera/:token" element={<EsperaPaciente />} />
 
-        {/* Rutas protegidas con layout (sidebar + header) */}
+        {/* Rutas protegidas con AppLayout (barra superior y menú desplegable en móvil) */}
         <Route
           element={
             <ProtectedRoute

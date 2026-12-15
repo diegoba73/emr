@@ -5,7 +5,7 @@ import {
   Card,
   CardContent,
   CircularProgress,
-  Stack,
+  Paper,
   TextField,
   Typography,
   Table,
@@ -16,6 +16,8 @@ import {
   Alert,
 } from '@mui/material';
 import { apiService } from '../services/api';
+import PageHeader from '../components/common/PageHeader';
+import { filterBarSx, sectionSx, sectionTitleSx } from '../components/common/pageLayoutSx';
 import type { BiKpisResponse } from '../types/bi';
 
 function todayISO() {
@@ -89,11 +91,9 @@ const BiDashboard: React.FC = () => {
   }, [data]);
 
   return (
-    <Box sx={{ p: 2 }}>
-      <Typography variant="h5" fontWeight={700} gutterBottom>
-        Indicadores de calidad
-      </Typography>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }} alignItems="center">
+    <Box>
+      <PageHeader titulo="Indicadores de calidad" />
+      <Paper variant="outlined" sx={filterBarSx}>
         <TextField
           type="date"
           label="Desde"
@@ -113,7 +113,7 @@ const BiDashboard: React.FC = () => {
         <Button variant="contained" onClick={load} disabled={loading}>
           Actualizar
         </Button>
-      </Stack>
+      </Paper>
       {error && (
         <Alert severity="error" sx={{ mb: 2 }}>
           {error}
@@ -131,10 +131,12 @@ const BiDashboard: React.FC = () => {
         {cards.map((c) => (
           <Card key={c.title} variant="outlined">
             <CardContent>
-              <Typography variant="overline" color="text.secondary">
+              <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.6 }}>
                 {c.title}
               </Typography>
-              <Typography variant="h4">{c.value}</Typography>
+              <Typography sx={{ fontSize: '1.75rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                {c.value}
+              </Typography>
               {c.subtitle && (
                 <Typography variant="body2" color="text.secondary">
                   {c.subtitle}
@@ -146,8 +148,8 @@ const BiDashboard: React.FC = () => {
       </Box>
 
       {data?.lims?.productividad?.por_usuario?.length ? (
-        <Box sx={{ mb: 3 }}>
-          <Typography variant="h6" gutterBottom>
+        <Paper variant="outlined" sx={sectionSx}>
+          <Typography component="h2" sx={sectionTitleSx}>
             Productividad (resultados validados)
           </Typography>
           <Table size="small">
@@ -166,12 +168,12 @@ const BiDashboard: React.FC = () => {
               ))}
             </TableBody>
           </Table>
-        </Box>
+        </Paper>
       ) : null}
 
       {data?.lims?.rechazo_muestras?.top_motivos?.length ? (
-        <Box>
-          <Typography variant="h6" gutterBottom>
+        <Paper variant="outlined" sx={sectionSx}>
+          <Typography component="h2" sx={sectionTitleSx}>
             Motivos de rechazo
           </Typography>
           <Table size="small">
@@ -190,7 +192,7 @@ const BiDashboard: React.FC = () => {
               ))}
             </TableBody>
           </Table>
-        </Box>
+        </Paper>
       ) : null}
     </Box>
   );

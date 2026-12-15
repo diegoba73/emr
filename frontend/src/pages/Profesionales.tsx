@@ -24,6 +24,8 @@ import {
 } from '@mui/material';
 import { Add, Edit, Delete, Search } from '@mui/icons-material';
 import { useData } from '../contexts/DataContext';
+import PageHeader from '../components/common/PageHeader';
+import { emptyStateMessageSx, filterBarSx } from '../components/common/pageLayoutSx';
 import {
   canAccessMedicos,
   canCreateMedico,
@@ -155,7 +157,7 @@ const Profesionales: React.FC = () => {
 
   if (!canAccess) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Alert severity="error">No tiene permisos para acceder a esta sección.</Alert>
       </Box>
     );
@@ -170,35 +172,34 @@ const Profesionales: React.FC = () => {
   }
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" fontWeight={600}>
-          Profesionales
-        </Typography>
-        {canCreate && (
-          <Button variant="contained" startIcon={<Add />} onClick={() => handleOpenDialog()}>
-            Nuevo profesional
-          </Button>
-        )}
-      </Box>
+    <Box>
+      <PageHeader
+        titulo="Profesionales"
+        acciones={
+          canCreate ? (
+            <Button variant="contained" startIcon={<Add />} onClick={() => handleOpenDialog()}>
+              Nuevo profesional
+            </Button>
+          ) : undefined
+        }
+      />
 
-      <Paper sx={{ mb: 2 }}>
-        <Box sx={{ p: 2 }}>
+      <Paper variant="outlined" sx={filterBarSx}>
           <TextField
             size="small"
-            fullWidth
             placeholder="Buscar por nombre, apellido, matrícula o especialidad…"
+            inputProps={{ 'aria-label': 'Buscar profesionales' }}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             InputProps={{
               startAdornment: <Search sx={{ mr: 1, color: 'text.secondary' }} />,
             }}
+            sx={{ flex: '1 1 280px', maxWidth: { md: 560 } }}
           />
-        </Box>
       </Paper>
 
       <TableContainer component={Paper}>
-        <Table>
+        <Table size="small" sx={{ minWidth: 760 }}>
           <TableHead>
             <TableRow>
               <TableCell><strong>Nombre</strong></TableCell>
@@ -212,7 +213,7 @@ const Profesionales: React.FC = () => {
             {paginated.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5} align="center" sx={{ py: 4 }}>
-                  <Typography color="text.secondary">
+                  <Typography color="text.secondary" sx={emptyStateMessageSx}>
                     {searchTerm ? 'Sin coincidencias' : 'No hay profesionales registrados'}
                   </Typography>
                 </TableCell>

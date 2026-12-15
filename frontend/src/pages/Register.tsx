@@ -19,7 +19,7 @@ import toast from 'react-hot-toast';
 import { apiService } from '../services/api';
 import { useThemeMode } from '../contexts/ThemeModeContext';
 import ThemeModeToggle from '../components/ThemeModeToggle';
-import { authPageGradient } from '../theme/buildAppTheme';
+import { authPageSx, authThemeToggleSx } from '../theme/buildAppTheme';
 import ObraSocialSelect from '../components/ObraSocialSelect';
 
 // Esquema de validación con Yup
@@ -267,36 +267,20 @@ const Register: React.FC = () => {
   };
 
   return (
-    <Box
-      sx={{
-        minHeight: '100vh',
-        width: '100vw',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: authPageGradient(mode),
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        overflow: 'auto',
-        padding: 2,
-      }}
-    >
-      <Box sx={{ position: 'fixed', top: 16, right: 16, zIndex: 10 }}>
+    <Box sx={authPageSx(mode)}>
+      <Box sx={authThemeToggleSx}>
         <ThemeModeToggle inverse />
       </Box>
       <Container component="main" maxWidth="sm">
         <Card
-          elevation={24}
+          elevation={0}
           sx={{
-            padding: 4,
-            borderRadius: 3,
-            background:
-              mode === 'dark' ? 'rgba(26, 31, 46, 0.95)' : 'rgba(255, 255, 255, 0.95)',
-            backdropFilter: 'blur(10px)',
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+            p: { xs: 2.5, sm: 4 },
+            borderRadius: '16px',
+            bgcolor: 'background.paper',
+            border: 1,
+            borderColor: 'divider',
+            boxShadow: '0 24px 48px -16px rgba(0, 0, 0, 0.35)',
           }}
         >
           <Box
@@ -304,25 +288,26 @@ const Register: React.FC = () => {
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              mb: 3,
+              mb: 2,
             }}
           >
             <MedicalServices
               sx={{
-                fontSize: 80,
-                mb: 2,
+                fontSize: 48,
+                mb: 1.5,
                 color: 'primary.main',
-                filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.1))',
               }}
             />
             <Typography
               component="h1"
-              variant="h4"
               sx={{
+                fontSize: { xs: '1.375rem', sm: '1.5625rem' },
                 fontWeight: 700,
+                lineHeight: 1.25,
+                letterSpacing: '-0.01em',
                 color: 'text.primary',
                 textAlign: 'center',
-                mb: 1,
+                mb: 0.5,
               }}
             >
               Registro de Paciente
@@ -486,24 +471,8 @@ const Register: React.FC = () => {
                 variant="contained"
                 size="large"
                 disabled={isLoading}
-                startIcon={isLoading ? <CircularProgress size={20} /> : null}
-                sx={{
-                  py: 1.5,
-                  fontSize: '1.1rem',
-                  fontWeight: 600,
-                  borderRadius: 2,
-                  textTransform: 'none',
-                  background: 'linear-gradient(45deg, #667eea 30%, #764ba2 90%)',
-                  boxShadow: '0 4px 14px 0 rgba(102, 126, 234, 0.4)',
-                  '&:hover': {
-                    background: 'linear-gradient(45deg, #5a6fd8 30%, #6a4190 90%)',
-                    boxShadow: '0 6px 20px 0 rgba(102, 126, 234, 0.5)',
-                  },
-                  '&:disabled': {
-                    background: 'linear-gradient(45deg, #a0aec0 30%, #718096 90%)',
-                    boxShadow: 'none',
-                  },
-                }}
+                startIcon={isLoading ? <CircularProgress size={20} color="inherit" /> : null}
+                sx={{ mt: 1, py: 1.25, fontWeight: 600 }}
               >
                 {isLoading ? 'Registrando...' : 'Crear Cuenta'}
               </Button>

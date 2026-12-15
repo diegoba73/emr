@@ -18,6 +18,8 @@ import { useNavigate } from 'react-router-dom';
 import { getAnalyticsAnalitos, type AnalyticsAnalitosResponse } from '../../services/limsApi';
 import { useData } from '../../contexts/DataContext';
 import { canAccessLimsModule } from '../../utils/limsAccess';
+import PageHeader from '../../components/common/PageHeader';
+import { filterBarSx, tableSurfaceSx } from '../../components/common/pageLayoutSx';
 
 const DEFAULT_HASTA = '2026-09-29';
 
@@ -59,26 +61,28 @@ const AnalyticsAnalitosPage: React.FC = () => {
 
   if (!allowed) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Alert severity="warning">Solo operadores LIMS.</Alert>
       </Box>
     );
   }
 
   return (
-    <Box sx={{ p: 3 }}>
+    <Box>
       <Button size="small" onClick={() => navigate('/laboratorio/ordenes')} sx={{ mb: 1 }}>
         ← Órdenes LIMS
       </Button>
-      <Typography variant="h5" gutterBottom>
-        Analítica de resultados (agregados)
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Conteos y percentiles por analito, sin datos de paciente. Por defecto hasta{' '}
-        {DEFAULT_HASTA} (histórico importado LabWin). Solo lectura.
-      </Typography>
+      <PageHeader
+        titulo="Analítica de resultados (agregados)"
+        contexto={
+          <>
+            Conteos y percentiles por analito, sin datos de paciente. Por defecto hasta{' '}
+            {DEFAULT_HASTA} (histórico importado LabWin). Solo lectura.
+          </>
+        }
+      />
 
-      <Paper variant="outlined" sx={{ p: 2, mb: 2, display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+      <Paper variant="outlined" sx={filterBarSx}>
         <TextField
           size="small"
           label="Desde"
@@ -115,7 +119,7 @@ const AnalyticsAnalitosPage: React.FC = () => {
             Ventana {data.desde || '…'} → {data.hasta} · {data.total_resultados} resultados en
             tabla
           </Typography>
-          <TableContainer component={Paper} variant="outlined">
+          <TableContainer component={Paper} variant="outlined" sx={{ ...tableSurfaceSx, overflowX: 'auto' }}>
             <Table size="small">
               <TableHead>
                 <TableRow>

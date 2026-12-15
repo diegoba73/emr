@@ -20,6 +20,14 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { AuditEvent, getAuditEvent, getAuditEvents } from '../services/auditoria';
 import { formatFechaHoraDisplay } from '../utils/dateFieldFormat';
+import PageHeader from '../components/common/PageHeader';
+import {
+  emptyStateMessageSx,
+  emptyStateSx,
+  paginationSx,
+  surfaceSx,
+  tableSurfaceSx,
+} from '../components/common/pageLayoutSx';
 
 const PAGE_SIZE = 50;
 
@@ -109,12 +117,13 @@ const AuditEventsPage: React.FC = () => {
 
   return (
     <Box>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
-        <Typography variant="h5" fontWeight={700}>Auditoría</Typography>
-        <Button variant="outlined" onClick={() => refetch()}>Refrescar</Button>
-      </Stack>
+      <PageHeader
+        titulo="Auditoría"
+        contexto="Doble clic en una fila para ver detalle."
+        acciones={<Button variant="outlined" onClick={() => refetch()}>Refrescar</Button>}
+      />
 
-      <Box sx={{ mb: 2 }}>
+      <Paper variant="outlined" sx={{ ...surfaceSx, p: { xs: 1.25, sm: 1.5 }, mb: 2 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1}>
           <TextField
             label="entity_type"
@@ -172,23 +181,23 @@ const AuditEventsPage: React.FC = () => {
             Aplicar
           </Button>
         </Stack>
-      </Box>
+      </Paper>
 
-      {error && <Typography color="error">Error cargando auditoría</Typography>}
+      {error && <Typography color="error" sx={{ mb: 1 }}>Error cargando auditoría</Typography>}
 
-      <Paper sx={{ width: '100%', overflow: 'hidden' }}>
+      <Paper variant="outlined" sx={tableSurfaceSx}>
         <TableContainer sx={{ maxHeight: 640 }}>
-          <Table stickyHeader size="small">
+          <Table stickyHeader size="small" sx={{ minWidth: 820 }}>
             <TableHead>
               <TableRow>
-                <TableCell sx={{ fontWeight: 700 }}>ID</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Timestamp</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Action</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Entity</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Entity ID</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Actor</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Request ID</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>OK</TableCell>
+                <TableCell>ID</TableCell>
+                <TableCell>Timestamp</TableCell>
+                <TableCell>Action</TableCell>
+                <TableCell>Entity</TableCell>
+                <TableCell>Entity ID</TableCell>
+                <TableCell>Actor</TableCell>
+                <TableCell>Request ID</TableCell>
+                <TableCell>OK</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -200,8 +209,8 @@ const AuditEventsPage: React.FC = () => {
                 </TableRow>
               ) : rows.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} align="center">
-                    Sin registros
+                  <TableCell colSpan={8} align="center" sx={emptyStateSx}>
+                    <Box sx={emptyStateMessageSx}>Sin registros</Box>
                   </TableCell>
                 </TableRow>
               ) : (
@@ -238,12 +247,9 @@ const AuditEventsPage: React.FC = () => {
           rowsPerPage={PAGE_SIZE}
           rowsPerPageOptions={[PAGE_SIZE]}
           onRowsPerPageChange={() => {}}
+          sx={paginationSx}
         />
       </Paper>
-
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-        Doble clic en una fila para ver detalle.
-      </Typography>
 
       <EventDetailDrawer id={selectedId} onClose={() => setSelectedId(null)} />
     </Box>

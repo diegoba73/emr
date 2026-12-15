@@ -1,8 +1,7 @@
 import React from 'react';
 import {
   Box,
-  Card,
-  CardContent,
+  Paper,
   TextField,
   Button,
   FormControl,
@@ -13,6 +12,7 @@ import {
   Typography,
   IconButton,
   Tooltip,
+  InputAdornment,
 } from '@mui/material';
 import {
   Search,
@@ -21,6 +21,7 @@ import {
   FilterList,
   Clear,
 } from '@mui/icons-material';
+import { surfaceSx } from './common/pageLayoutSx';
 
 export interface FilterOption {
   value: string;
@@ -32,7 +33,7 @@ export interface SearchAndFiltersProps {
   searchTerm: string;
   onSearchChange: (value: string) => void;
   searchPlaceholder?: string;
-  
+
   // Filtros
   filters?: {
     [key: string]: {
@@ -42,22 +43,27 @@ export interface SearchAndFiltersProps {
       onChange: (value: string) => void;
     };
   };
-  
+
   // Acciones
   onRefresh?: () => void;
   onAdd?: () => void;
   addButtonText?: string;
-  
+
   // Información de resultados
   totalItems?: number;
   filteredItems?: number;
-  
+
   // Personalización
   showResultsInfo?: boolean;
   showFilters?: boolean;
   compact?: boolean;
 }
 
+/**
+ * Barra de búsqueda + filtros + acciones de listados EMR.
+ * Los controles envuelven (sin overflow que recorte la etiqueta flotante «Buscar»)
+ * y en teléfono las acciones pasan a una fila propia a ancho completo.
+ */
 const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({
   searchTerm,
   onSearchChange,
@@ -74,6 +80,7 @@ const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({
 }) => {
   const hasActiveFilters = Object.values(filters).some(filter => filter.value !== '');
   const hasSearch = searchTerm.trim() !== '';
+  const hasFilters = showFilters && Object.keys(filters).length > 0;
 
   const handleClearAll = () => {
     onSearchChange('');
@@ -83,127 +90,135 @@ const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({
   };
 
   return (
-    <Card sx={{ mb: 3 }}>
-      <CardContent sx={{ p: compact ? 2 : 3 }}>
-        {/* Búsqueda, Filtros y Acciones en una sola línea */}
-        <Box sx={{ 
-          display: 'flex', 
-          gap: 2, 
-          alignItems: 'center', 
-          flexWrap: 'nowrap',
-          overflow: 'auto',
-          pb: 1
-        }}>
-          {/* Búsqueda */}
-          <TextField
-            size="small"
-            label="Buscar"
-            placeholder={searchPlaceholder}
-            value={searchTerm}
-            onChange={(e) => onSearchChange(e.target.value)}
-            InputProps={{
-              startAdornment: <Search sx={{ mr: 1, color: 'text.secondary' }} />,
-            }}
-            sx={{ minWidth: 200, flexShrink: 0 }}
-          />
-          
-          {/* Filtros */}
-          {showFilters && Object.keys(filters).length > 0 && (
-            <>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
-                <FilterList sx={{ color: 'text.secondary', fontSize: 18 }} />
-                <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.75rem' }}>
-                  Filtros:
-                </Typography>
-              </Box>
-              
-              {Object.entries(filters).map(([key, filter]) => (
-                <FormControl key={key} size="small" sx={{ minWidth: 140, flexShrink: 0 }}>
-                  <InputLabel sx={{ fontSize: '0.75rem' }}>{filter.label}</InputLabel>
-                  <Select
-                    value={filter.value}
-                    label={filter.label}
-                    onChange={(e) => filter.onChange(e.target.value)}
-                    sx={{ fontSize: '0.75rem' }}
-                  >
-                    <MenuItem value="" sx={{ fontSize: '0.75rem' }}>Todos</MenuItem>
-                    {filter.options.map((option) => (
-                      <MenuItem key={option.value} value={option.value} sx={{ fontSize: '0.75rem' }}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              ))}
-            </>
-          )}
-          
-          {/* Espaciador */}
-          <Box sx={{ flexGrow: 1 }} />
-          
-          {/* Botones de Acción */}
-          <Box sx={{ display: 'flex', gap: 1, flexShrink: 0 }}>
-            {(hasActiveFilters || hasSearch) && (
-              <Tooltip title="Limpiar todos los filtros">
-                <IconButton
-                  size="small"
-                  onClick={handleClearAll}
-                  color="error"
-                  sx={{ width: 32, height: 32 }}
-                >
-                  <Clear sx={{ fontSize: 16 }} />
-                </IconButton>
-              </Tooltip>
-            )}
-            
-            {onRefresh && (
-              <Tooltip title="Actualizar">
-                <IconButton
-                  size="small"
-                  onClick={onRefresh}
-                  color="primary"
-                  sx={{ width: 32, height: 32 }}
-                >
-                  <Refresh sx={{ fontSize: 16 }} />
-                </IconButton>
-              </Tooltip>
-            )}
-            
-            {onAdd && (
-              <Button
-                variant="contained"
-                color="primary"
-                startIcon={<Add sx={{ fontSize: 16 }} />}
-                onClick={onAdd}
-                size="small"
-                sx={{ fontSize: '0.75rem', px: 2, py: 0.5 }}
-              >
-                {addButtonText}
-              </Button>
-            )}
-          </Box>
-        </Box>
+    <Paper
+      variant="outlined"
+      data-testid="search-and-filters"
+      sx={{ ...surfaceSx, p: compact ? 1.25 : { xs: 1.25, sm: 1.5 }, mb: 2 }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          gap: 1.5,
+          alignItems: 'center',
+          flexWrap: 'wrap',
+        }}
+      >
+        {/* Búsqueda: ocupa el espacio disponible */}
+        <TextField
+          size="small"
+          label="Buscar"
+          placeholder={searchPlaceholder}
+          value={searchTerm}
+          onChange={(e) => onSearchChange(e.target.value)}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <Search fontSize="small" sx={{ color: 'text.secondary' }} />
+              </InputAdornment>
+            ),
+          }}
+          sx={{ flex: '1 1 260px', minWidth: { xs: '100%', sm: 240 }, maxWidth: { md: 520 } }}
+        />
 
-        {/* Información de Resultados */}
-        {showResultsInfo && (totalItems !== undefined || filteredItems !== undefined) && (
-          <Box sx={{ mt: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.75rem' }}>
-              Mostrando {filteredItems || 0} de {totalItems || 0} elementos
-            </Typography>
-            
-            {(hasSearch || hasActiveFilters) && (
-              <Chip
-                label="Filtros activos"
-                size="small"
-                color="primary"
-                variant="outlined"
-                sx={{ height: 20, fontSize: '0.625rem' }}
-              />
-            )}
+        {/* Filtros */}
+        {hasFilters && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', flex: '0 1 auto' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <FilterList sx={{ color: 'text.secondary', fontSize: 18 }} />
+              <Typography variant="body2" color="text.secondary">
+                Filtros:
+              </Typography>
+            </Box>
+            {Object.entries(filters).map(([key, filter]) => (
+              <FormControl key={key} size="small" sx={{ minWidth: 160 }}>
+                <InputLabel>{filter.label}</InputLabel>
+                <Select
+                  value={filter.value}
+                  label={filter.label}
+                  onChange={(e) => filter.onChange(e.target.value)}
+                >
+                  <MenuItem value="">Todos</MenuItem>
+                  {filter.options.map((option) => (
+                    <MenuItem key={option.value} value={option.value}>
+                      {option.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            ))}
           </Box>
         )}
-      </CardContent>
-    </Card>
+
+        {/* Espaciador (solo cuando hay lugar en la misma fila) */}
+        <Box sx={{ flexGrow: 1, display: { xs: 'none', sm: 'block' } }} />
+
+        {/* Acciones */}
+        <Box
+          sx={{
+            display: 'flex',
+            gap: 1,
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            width: { xs: '100%', sm: 'auto' },
+            '& > .MuiButton-root': { flex: { xs: '1 1 auto', sm: '0 0 auto' }, whiteSpace: 'nowrap' },
+          }}
+        >
+          {(hasActiveFilters || hasSearch) && (
+            <Tooltip title="Limpiar todos los filtros">
+              <IconButton
+                size="small"
+                onClick={handleClearAll}
+                aria-label="Limpiar todos los filtros"
+                sx={{ border: 1, borderColor: 'divider', width: 36, height: 36 }}
+              >
+                <Clear fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
+
+          {onRefresh && (
+            <Button
+              variant="outlined"
+              color="primary"
+              startIcon={<Refresh />}
+              onClick={onRefresh}
+            >
+              Actualizar
+            </Button>
+          )}
+
+          {onAdd && (
+            <Button
+              variant="contained"
+              color="primary"
+              startIcon={<Add />}
+              onClick={onAdd}
+            >
+              {addButtonText}
+            </Button>
+          )}
+        </Box>
+      </Box>
+
+      {/* Información de Resultados */}
+      {showResultsInfo && (totalItems !== undefined || filteredItems !== undefined) && (
+        <Box sx={{ mt: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Typography variant="caption" color="text.secondary" aria-live="polite">
+            Mostrando {filteredItems || 0} de {totalItems || 0} elementos
+          </Typography>
+
+          {(hasSearch || hasActiveFilters) && (
+            <Chip
+              label="Filtros activos"
+              size="small"
+              color="primary"
+              variant="outlined"
+              sx={{ height: 20, fontSize: '0.6875rem' }}
+            />
+          )}
+        </Box>
+      )}
+    </Paper>
   );
 };
 

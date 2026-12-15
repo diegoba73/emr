@@ -30,6 +30,8 @@ import {
   Delete,
   Search,
 } from '@mui/icons-material';
+import PageHeader from '../../components/common/PageHeader';
+import { emptyStateMessageSx, filterBarSx } from '../../components/common/pageLayoutSx';
 
 interface CatalogoItem {
   id: number;
@@ -51,7 +53,7 @@ interface CatalogoBaseProps<T extends CatalogoItem> {
   fields?: Array<{
     key: string;
     label: string;
-    type?: 'text' | 'textarea' | 'number' | 'select';
+    type?: 'text' | 'textarea' | 'number' | 'select' | 'date';
     options?: Array<{ value: string | number; label: string }>;
     required?: boolean;
     /** Valor inicial al crear (p. ej. clasificación por defecto). */
@@ -151,9 +153,25 @@ function CatalogoBase<T extends CatalogoItem>({
 
       await onLoad();
       handleCloseDialog();
-    } catch (error: any) {
-      console.error(`Error saving ${title}:`, error);
-      setError(error.response?.data?.error || error.message || `Error al guardar ${title}`);
+    } catch (error: unknown) {
+      const data = (error as { response?: { data?: unknown } })?.response?.data;
+      let msg = `Error al guardar ${title}`;
+      if (data && typeof data === 'object') {
+        const d = data as Record<string, unknown>;
+        if (typeof d.error === 'string') msg = d.error;
+        else if (typeof d.detail === 'string') msg = d.detail;
+        else {
+          const parts: string[] = [];
+          for (const [k, v] of Object.entries(d)) {
+            if (Array.isArray(v)) parts.push(`${k}: ${v.join(', ')}`);
+            else if (typeof v === 'string') parts.push(`${k}: ${v}`);
+          }
+          if (parts.length) msg = parts.join(' · ');
+        }
+      } else if (error instanceof Error && error.message) {
+        msg = error.message;
+      }
+      setError(msg);
     } finally {
       setSaving(false);
     }
@@ -182,39 +200,38 @@ function CatalogoBase<T extends CatalogoItem>({
   }
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" fontWeight={600}>
-          {title}
-        </Typography>
-        {!readOnly && (
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={() => handleOpenDialog()}
-          >
-            Nuevo
-          </Button>
-        )}
-      </Box>
+    <Box>
+      <PageHeader
+        titulo={title}
+        acciones={
+          !readOnly ? (
+            <Button
+              variant="contained"
+              startIcon={<Add />}
+              onClick={() => handleOpenDialog()}
+            >
+              Nuevo
+            </Button>
+          ) : undefined
+        }
+      />
 
-      <Paper sx={{ mb: 2 }}>
-        <Box sx={{ p: 2, display: 'flex', gap: 2 }}>
+      <Paper variant="outlined" sx={filterBarSx}>
           <TextField
             size="small"
             placeholder={`Buscar ${title.toLowerCase()}...`}
+            inputProps={{ 'aria-label': `Buscar ${title.toLowerCase()}` }}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             InputProps={{
               startAdornment: <Search sx={{ mr: 1, color: 'text.secondary' }} />,
             }}
-            sx={{ flex: 1 }}
+            sx={{ flex: '1 1 280px', maxWidth: { md: 560 } }}
           />
-        </Box>
       </Paper>
 
       <TableContainer component={Paper}>
-        <Table>
+        <Table size="small">
           <TableHead>
             <TableRow>
               <TableCell><strong>{fields.find(f => f.key === 'nombre') ? 'Nombre' : fields.find(f => f.key === 'codigo') ? 'Código' : 'ID'}</strong></TableCell>
@@ -229,7 +246,7 @@ function CatalogoBase<T extends CatalogoItem>({
             {paginatedItems.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={fields.filter(f => f.key !== 'activo').length + 2} align="center" sx={{ py: 4 }}>
-                  <Typography color="text.secondary">
+                  <Typography color="text.secondary" sx={emptyStateMessageSx}>
                     {searchTerm ? `No se encontraron ${title.toLowerCase()}` : `No hay ${title.toLowerCase()} registrados`}
                   </Typography>
                 </TableCell>
@@ -351,6 +368,19 @@ function CatalogoBase<T extends CatalogoItem>({
                       />
                     }
                     label="Activo"
+                  />
+                );
+              } else if (field.type === 'date') {
+                return (
+                  <TextField
+                    key={field.key}
+                    label={field.label}
+                    type="date"
+                    value={formData[field.key] || ''}
+                    onChange={(e) => setFormData({ ...formData, [field.key]: e.target.value })}
+                    fullWidth
+                    required={field.required}
+                    InputLabelProps={{ shrink: true }}
                   />
                 );
               } else {

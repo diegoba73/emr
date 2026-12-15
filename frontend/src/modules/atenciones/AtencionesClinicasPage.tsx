@@ -1,14 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   Box,
-  Card,
-  CardContent,
+  Paper,
   Typography,
   GridLegacy as Grid,
   TextField,
   MenuItem,
   Button,
   Table,
+  TableContainer,
   TableHead,
   TableRow,
   TableCell,
@@ -26,6 +26,8 @@ import { Atencion, Medico } from '../../types';
 import AtencionDetailDrawer from './components/AtencionDetailDrawer';
 import { canOperateAtenciones } from '../../utils/permissions';
 import { formatFechaHoraDisplay } from '../../utils/dateFieldFormat';
+import PageHeader from '../../components/common/PageHeader';
+import { emptyStateSx, surfaceSx, tableSurfaceSx } from '../../components/common/pageLayoutSx';
 
 const contextoAtencionOptions = [
   { value: '', label: 'Todos' },
@@ -162,44 +164,39 @@ const AtencionesClinicasPage: React.FC = () => {
   };
 
   return (
-    <Box data-demo="page-atenciones" sx={{ p: { xs: 2, md: 3 }, mt: 8 }}>
-      <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', md: 'center' }} spacing={2} mb={3}>
-        <Box>
-          <Typography variant="h4" fontWeight={700}>
-            Atenciones Clínicas
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Visualiza y gestiona los episodios clínicos registrados en el EMR.
-          </Typography>
-        </Box>
-        <Stack direction="row" spacing={1}>
-          <Button
-            variant="outlined"
-            startIcon={<FilterAlt />}
-            onClick={handleApplyFilters}
-          >
-            Aplicar filtros
-          </Button>
-          <Button
-            variant="text"
-            onClick={handleClearFilters}
-          >
-            Limpiar
-          </Button>
-          <Button
-            variant="contained"
-            startIcon={<Refresh />}
-            onClick={() => refetch()}
-            disabled={isFetching}
-          >
-            Actualizar
-          </Button>
-        </Stack>
-      </Stack>
+    <Box data-demo="page-atenciones">
+      <PageHeader
+        titulo="Atenciones Clínicas"
+        contexto="Visualiza y gestiona los episodios clínicos registrados en el EMR."
+        acciones={
+          <>
+            <Button
+              variant="outlined"
+              startIcon={<FilterAlt />}
+              onClick={handleApplyFilters}
+            >
+              Aplicar filtros
+            </Button>
+            <Button
+              variant="text"
+              onClick={handleClearFilters}
+            >
+              Limpiar
+            </Button>
+            <Button
+              variant="contained"
+              startIcon={<Refresh />}
+              onClick={() => refetch()}
+              disabled={isFetching}
+            >
+              Actualizar
+            </Button>
+          </>
+        }
+      />
 
-      <Card data-demo="atenciones-filters" sx={{ mb: 3 }}>
-        <CardContent>
-          <Grid container spacing={2}>
+      <Paper variant="outlined" data-demo="atenciones-filters" sx={{ ...surfaceSx, p: { xs: 1.5, sm: 2 }, mb: 2 }}>
+          <Grid container spacing={1.5}>
             <Grid item xs={12} md={3}>
               <TextField
                 fullWidth
@@ -308,23 +305,23 @@ const AtencionesClinicasPage: React.FC = () => {
               />
             </Grid>
           </Grid>
-        </CardContent>
-      </Card>
+      </Paper>
 
-      <Card>
-        <CardContent sx={{ position: 'relative', minHeight: 200 }}>
+      <Paper variant="outlined" sx={tableSurfaceSx}>
+        <Box sx={{ position: 'relative', minHeight: 200 }}>
           {isLoading ? (
             <Box display="flex" alignItems="center" justifyContent="center" py={6}>
               <CircularProgress />
             </Box>
           ) : atenciones.length === 0 ? (
-            <Box py={6} textAlign="center">
-              <Typography variant="h6" color="text.secondary">
+            <Box sx={emptyStateSx}>
+              <Typography variant="body1" color="text.secondary">
                 No se encontraron atenciones con los filtros seleccionados.
               </Typography>
             </Box>
           ) : (
-            <Table size="small">
+            <TableContainer>
+            <Table size="small" sx={{ minWidth: 860 }}>
               <TableHead>
                 <TableRow>
                   <TableCell>Fecha</TableCell>
@@ -428,6 +425,7 @@ const AtencionesClinicasPage: React.FC = () => {
                 ))}
               </TableBody>
             </Table>
+            </TableContainer>
           )}
           {isFetching && !isLoading && (
             <Box
@@ -442,8 +440,8 @@ const AtencionesClinicasPage: React.FC = () => {
               <CircularProgress size={24} />
             </Box>
           )}
-        </CardContent>
-      </Card>
+        </Box>
+      </Paper>
 
       <AtencionDetailDrawer
         atencionId={selectedAtencionId}

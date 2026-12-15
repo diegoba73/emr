@@ -32,6 +32,18 @@ it('precompleta el DNI inicial al abrir desde la agenda', () => {
   );
   expect(screen.getByDisplayValue('30111999')).toBeInTheDocument();
 });
+it('agrupa el alta en secciones sin asterisco duplicado y con cierre accesible', () => {
+  const onClose = jest.fn();
+  render(<PacienteFormDialog open mode="create" onSaved={jest.fn()} onClose={onClose} />);
+  ['Identificación', 'Contacto', 'Cobertura', 'Datos complementarios', 'Antecedentes y observaciones'].forEach(
+    (s) => expect(screen.getByText(s)).toBeInTheDocument(),
+  );
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.textContent).not.toMatch(/\*\s*\*/);
+  expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+  expect(onClose).toHaveBeenCalled();
+});
 it('explica la fecha obligatoria antes de intentar crear', () => {
   render(<PacienteFormDialog open mode="create" onSaved={jest.fn()} onClose={jest.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Crear Paciente' }));
@@ -40,9 +52,10 @@ it('explica la fecha obligatoria antes de intentar crear', () => {
 });
 it('exige obra social al crear', () => {
   render(<PacienteFormDialog open mode="create" onSaved={jest.fn()} onClose={jest.fn()} />);
-  fireEvent.change(screen.getByLabelText(/Nombre \*/i), { target: { value: 'Ana' } });
-  fireEvent.change(screen.getByLabelText(/Apellido \*/i), { target: { value: 'Test' } });
-  fireEvent.change(screen.getByLabelText(/DNI \*/i), { target: { value: '30111222' } });
+  // MUI agrega el asterisco de `required` con espacio fino (U+2009): \s lo cubre.
+  fireEvent.change(screen.getByLabelText(/^Nombre\s\*$/i), { target: { value: 'Ana' } });
+  fireEvent.change(screen.getByLabelText(/^Apellido\s\*$/i), { target: { value: 'Test' } });
+  fireEvent.change(screen.getByLabelText(/^DNI\s\*$/i), { target: { value: '30111222' } });
   fireEvent.change(screen.getByLabelText(/Fecha de Nacimiento/i), {
     target: { value: '1990-01-01' },
   });

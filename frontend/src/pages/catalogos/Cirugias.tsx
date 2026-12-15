@@ -19,6 +19,8 @@ import {
 } from '@mui/material';
 import { Add, Delete, Edit } from '@mui/icons-material';
 import { useData } from '../../contexts/DataContext';
+import PageHeader from '../../components/common/PageHeader';
+import { surfaceSx } from '../../components/common/pageLayoutSx';
 import {
   createCirugiaAbordaje,
   createCirugiaEspecialidad,
@@ -197,7 +199,7 @@ const Cirugias: React.FC = () => {
 
   if (!canView) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Alert severity="warning">No tiene permisos para acceder a esta sección.</Alert>
       </Box>
     );
@@ -217,14 +219,16 @@ const Cirugias: React.FC = () => {
           : 'Nuevo abordaje';
 
   return (
-    <Box sx={{ p: 3 }} className="fade-in">
-      <Typography variant="h5" gutterBottom>
-        Cirugías (especialidad → procedimiento → abordaje)
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Catálogo usado en altas de Cirugía. El abordaje es opcional al indicar.
-        {!canEdit && ' Solo administradores pueden editar.'}
-      </Typography>
+    <Box className="fade-in">
+      <PageHeader
+        titulo="Cirugías (especialidad → procedimiento → abordaje)"
+        contexto={
+          <>
+            Catálogo usado en altas de Cirugía. El abordaje es opcional al indicar.
+            {!canEdit && ' Solo administradores pueden editar.'}
+          </>
+        }
+      />
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
           {error}
@@ -234,7 +238,7 @@ const Cirugias: React.FC = () => {
         <Typography color="text.secondary">Cargando…</Typography>
       ) : (
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems="stretch">
-          <Paper sx={{ flex: 1, p: 1.5, minHeight: 320 }}>
+          <Paper variant="outlined" sx={{ ...surfaceSx, flex: 1, minWidth: 0, p: 1.5, minHeight: 320 }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
               <Typography variant="subtitle1">Especialidades</Typography>
               {canEdit && (
@@ -272,7 +276,7 @@ const Cirugias: React.FC = () => {
             </List>
           </Paper>
 
-          <Paper sx={{ flex: 1, p: 1.5, minHeight: 320 }}>
+          <Paper variant="outlined" sx={{ ...surfaceSx, flex: 1, minWidth: 0, p: 1.5, minHeight: 320 }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
               <Typography variant="subtitle1">Procedimientos</Typography>
               {canEdit && (
@@ -322,7 +326,7 @@ const Cirugias: React.FC = () => {
             )}
           </Paper>
 
-          <Paper sx={{ flex: 1, p: 1.5, minHeight: 320 }}>
+          <Paper variant="outlined" sx={{ ...surfaceSx, flex: 1, minWidth: 0, p: 1.5, minHeight: 320 }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
               <Typography variant="subtitle1">Abordajes</Typography>
               {canEdit && (

@@ -9,8 +9,11 @@ import {
   List,
   ListItem,
   ListItemText,
+  Paper,
   Typography,
 } from '@mui/material';
+import PageHeader from '../../components/common/PageHeader';
+import { sectionSx, sectionTitleSx } from '../../components/common/pageLayoutSx';
 import { getMisTurnos } from '../../services/agendaMedica';
 import { apiService } from '../../services/api';
 import type { Turno } from '../../types';
@@ -125,10 +128,8 @@ const PortalTurnos: React.FC = () => {
   };
 
   return (
-    <Box sx={{ p: 2 }} data-demo="page-portal-turnos">
-      <Typography variant="h5" fontWeight={700} gutterBottom>
-        Mis turnos
-      </Typography>
+    <Box data-demo="page-portal-turnos">
+      <PageHeader titulo="Mis turnos" />
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
           {error}
@@ -147,8 +148,8 @@ const PortalTurnos: React.FC = () => {
         />
       )}
       {!loading && turnoActivo && (
-        <Box sx={{ mb: 2, p: 2, bgcolor: 'background.paper', borderRadius: 1, boxShadow: 1 }}>
-          <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+        <Paper variant="outlined" sx={{ ...sectionSx, borderColor: 'primary.main' }}>
+          <Typography component="h2" sx={sectionTitleSx}>
             Tu turno
           </Typography>
           <Typography>
@@ -195,19 +196,20 @@ const PortalTurnos: React.FC = () => {
               cancelarlo, pedile a secretaría.
             </Typography>
           )}
-        </Box>
+        </Paper>
       )}
-      <Typography variant="subtitle1" sx={{ mt: 2 }}>
+      <Paper variant="outlined" sx={sectionSx}>
+      <Typography component="h2" sx={sectionTitleSx}>
         Próximos
       </Typography>
-      <List dense>
+      <List dense disablePadding>
         {proximos.length === 0 && (
-          <ListItem>
-            <ListItemText primary="Sin turnos próximos" />
+          <ListItem disableGutters>
+            <ListItemText primary="Sin turnos próximos" primaryTypographyProps={{ color: 'text.secondary' }} />
           </ListItem>
         )}
         {proximos.map((t) => (
-          <ListItem key={t.id} secondaryAction={<Chip size="small" label={t.estado} />}>
+          <ListItem key={t.id} disableGutters divider secondaryAction={<Chip size="small" label={t.estado} variant="outlined" />}>
             <ListItemText
               primary={formatFechaHoraDisplay(t.fecha_hora_inicio)}
               secondary={
@@ -222,12 +224,14 @@ const PortalTurnos: React.FC = () => {
           </ListItem>
         ))}
       </List>
-      <Typography variant="subtitle1" sx={{ mt: 2 }}>
+      </Paper>
+      <Paper variant="outlined" sx={sectionSx}>
+      <Typography component="h2" sx={sectionTitleSx}>
         Historial
       </Typography>
-      <List dense>
+      <List dense disablePadding>
         {historial.slice(0, 20).map((t) => (
-          <ListItem key={t.id} secondaryAction={<Chip size="small" label={t.estado} />}>
+          <ListItem key={t.id} disableGutters divider secondaryAction={<Chip size="small" label={t.estado} variant="outlined" />}>
             <ListItemText
               primary={formatFechaHoraDisplay(t.fecha_hora_inicio)}
               secondary={(t.medico ? `${t.medico.apellido}, ${t.medico.nombre}` : t.motivo_reserva) || 'Turno'}
@@ -235,6 +239,7 @@ const PortalTurnos: React.FC = () => {
           </ListItem>
         ))}
       </List>
+      </Paper>
     </Box>
   );
 };

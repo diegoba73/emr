@@ -5,7 +5,6 @@ import {
   Button,
   Chip,
   Paper,
-  Stack,
   Tab,
   Tabs,
   TextField,
@@ -13,6 +12,11 @@ import {
   CircularProgress,
 } from '@mui/material';
 import { Add } from '@mui/icons-material';
+import { limsPillTabsSx as pillTabsSx } from '../../components/lims/limsListadoSx';
+import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
+import LimsSubNav from '../../components/lims/LimsSubNav';
+import LimsPageHeader from '../../components/lims/LimsPageHeader';
+import { useListadoLimsRetorno } from '../../components/lims/ListadoLimsRetornoProvider';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { withNavBack } from '../../utils/navBack';
 import toast from 'react-hot-toast';
@@ -40,6 +44,13 @@ import ImprimirPedidoMicroDialog from '../../components/lims/micro/ImprimirPedid
 type TabPendiente = 'sin_etiquetas' | 'esperando_recepcion';
 type VistaExtraccion = 'hoy' | 'programadas';
 
+/** Estado UI de filtros recordado al volver del detalle (sin datos devueltos por la API). */
+type FiltrosPendientesLims = {
+  busqueda: string;
+  tab: TabPendiente;
+  vista: VistaExtraccion;
+};
+
 function parseTabParam(raw: string | null): TabPendiente | null {
   if (raw === 'sin_etiquetas' || raw === 'esperando_recepcion') return raw;
   return null;
@@ -54,14 +65,17 @@ const OrdenesLimsPendientes: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { currentUser } = useData();
+  /** Filtros UI recordados en memoria React al volver de «Ver» (la URL, si trae tab/vista, manda). */
+  const { inicial: filtrosPrevios, recordar: recordarFiltros } =
+    useListadoLimsRetorno<FiltrosPendientesLims>('pendientes');
   const [rows, setRows] = useState<PendientePedidoRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [busqueda, setBusqueda] = useState('');
+  const [busqueda, setBusqueda] = useState(() => filtrosPrevios?.busqueda ?? '');
   const [tab, setTab] = useState<TabPendiente>(
-    () => parseTabParam(searchParams.get('tab')) || 'sin_etiquetas'
+    () => parseTabParam(searchParams.get('tab')) || filtrosPrevios?.tab || 'sin_etiquetas'
   );
   const [vistaExtraccion, setVistaExtraccion] = useState<VistaExtraccion>(
-    () => parseVistaParam(searchParams.get('vista')) || 'hoy'
+    () => parseVistaParam(searchParams.get('vista')) || filtrosPrevios?.vista || 'hoy'
   );
   const [nuevaOrdenOpen, setNuevaOrdenOpen] = useState(false);
   const [ordenEtiquetas, setOrdenEtiquetas] = useState<SolicitudExamenLims | null>(null);
@@ -179,6 +193,7 @@ const OrdenesLimsPendientes: React.FC = () => {
   );
 
   const handleVer = (row: PendientePedidoRow) => {
+    recordarFiltros({ busqueda, tab, vista: vistaExtraccion });
     const back = withNavBack('/laboratorio/pendientes', '← Volver a pendientes');
     if (row.tipo === 'MICROBIOLOGIA') {
       navigate(`/laboratorio/microbiologia/estudios/${row.id}`, back);
@@ -214,83 +229,118 @@ const OrdenesLimsPendientes: React.FC = () => {
   const esperandoRecepcion = tab === 'esperando_recepcion';
 
   return (
-    <Box data-demo="page-lims-pendientes" sx={{ p: 2 }}>
-      <Stack direction="row" justifyContent="space-between" alignItems="flex-start" sx={{ mb: 2 }}>
-        <Box>
-          <Typography variant="h5" gutterBottom>
-            Pendientes
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
+    <Box data-demo="page-lims-pendientes" sx={{ width: '100%', minWidth: 0 }}>
+      <LimsSubNav activo="pendientes" />
+      <LimsPageHeader
+        titulo="Pendientes"
+        contexto={
+          <>
             Por defecto ves lo que hay que sacar <strong>hoy</strong> (incluye vencidas). Las de
             mañana u otro día están en <strong>Programadas</strong>. Flujo: Sin etiquetas → imprimís →
             Esperando recepción.
-          </Typography>
-        </Box>
-        {puedeCrear && (
-          <Button variant="contained" startIcon={<Add />} onClick={() => setNuevaOrdenOpen(true)}>
-            Nueva orden
-          </Button>
-        )}
-      </Stack>
+          </>
+        }
+        acciones={
+          puedeCrear ? (
+            <Button
+              variant="contained"
+              disableElevation
+              startIcon={<Add />}
+              onClick={() => setNuevaOrdenOpen(true)}
+            >
+              Nueva orden
+            </Button>
+          ) : null
+        }
+      />
 
-      <Paper sx={{ px: 2, pt: 1, mb: 2 }}>
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          columnGap: 2,
+          rowGap: 1,
+          pb: 1.25,
+          mb: 1.5,
+          borderBottom: 1,
+          borderColor: 'divider',
+        }}
+      >
         <Tabs
           value={vistaExtraccion}
           onChange={(_, v: VistaExtraccion) => goVista(v)}
           variant="scrollable"
           allowScrollButtonsMobile
-          sx={{ mb: 0.5 }}
+          aria-label="Fecha de extracción"
+          sx={pillTabsSx}
         >
           <Tab value="hoy" label="Para hoy" />
           <Tab value="programadas" label="Programadas" />
         </Tabs>
+        <Box
+          aria-hidden
+          sx={{ width: '1px', alignSelf: 'stretch', bgcolor: 'divider', display: { xs: 'none', sm: 'block' } }}
+        />
         <Tabs
           value={tab}
           onChange={(_, v: TabPendiente) => goTab(v)}
           variant="scrollable"
           allowScrollButtonsMobile
+          aria-label="Etapa"
+          sx={pillTabsSx}
         >
           <Tab value="sin_etiquetas" label={`Sin etiquetas (${countSinEtiquetas})`} />
           <Tab value="esperando_recepcion" label={`Esperando recepción (${countEsperando})`} />
         </Tabs>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center', py: 2 }}>
-          <TextField
-            size="small"
-            label="Buscar (nº, paciente, DNI, cultivo)"
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            sx={{ minWidth: 240 }}
-          />
-          <Button variant="outlined" onClick={load} disabled={loading}>
-            Actualizar
-          </Button>
-          <Chip
-            size="small"
-            label={`${filtradas.length} en esta vista`}
-            color="warning"
-            variant="outlined"
-          />
-        </Box>
-        {vistaExtraccion === 'programadas' && (
-          <Alert severity="info" sx={{ mb: 2 }}>
-            Pedidos con extracción futura. No se mezclan con urgencias ni controles del día.
-          </Alert>
-        )}
-        {esperandoRecepcion && (
-          <Alert severity="info" sx={{ mb: 2 }}>
-            Pedidos con etiquetas impresas, pendientes de recepción en laboratorio. Si se pierden
-            las etiquetas, usá <strong>Reimprimir etiquetas</strong>.
-          </Alert>
-        )}
-      </Paper>
+      </Box>
+      <Box
+        role="search"
+        aria-label="Filtros de pendientes"
+        sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center', mb: 1.5 }}
+      >
+        <TextField
+          size="small"
+          label="Buscar (nº, paciente, DNI, cultivo)"
+          value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)}
+          sx={{ minWidth: { xs: 0, sm: 240 }, flex: { xs: '1 1 100%', sm: '0 1 340px' } }}
+        />
+        <Button
+          variant="outlined"
+          onClick={load}
+          disabled={loading}
+          startIcon={<RefreshOutlined fontSize="small" />}
+        >
+          Actualizar
+        </Button>
+        <Chip
+          size="small"
+          label={`${filtradas.length} en esta vista`}
+          color="warning"
+          variant="outlined"
+        />
+      </Box>
+      {vistaExtraccion === 'programadas' && (
+        <Alert severity="info" sx={{ mb: 1.5 }}>
+          Pedidos con extracción futura. No se mezclan con urgencias ni controles del día.
+        </Alert>
+      )}
+      {esperandoRecepcion && (
+        <Alert severity="info" sx={{ mb: 1.5 }}>
+          Pedidos con etiquetas impresas, pendientes de recepción en laboratorio. Si se pierden
+          las etiquetas, usá <strong>Reimprimir etiquetas</strong>.
+        </Alert>
+      )}
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-          <CircularProgress />
-        </Box>
+        <Paper variant="outlined" sx={{ borderRadius: '12px', display: 'flex', justifyContent: 'center', py: 6 }}>
+          <CircularProgress aria-label="Cargando pendientes" />
+        </Paper>
       ) : (
-        <Paper>
+        <Paper variant="outlined" sx={{ borderRadius: '12px', overflow: 'hidden' }}>
           <OrdenesLimsTabla
+            abrirConClicFila
             rows={filtradas}
             emptyMessage={
               vistaExtraccion === 'programadas'

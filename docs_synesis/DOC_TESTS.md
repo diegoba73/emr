@@ -258,6 +258,26 @@ La suite vive en el directorio **`frontend/`** del monorepo (Create React App + 
 - **QA-FE-ERR-03A (jun 2026):** `formatLimsPdfDownloadError` saneado (sin `detail`/`ax.message`); guardrail reforzado (`snackbar`/`formatLimsHttpError`/`response.data.*`); `limsDownload.test.ts` extendido. Deuda cerrada: descarga PDF LIMS.
 - **GAP pendiente:** E2E browser LIMS/micro (requiere instalar y cablear Playwright o Cypress en CI). No se implementó PDF ni CLSI/EUCAST.
 
+**Menú superior, listados y formularios**
+
+Las pruebas de presentación verifican las reglas CSS y los anchos mínimos. Para comprobar medidas y desplazamiento reales se usa el navegador.
+
+- `TopNav.test.tsx`, `AppLayout.test.tsx` y `AppLayout.limsDetalle.test.tsx` comprueban la navegación, la visibilidad por perfil y el espacio de la ficha. La autorización del servidor se prueba por separado.
+- `buildAppTheme.test.ts` y `buildAppTheme.pagination.test.tsx` cubren el tema y la paginación en español.
+- `PageHeader.test.tsx`, `SearchAndFilters.test.tsx`, `OrdenesLimsTabla.test.tsx` y `ListadoLimsRetorno.test.tsx` cubren las acciones, la cobertura condicionada por `mostrarCobertura`, la vista compacta y el ciclo de los filtros.
+- `OrdenLimsDetalle.test.tsx`, `PatientDashboard.test.tsx`, `CargaResultadosLims.anchos.test.ts`, `SolicitudAnalisisMaterialesForm.test.tsx` y `QrAnuncioImprimible.test.tsx` revisan la identificación, las tarjetas, la carga, el resumen de selección y el QR.
+
+**Verificación local del frontend**
+
+```bash
+cd frontend
+npm exec -- tsc --noEmit
+CI=true npm test -- --watchAll=false --runInBand --silent \
+  --testPathPattern='(TopNav|AppLayout|buildAppTheme|PageHeader|SearchAndFilters|OrdenesLimsTabla|ListadoLimsRetorno|OrdenLimsDetalle|PatientDashboard|CargaResultadosLims|SolicitudAnalisisMaterialesForm|QrAnuncioImprimible)'
+```
+
+En un entorno local con datos de prueba, comparar los accesos de Laboratorio y Medicina en escritorio y teléfono. Filtrar Órdenes LIMS, compactar las filas, abrir «Ver» y volver. Confirmar que los filtros se conservan y que se descartan al cambiar de perfil o cerrar sesión. Revisar Paciente 360 y recorrer «Nueva orden» con Tab sin que el resumen tape el foco. A 360 y 390 px, comprobar los mensajes de tablas vacías, la hora y los siete días en Semana. Con el teléfono horizontal, verificar que se pueda llegar desde el correo hasta «Crear Cuenta».
+
 **Comandos validados (UI-2, commit `d46d276`, mayo 2026):**
 
 ```bash

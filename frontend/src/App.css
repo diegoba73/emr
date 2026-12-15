@@ -12,8 +12,8 @@ html, body {
 }
 
 body {
-  font-family: "Inter", "Roboto", "Helvetica", "Arial", sans-serif;
-  line-height: 1.6;
+  font-family: "Inter", "Segoe UI", "Roboto", "Helvetica", "Arial", sans-serif;
+  line-height: 1.5;
   /* background/color: MuiCssBaseline (tema) */
 }
 
@@ -22,91 +22,42 @@ body {
   width: 100%;
 }
 
-.main-content {
-  flex: 1;
-  margin-left: 0;
-  margin-top: 64px;
-  padding: 24px;
-  background-color: transparent;
-  min-height: calc(100vh - 64px);
-  width: 100%;
-  max-width: 100%;
-  overflow-x: auto;
-  display: flex;
-  flex-direction: column;
-}
+/*
+ * Bordes, sombras y tipografía de componentes MUI: se definen en theme/buildAppTheme.ts.
+ * Sin overrides globales con !important ni transiciones universales (afectaban menús,
+ * popovers, impresión y rendimiento).
+ */
 
-@media (min-width: 960px) {
-  .main-content {
-    margin-left: 280px;
-    width: calc(100% - 280px);
-  }
-}
-
-/* Mejoras para Material-UI */
-.MuiCard-root {
-  border-radius: 12px !important;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06) !important;
-  transition: all 0.3s ease !important;
-}
-
-.MuiCard-root:hover {
-  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05) !important;
-}
-
-.MuiPaper-root {
-  border-radius: 12px !important;
-}
-
-.MuiButton-root {
-  border-radius: 8px !important;
-  text-transform: none !important;
-  font-weight: 600 !important;
-}
-
-.MuiTextField-root .MuiOutlinedInput-root {
-  border-radius: 8px !important;
-}
-
-.MuiChip-root {
-  border-radius: 16px !important;
-}
-
-/* Scrollbar personalizada */
+/* Scrollbar personalizada (tokens Clinical Minimal) */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: #f4f7f8;
   border-radius: 4px;
 }
 
 html[data-color-scheme="dark"] ::-webkit-scrollbar-track {
-  background: #1a1f2e;
+  background: #0b171b;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #c5d3d6;
   border-radius: 4px;
 }
 
 html[data-color-scheme="dark"] ::-webkit-scrollbar-thumb {
-  background: #4b5563;
+  background: #31464d;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #93a9ae;
 }
 
 html[data-color-scheme="dark"] ::-webkit-scrollbar-thumb:hover {
-  background: #6b7280;
-}
-
-/* Animaciones suaves */
-* {
-  transition: all 0.2s ease;
+  background: #4b656d;
 }
 
 /* Mejoras para el layout */
@@ -155,13 +106,13 @@ html[data-color-scheme="dark"] ::-webkit-scrollbar-thumb:hover {
 
 /* react-big-calendar: la librería fija #fff / #e6e6e6 en varios bloques; alinear con el tema oscuro. */
 html[data-color-scheme="dark"] .rbc-off-range-bg {
-  background: #12171f !important;
+  background: #0f1e23 !important;
 }
 html[data-color-scheme="dark"] .rbc-off-range {
   color: #6b7280;
 }
 html[data-color-scheme="dark"] .rbc-today {
-  background-color: rgba(59, 130, 246, 0.15) !important;
+  background-color: rgba(104, 223, 205, 0.12) !important;
 }
 html[data-color-scheme="dark"] .rbc-time-view,
 html[data-color-scheme="dark"] .rbc-time-content,
@@ -171,14 +122,14 @@ html[data-color-scheme="dark"] .rbc-agenda-view {
   color: #e2e8f0;
 }
 html[data-color-scheme="dark"] .rbc-time-header-content {
-  background-color: #1a1f2e;
+  background-color: #142328;
   border-color: rgba(255, 255, 255, 0.12);
 }
 html[data-color-scheme="dark"] .rbc-time-gutter,
 html[data-color-scheme="dark"] .rbc-time-header-gutter,
 html[data-color-scheme="dark"] .rbc-time-view-resources .rbc-time-gutter,
 html[data-color-scheme="dark"] .rbc-time-view-resources .rbc-time-header-gutter {
-  background-color: #0f1419 !important;
+  background-color: #0b171b !important;
   border-color: rgba(255, 255, 255, 0.12) !important;
 }
 html[data-color-scheme="dark"] .rbc-day-bg + .rbc-day-bg,
@@ -197,7 +148,7 @@ html[data-color-scheme="dark"] .rbc-day-slot .rbc-time-slot {
   border-top-color: rgba(255, 255, 255, 0.05) !important;
 }
 html[data-color-scheme="dark"] .rbc-overlay {
-  background-color: #1a1f2e;
+  background-color: #142328;
   border-color: rgba(255, 255, 255, 0.12);
   color: #e2e8f0;
 }

@@ -126,6 +126,15 @@ interface MaterialBlock {
   materialKey: string;
 }
 
+/** Alto máximo de la lista de chips del resumen fijo (luego scroll propio). */
+export const RESUMEN_SELECCION_CHIPS_MAX_PX = 88;
+/**
+ * Reserva para `scroll-padding-bottom` del contenedor desplazable que aloja el formulario:
+ * alto máximo del resumen sticky (chips + título + padding y borde) más un margen, para que
+ * el control enfocado con Tab nunca quede detrás del resumen.
+ */
+export const RESUMEN_SELECCION_RESERVA_SCROLL_PX = 174;
+
 export interface SolicitudAnalisisMaterialesFormProps {
   examenes: LimsTipoExamen[];
   paneles: LimsPanelExamen[];
@@ -1322,7 +1331,8 @@ export default function SolicitudAnalisisMaterialesForm({
             flexWrap="wrap"
             useFlexGap
             spacing={0.5}
-            sx={{ maxHeight: 88, overflowY: 'auto' }}
+            data-testid="resumen-seleccion-chips"
+            sx={{ maxHeight: RESUMEN_SELECCION_CHIPS_MAX_PX, overflowY: 'auto' }}
           >
             {seleccionados.map((item) => (
               <Chip

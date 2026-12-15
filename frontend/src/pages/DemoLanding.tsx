@@ -82,8 +82,17 @@ const DemoLanding: React.FC = () => {
       </Box>
       <Container maxWidth="md">
         <Stack spacing={2} alignItems="center" sx={{ mb: 4, textAlign: 'center' }}>
-          <Logo demo inverse size={160} />
-          <Typography variant="h3" fontWeight={700} color="common.white">
+          <Logo demo inverse size={140} />
+          <Typography
+            component="h1"
+            sx={{
+              fontSize: { xs: '1.75rem', sm: '2.125rem' },
+              fontWeight: 700,
+              lineHeight: 1.2,
+              letterSpacing: '-0.01em',
+              color: 'common.white',
+            }}
+          >
             Explorá EMR Demo
           </Typography>
           <Typography variant="body1" color="rgba(255,255,255,0.9)" maxWidth={560}>
@@ -105,13 +114,21 @@ const DemoLanding: React.FC = () => {
             return (
               <Card
                 key={role}
-                elevation={6}
-                sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+                elevation={0}
+                sx={{
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  borderRadius: '12px',
+                  border: 1,
+                  borderColor: 'divider',
+                  boxShadow: '0 16px 32px -16px rgba(0, 0, 0, 0.35)',
+                }}
               >
                 <CardContent sx={{ flex: 1 }}>
                   <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 1 }}>
                     {ROLE_ICONS[role]}
-                    <Typography variant="h6" fontWeight={700}>
+                    <Typography component="h2" sx={{ fontSize: '1.0625rem', fontWeight: 700 }}>
                       {account.label}
                     </Typography>
                   </Stack>
