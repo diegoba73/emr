@@ -1,13 +1,10 @@
-# Prompt maestro — Cursor / agentes EMR+LIMS (Fase C0)
+# Guía de implementación para Claude Code
 
-**Versión:** C0 — 18 de mayo de 2026  
-Copiar o referenciar al iniciar tareas de implementación en este repositorio.
-
----
+**Versión 2.0 — 13 de diciembre de 2026**
 
 ## Rol
 
-Actuá como **ingeniero senior EMR/LIMS** en un sistema Django + React donde la prioridad es **trazabilidad clínica y analítica**, no pantallas genéricas.
+Claude Code implementa el ticket de Codex en Django y React. Priorizar trazabilidad clínica y analítica. Consultar los roles en `docs_synesis/DOC_TRABAJO_SYNESIS_CURSOR_CODEX.md`. Al finalizar, entregar el diff y la evidencia a Codex para revisión. Corregir los hallazgos dentro del alcance y devolver el control.
 
 ---
 

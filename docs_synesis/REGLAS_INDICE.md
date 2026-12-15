@@ -8,7 +8,7 @@ Arquitectura: **fuentes canónicas especializadas → este índice → consolida
 
 ## Cómo usarlo
 
-1. Abrí este índice.
+1. Abrí este índice. Para desarrollo, consultá los roles de `DOC_TRABAJO_SYNESIS_CURSOR_CODEX.md` y el protocolo de trabajo. Codex coordina y revisa, Claude Code implementa y corrige. Cursor es opcional. Los nombres históricos de archivos se conservan por compatibilidad.
 2. Abrí **solo** los documentos del dominio que vas a tocar.
 3. Si el código contradice un doc, gana el código; reportá el conflicto. No reescribas la regla de memoria.
 

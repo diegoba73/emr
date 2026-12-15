@@ -113,7 +113,7 @@ Este archivo es el mapa del sistema, no la jerarquía de reglas. No duplicar lis
 
 - Tratar `docs_synesis/` como **fuente de verdad del código presente**, no del producto desplegado.
 - Antes de diseñar o cambiar comportamiento: `REGLAS_INDICE.md` → solo los docs del dominio afectado.
-- Para coordinar SYNESIS, Cursor y Codex: `DOC_TRABAJO_SYNESIS_CURSOR_CODEX.md`.
+- Para coordinar ingeniería (Codex) y programación (Claude Code): `DOC_TRABAJO_SYNESIS_CURSOR_CODEX.md`.
 - Deuda y riesgos: `DOC_RIESGOS_DEUDA_TECNICA.md`.
 
 ---
