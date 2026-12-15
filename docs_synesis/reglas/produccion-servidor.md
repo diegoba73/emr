@@ -41,6 +41,10 @@ Regla del asistente:
 5. Si un build se corta: indicar `Ctrl+C` en la terminal del build; **no** `pkill` a ciegas ni `builder prune` en pánico; confirmar con `ps` que no quede `npm`/`compose build` y que `emr_*` sigan `Up`.
 6. SSH prod (`-p 2223`): a veces pide **passphrase** de la clave; tras el MOTD la shell puede colgarse — probar comando remoto (`ssh … "echo OK"`) o `bash --noprofile --norc` antes de asumir que el server cayó.
 
+### Deploy por pasos
+
+`bash scripts/deploy_prod_pasos.sh <paso>` se corre desde la PC local, un paso por vez y con el OK correspondiente: `estado`, `preparar` (backup, imágenes para volver atrás, pull y build backend), `migrar`, `build-web`, `avance` y `activar`. `volver` reactiva las imágenes anteriores sin tocar la base. El código está dentro de las imágenes: hay que construir el backend antes de migrar.
+
 ## Aislamiento: no mezclar con la otra app
 
 En `emr.sytes.net` conviven dos sistemas. Al trabajar con **EMR-LIMS**, usar solo sus puertos. No tocar, reiniciar ni redeployar la otra aplicación.
