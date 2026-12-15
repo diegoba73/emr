@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
   Box,
-  Card,
-  CardContent,
+  Paper,
   Typography,
   Button,
   Table,
+  TableContainer,
   TableHead,
   TableRow,
   TableCell,
@@ -35,6 +35,9 @@ import GuardiaAtencionDialog, {
 import { canOperateAtenciones } from '../utils/permissions';
 import { apiService } from '../services/api';
 import { formatFechaHoraDisplay } from '../utils/dateFieldFormat';
+import PageHeader from '../components/common/PageHeader';
+import { emptyStateMessageSx, emptyStateSx, tableSurfaceSx } from '../components/common/pageLayoutSx';
+import { confirmar } from '../components/common/ConfirmDialog';
 
 const formatDateTime = (value?: string | null) => {
   if (!value) return '—';
@@ -78,9 +81,7 @@ const GuardiaPage: React.FC = () => {
 
   const cerrarAtencion = async (atencion: Atencion) => {
     if (
-      !window.confirm(
-        '¿Cerrar esta atención de guardia? Los pedidos de laboratorio y estudios siguen su curso.'
-      )
+      !(await confirmar('¿Cerrar esta atención de guardia? Los pedidos de laboratorio y estudios siguen su curso.', { confirmarLabel: 'Cerrar atención' }))
     ) {
       return;
     }
@@ -102,41 +103,51 @@ const GuardiaPage: React.FC = () => {
   };
 
   return (
-    <Box data-demo="page-guardia" sx={{ p: 3 }}>
-      <Stack direction="row" alignItems="center" spacing={2} mb={3}>
-        <LocalHospital color="error" sx={{ fontSize: 36 }} />
-        <Box flex={1}>
-          <Typography variant="h5" fontWeight={700}>
+    <Box data-demo="page-guardia">
+      <PageHeader
+        titulo={
+          <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+            <LocalHospital color="error" aria-hidden sx={{ fontSize: 26 }} />
             Guardia cardiológica
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Con los resultados, cerrá la atención o derivá a internación. Los pedidos pendientes se
-            siguen marcando en esta lista.
-          </Typography>
-        </Box>
-        {canOperate && (
-          <Button
-            variant="contained"
-            color="error"
-            startIcon={<Add />}
-            onClick={() => openDialog('create')}
-          >
-            Nueva atención
-          </Button>
-        )}
-        <IconButton onClick={() => refetch()} disabled={isFetching}>
-          <Refresh />
-        </IconButton>
-      </Stack>
+          </Box>
+        }
+        contexto="Con los resultados, cerrá la atención o derivá a internación. Los pedidos pendientes se siguen marcando en esta lista."
+        acciones={
+          <>
+            {canOperate && (
+              <Button
+                variant="contained"
+                color="error"
+                startIcon={<Add />}
+                onClick={() => openDialog('create')}
+              >
+                Nueva atención
+              </Button>
+            )}
+            <Tooltip title="Actualizar">
+              <span>
+                <IconButton
+                  onClick={() => refetch()}
+                  disabled={isFetching}
+                  aria-label="Actualizar"
+                  sx={{ border: 1, borderColor: 'divider' }}
+                >
+                  <Refresh />
+                </IconButton>
+              </span>
+            </Tooltip>
+          </>
+        }
+      />
 
-      <Card>
-        <CardContent>
+      <Paper variant="outlined" sx={tableSurfaceSx}>
           {isLoading ? (
             <Box display="flex" justifyContent="center" py={4}>
               <CircularProgress />
             </Box>
           ) : (
-            <Table size="small">
+            <TableContainer>
+            <Table size="small" sx={{ minWidth: 860 }}>
               <TableHead>
                 <TableRow>
                   <TableCell>Fecha</TableCell>
@@ -151,8 +162,8 @@ const GuardiaPage: React.FC = () => {
               <TableBody>
                 {atenciones.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} align="center">
-                      <Typography variant="body2" color="text.secondary" py={2}>
+                    <TableCell colSpan={7} align="center" sx={emptyStateSx}>
+                      <Typography variant="body2" color="text.secondary" sx={emptyStateMessageSx}>
                         No hay atenciones de guardia registradas.
                       </Typography>
                     </TableCell>
@@ -266,9 +277,9 @@ const GuardiaPage: React.FC = () => {
                 )}
               </TableBody>
             </Table>
+            </TableContainer>
           )}
-        </CardContent>
-      </Card>
+      </Paper>
 
       <GuardiaAtencionDialog
         open={dialogOpen}

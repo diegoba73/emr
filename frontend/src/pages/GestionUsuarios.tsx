@@ -36,12 +36,15 @@ import {
   LockOpen,
 } from '@mui/icons-material';
 import { useData } from '../contexts/DataContext';
+import PageHeader from '../components/common/PageHeader';
+import { emptyStateMessageSx, filterBarSx } from '../components/common/pageLayoutSx';
 import { normalizeRol } from '../utils/permissions';
 import { User, Paciente, Medico, Especialidad } from '../types';
 import { apiService } from '../services/api';
 import { getEspecialidades } from '../services/apiService';
 import { formatPacienteLabel } from '../utils/pacienteFormat';
 import { formatFechaDisplay } from '../utils/dateFieldFormat';
+import { confirmar } from '../components/common/ConfirmDialog';
 
 function mapUserManagementHttpError(status: number | undefined, fallback: string): string {
   if (status === 403) {
@@ -484,7 +487,10 @@ const GestionUsuarios: React.FC = () => {
     }
 
     const actionLabel = user.is_active ? 'desactivar' : 'activar';
-    if (!window.confirm(`¿Querés ${actionLabel} este usuario?`)) {
+    if (!(await confirmar(`¿Querés ${actionLabel} este usuario?`, {
+      peligro: user.is_active,
+      confirmarLabel: user.is_active ? 'Desactivar' : 'Activar',
+    }))) {
       return;
     }
 
@@ -518,26 +524,26 @@ const GestionUsuarios: React.FC = () => {
 
   if (!isAdmin) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Alert severity="error">No tiene permisos para acceder a esta sección.</Alert>
       </Box>
     );
   }
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" component="h1" sx={{ fontWeight: 600 }}>
-          Gestión de Usuarios
-        </Typography>
-        <Button
-          variant="contained"
-          startIcon={<Add />}
-          onClick={() => handleOpenDialog()}
-        >
-          Nuevo Usuario
-        </Button>
-      </Box>
+    <Box>
+      <PageHeader
+        titulo="Gestión de Usuarios"
+        acciones={
+          <Button
+            variant="contained"
+            startIcon={<Add />}
+            onClick={() => handleOpenDialog()}
+          >
+            Nuevo Usuario
+          </Button>
+        }
+      />
 
       {error && !showDialog && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
@@ -550,11 +556,12 @@ const GestionUsuarios: React.FC = () => {
         </Alert>
       )}
 
-      <Paper sx={{ mb: 2 }}>
-        <Box sx={{ p: 2 }}>
+      <Paper variant="outlined" sx={filterBarSx}>
+        <Box sx={{ flex: '1 1 280px', maxWidth: { md: 560 } }}>
           <TextField
             fullWidth
             placeholder="Buscar usuarios..."
+            inputProps={{ 'aria-label': 'Buscar usuarios' }}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             InputProps={{
@@ -575,7 +582,7 @@ const GestionUsuarios: React.FC = () => {
       ) : (
         <>
           <TableContainer component={Paper}>
-            <Table>
+            <Table size="small" sx={{ minWidth: 760 }}>
               <TableHead>
                 <TableRow>
                   <TableCell>Usuario</TableCell>
@@ -593,7 +600,7 @@ const GestionUsuarios: React.FC = () => {
                 {paginatedUsers.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={9} align="center">
-                      No hay usuarios disponibles
+                      <Box sx={emptyStateMessageSx}>No hay usuarios disponibles</Box>
                     </TableCell>
                   </TableRow>
                 ) : (

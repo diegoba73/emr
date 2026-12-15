@@ -15,6 +15,20 @@ import {
  * En CEHTA/prod apunta a la URL pública del EMR (no IP LAN).
  * Ruta staff: /recepcion/qr-anuncio
  */
+
+/** Alertas de configuración: textos largos (variables, URLs) envuelven dentro del ancho del teléfono. */
+const qrAlertWrapSx = {
+  minWidth: 0,
+  '& .MuiAlert-message': { minWidth: 0, flex: 1, overflowWrap: 'anywhere' },
+  '& code': { overflowWrap: 'anywhere', wordBreak: 'break-word' },
+} as const;
+
+/** Campo de origen: ancho completo en teléfono, mínimo 280 px desde sm. */
+const qrHostFieldSx = {
+  minWidth: { xs: 0, sm: 280 },
+  width: { xs: '100%', sm: 'auto' },
+} as const;
+
 const QrAnuncioImprimible: React.FC = () => {
   const [apiAnuncioUrl, setApiAnuncioUrl] = useState('');
   const [apiOrigin, setApiOrigin] = useState('');
@@ -72,11 +86,20 @@ const QrAnuncioImprimible: React.FC = () => {
   };
 
   return (
-    <Box sx={{ p: 2, maxWidth: 720, mx: 'auto' }}>
+    <Box
+      sx={{
+        // En teléfono el padding lo da AppLayout; en escritorio e impresión se conserva p: 2.
+        p: { xs: 0, sm: 2 },
+        '@media print': { p: 2 },
+        maxWidth: 720,
+        mx: 'auto',
+        minWidth: 0,
+      }}
+    >
       <Typography variant="h5" fontWeight={800} gutterBottom>
         QR de anuncio (imprimir)
       </Typography>
-      <Typography sx={{ mb: 2, color: 'text.secondary' }}>
+      <Typography sx={{ mb: 2, color: 'text.secondary', overflowWrap: 'anywhere' }}>
         Pegá este cartel en recepción (CEHTA o ICPL). El paciente escanea y elige recepción
         (puesto 1) o sala de extracción. El QR <strong>siempre</strong> abre{' '}
         <code>/kiosco-recepcion</code> (anuncio web), nunca la descarga de la app. Ejemplo:{' '}
@@ -84,7 +107,7 @@ const QrAnuncioImprimible: React.FC = () => {
       </Typography>
 
       {!anuncioUrl && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
+        <Alert severity="warning" sx={{ mb: 2, ...qrAlertWrapSx }}>
           No hay origen configurado. En producción usá{' '}
           <code>PUBLIC_API_BASE_URL=https://emr.icpueblodeluis.com.ar:8080</code> en el servidor.
           Como override temporal podés pegar el host acá:
@@ -95,7 +118,7 @@ const QrAnuncioImprimible: React.FC = () => {
               value={hostDraft}
               onChange={(e) => setHostDraft(e.target.value)}
               placeholder="emr.icpueblodeluis.com.ar:8080"
-              sx={{ minWidth: 280 }}
+              sx={qrHostFieldSx}
             />
             <Button variant="contained" onClick={aplicarHost} disabled={!hostDraft.trim()}>
               Usar
@@ -105,7 +128,7 @@ const QrAnuncioImprimible: React.FC = () => {
       )}
 
       {anuncioUrl && (
-        <Alert severity="info" sx={{ mb: 2 }}>
+        <Alert severity="info" sx={{ mb: 2, ...qrAlertWrapSx }}>
           Origen del QR: {anuncioUrl.replace(/\/kiosco-recepcion$/, '')}. Si necesitás forzar otro,
           pegá host/URL y aplicá:
           <Box sx={{ display: 'flex', gap: 1, mt: 1.5, flexWrap: 'wrap' }}>
@@ -115,7 +138,7 @@ const QrAnuncioImprimible: React.FC = () => {
               value={hostDraft}
               onChange={(e) => setHostDraft(e.target.value)}
               placeholder="emr.icpueblodeluis.com.ar:8080"
-              sx={{ minWidth: 280 }}
+              sx={qrHostFieldSx}
             />
             <Button variant="outlined" onClick={aplicarHost} disabled={!hostDraft.trim()}>
               Guardar override
@@ -136,18 +159,24 @@ const QrAnuncioImprimible: React.FC = () => {
 
       <Paper
         elevation={0}
+        data-testid="qr-anuncio-papel"
         sx={{
-          p: 4,
+          // Teléfono: menos padding para que entre el QR (280 px, sin achicar). Impresión: p: 4.
+          p: { xs: 2, sm: 4 },
+          '@media print': { p: 4 },
+          maxWidth: '100%',
           textAlign: 'center',
           border: '2px solid #0f172a',
           borderRadius: 2,
           bgcolor: '#fff',
+          // Superficie de papel siempre blanca: tinta oscura fija en claro, oscuro e impresión.
+          color: '#0f172a',
         }}
       >
-        <Typography variant="h4" fontWeight={900} sx={{ mb: 1, letterSpacing: 1 }}>
+        <Typography variant="h4" fontWeight={900} sx={{ mb: 1, letterSpacing: 1, color: '#0f172a' }}>
           RECEPCIÓN
         </Typography>
-        <Typography sx={{ mb: 3, fontSize: '1.15rem', fontWeight: 600 }}>
+        <Typography sx={{ mb: 3, fontSize: '1.15rem', fontWeight: 600, color: '#0f172a' }}>
           Escanee el QR para anunciarse
         </Typography>
         {anuncioUrl ? (
@@ -158,7 +187,7 @@ const QrAnuncioImprimible: React.FC = () => {
             </Typography>
           </>
         ) : (
-          <Typography color="text.secondary">Sin URL todavía</Typography>
+          <Typography sx={{ color: '#64748b' }}>Sin URL todavía</Typography>
         )}
       </Paper>
 

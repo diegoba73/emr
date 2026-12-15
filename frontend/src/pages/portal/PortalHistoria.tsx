@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Box, CircularProgress, Typography } from '@mui/material';
+import { Box, CircularProgress, Paper } from '@mui/material';
+import PageHeader from '../../components/common/PageHeader';
+import { sectionSx } from '../../components/common/pageLayoutSx';
 import { useData } from '../../contexts/DataContext';
 import { apiService } from '../../services/api';
 import { useNavigate } from 'react-router-dom';
@@ -33,14 +35,11 @@ const PortalHistoria: React.FC = () => {
   }, [pacienteId, navigate]);
 
   return (
-    <Box sx={{ p: 2 }} data-demo="page-portal-historia">
-      <Typography variant="h5" fontWeight={700} gutterBottom>
-        Mi historia clínica
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Línea de tiempo de solo lectura.
-      </Typography>
-      {loading ? <CircularProgress size={24} /> : <Timeline items={items} />}
+    <Box data-demo="page-portal-historia">
+      <PageHeader titulo="Mi historia clínica" contexto="Línea de tiempo de solo lectura." />
+      <Paper variant="outlined" sx={sectionSx}>
+        {loading ? <CircularProgress size={24} /> : <Timeline items={items} />}
+      </Paper>
     </Box>
   );
 };

@@ -21,6 +21,8 @@ import {
   canOperateInternacionClinica,
 } from '../utils/permissions';
 import BedCard from '../components/internacion/BedCard';
+import PageHeader from '../components/common/PageHeader';
+import { sectionSx, sectionTitleSx } from '../components/common/pageLayoutSx';
 import ModalIngresarPaciente from '../components/internacion/ModalIngresarPaciente';
 import ModalGestionarPaciente from '../components/internacion/ModalGestionarPaciente';
 import ModalGestionarCama from '../components/internacion/ModalGestionarCama';
@@ -280,27 +282,31 @@ const InternacionDashboard: React.FC = () => {
   }
 
   return (
-    <Box sx={{ p: 3 }} data-demo="page-internacion">
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" sx={{ fontWeight: 600 }}>
-          Panel de Internación
-        </Typography>
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          {canManageInfra && (
-            <Button
-              variant="outlined"
-              startIcon={<SettingsIcon />}
-              onClick={() => setModalCrearCamaOpen(true)}
-              sx={{ mr: 1 }}
+    <Box data-demo="page-internacion">
+      <PageHeader
+        titulo="Panel de Internación"
+        acciones={
+          <>
+            {canManageInfra && (
+              <Button
+                variant="outlined"
+                startIcon={<SettingsIcon />}
+                onClick={() => setModalCrearCamaOpen(true)}
+              >
+                Administrar Infraestructura
+              </Button>
+            )}
+            <IconButton
+              onClick={() => loadCamas()}
+              color="primary"
+              aria-label="Actualizar camas"
+              sx={{ border: 1, borderColor: 'divider' }}
             >
-              Administrar Infraestructura
-            </Button>
-          )}
-          <IconButton onClick={() => loadCamas()} color="primary">
-            <RefreshIcon />
-          </IconButton>
-        </Box>
-      </Box>
+              <RefreshIcon />
+            </IconButton>
+          </>
+        }
+      />
 
       {derivacionPrefill?.pacienteId && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -315,11 +321,11 @@ const InternacionDashboard: React.FC = () => {
         </Alert>
       )}
 
-      <Grid container spacing={3}>
+      <Grid container spacing={2}>
         {/* Sección UCO */}
         <Grid item xs={12}>
-          <Paper data-demo="internacion-uco" sx={{ p: 3, mb: 3 }}>
-            <Typography variant="h5" sx={{ fontWeight: 600, mb: 2, color: 'primary.main' }}>
+          <Paper variant="outlined" data-demo="internacion-uco" sx={{ ...sectionSx, mb: 0 }}>
+            <Typography component="h2" sx={{ ...sectionTitleSx, fontSize: '1.0625rem', color: 'primary.main' }}>
               Unidad Coronaria (UCO)
             </Typography>
             <Grid container spacing={2}>
@@ -354,8 +360,8 @@ const InternacionDashboard: React.FC = () => {
 
         {/* Sección UCE */}
         <Grid item xs={12}>
-          <Paper data-demo="internacion-uce" sx={{ p: 3 }}>
-            <Typography variant="h5" sx={{ fontWeight: 600, mb: 2, color: 'secondary.main' }}>
+          <Paper variant="outlined" data-demo="internacion-uce" sx={{ ...sectionSx, mb: 0 }}>
+            <Typography component="h2" sx={{ ...sectionTitleSx, fontSize: '1.0625rem', color: 'secondary.main' }}>
               Cuidados Especiales (UCE)
             </Typography>
             <Grid container spacing={2}>

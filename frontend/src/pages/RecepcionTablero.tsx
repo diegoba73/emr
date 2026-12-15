@@ -43,6 +43,8 @@ import { useData } from '../contexts/DataContext';
 import { normalizeRol } from '../utils/permissions';
 import { apiService } from '../services/api';
 import AtencionDetailDrawer from '../modules/atenciones/components/AtencionDetailDrawer';
+import PageHeader from '../components/common/PageHeader';
+import { sectionSx } from '../components/common/pageLayoutSx';
 
 const ESTADO_COLOR: Record<string, 'default' | 'info' | 'warning' | 'success' | 'error' | 'primary'> =
   {
@@ -561,27 +563,31 @@ const RecepcionTablero: React.FC = () => {
   );
 
   return (
-    <Box sx={{ p: 2 }} data-demo="page-recepcion-tablero">
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center', mb: 2 }}>
-        <Typography variant="h5" sx={{ fontWeight: 700, flex: 1 }}>
-          {soyMedico
+    <Box data-demo="page-recepcion-tablero">
+      <PageHeader
+        titulo={
+          soyMedico
             ? 'Recepción — mis pacientes de hoy'
             : soyLab
               ? 'Laboratorio — cola de extracciones (L)'
-              : 'Recepción — tablero del día'}
-        </Typography>
-        {soyLab && (
-          <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>
-            Puesto: Sala de extracción
-          </Typography>
-        )}
-        <Button variant="outlined" onClick={() => void load()} disabled={loading}>
-          Actualizar
-        </Button>
-      </Box>
+              : 'Recepción — tablero del día'
+        }
+        contexto={
+          soyLab ? (
+            <Box component="span" sx={{ fontWeight: 600 }}>
+              Puesto: Sala de extracción
+            </Box>
+          ) : undefined
+        }
+        acciones={
+          <Button variant="outlined" onClick={() => void load()} disabled={loading}>
+            Actualizar
+          </Button>
+        }
+      />
 
       {soySecretaria && (
-        <Paper sx={{ p: 2, mb: 2 }}>
+        <Paper variant="outlined" sx={sectionSx}>
           <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>
             Hoy estoy en
             {tieneCobertura && puestoActual

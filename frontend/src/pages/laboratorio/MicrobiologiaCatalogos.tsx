@@ -53,6 +53,9 @@ import {
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../../utils/apiError';
 import { canAccessMicrobiologia, canEditMicroCatalogos } from '../../utils/limsAccess';
 import FrasesRapidasCatalogSection from '../../components/lims/micro/FrasesRapidasCatalogSection';
+import PageHeader from '../../components/common/PageHeader';
+import { filterBarSx, tableSurfaceSx } from '../../components/common/pageLayoutSx';
+import { limsPillTabsSx } from '../../components/lims/limsListadoSx';
 
 type CatalogTab = 0 | 1 | 2 | 3;
 
@@ -412,31 +415,42 @@ const MicrobiologiaCatalogos: React.FC = () => {
 
   if (!allowed) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Typography>Sin acceso.</Typography>
       </Box>
     );
   }
 
   return (
-    <Box sx={{ p: 2 }}>
+    <Box>
       <Button size="small" onClick={() => navigate('/laboratorio/microbiologia/estudios')} sx={{ mb: 1 }}>
         ← Estudios
       </Button>
-      <Typography variant="h5" gutterBottom>
-        Catálogos microbiología
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Medios, microorganismos, antibióticos y frases rápidas (LabWin NEMOTEC) usados en
-        siembras, identificación, antibiogramas e informes.
-      </Typography>
+      <PageHeader
+        titulo="Catálogos microbiología"
+        contexto={
+          <>
+            Medios, microorganismos, antibióticos y frases rápidas (LabWin NEMOTEC) usados en
+            siembras, identificación, antibiogramas e informes.
+          </>
+        }
+      />
 
-      <Tabs value={tab} onChange={handleTabChange} sx={{ mb: 2 }}>
+      <Box sx={{ mb: 2 }}>
+      <Tabs
+        value={tab}
+        onChange={handleTabChange}
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
+        sx={limsPillTabsSx}
+      >
         <Tab label="Medios" />
         <Tab label="Microorganismos" />
         <Tab label="Antibióticos" />
         <Tab label="Frases rápidas" />
       </Tabs>
+      </Box>
 
       {tab === 3 ? (
         <Box>
@@ -446,7 +460,7 @@ const MicrobiologiaCatalogos: React.FC = () => {
             value={search}
             onChange={(ev) => setSearch(ev.target.value)}
             placeholder="Abreviatura o texto…"
-            sx={{ minWidth: 260, mb: 2 }}
+            sx={{ minWidth: { xs: '100%', sm: 260 }, mb: 2 }}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
@@ -459,7 +473,7 @@ const MicrobiologiaCatalogos: React.FC = () => {
         </Box>
       ) : (
       <>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2, alignItems: 'center' }}>
+      <Paper variant="outlined" sx={filterBarSx}>
         <TextField
           size="small"
           label="Buscar"
@@ -494,9 +508,13 @@ const MicrobiologiaCatalogos: React.FC = () => {
         <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
           {rows.length} {TAB_NOUN_PLURAL[tab]}
         </Typography>
-      </Box>
+      </Paper>
 
-      <TableContainer component={Paper} variant="outlined">
+      <TableContainer
+        component={Paper}
+        variant="outlined"
+        sx={{ ...tableSurfaceSx, overflow: 'auto', maxHeight: { md: 'calc(100vh - 280px)' } }}
+      >
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>

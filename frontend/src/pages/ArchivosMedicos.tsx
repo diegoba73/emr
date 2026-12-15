@@ -38,6 +38,14 @@ import {
   PictureAsPdf,
   Close,
 } from '@mui/icons-material';
+import PageHeader from '../components/common/PageHeader';
+import {
+  accessIconSx,
+  emptyStateMessageSx,
+  emptyStateSx,
+  paginationSx,
+  tableSurfaceSx,
+} from '../components/common/pageLayoutSx';
 import { useData } from '../contexts/DataContext';
 import { ArchivoMedico, Paciente } from '../types';
 import SearchAndFilters from '../components/SearchAndFilters';
@@ -276,17 +284,16 @@ const ArchivosMedicos: React.FC = () => {
   };
 
   return (
-    <Box sx={{ p: 3 }} className="fade-in">
-      {/* Header */}
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h4" sx={{ fontWeight: 600, mb: 1 }}>
-          Archivos
-        </Typography>
-        <Typography variant="body1" color="text.secondary">
-          Archivos y estudios externos que el paciente trae a la clínica. Los resultados de estudios
-          realizados aquí se cargan en Estudios complementarios (no en este listado).
-        </Typography>
-      </Box>
+    <Box className="fade-in">
+      <PageHeader
+        titulo="Archivos"
+        contexto={
+          <>
+            Archivos y estudios externos que el paciente trae a la clínica. Los resultados de estudios
+            realizados aquí se cargan en Estudios complementarios (no en este listado).
+          </>
+        }
+      />
 
       {downloadError && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setDownloadError('')}>
@@ -311,24 +318,24 @@ const ArchivosMedicos: React.FC = () => {
       />
 
       {/* Files Table */}
-      <Paper sx={{ width: '100%', overflow: 'hidden' }}>
+      <Paper variant="outlined" sx={tableSurfaceSx}>
         <TableContainer sx={{ maxHeight: 600 }}>
-          <Table stickyHeader>
+          <Table stickyHeader size="small" sx={{ minWidth: 720 }}>
             <TableHead>
               <TableRow>
-                <TableCell sx={{ fontWeight: 600 }}>Archivo</TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>Tipo</TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>Paciente</TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>Fecha</TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>Estado</TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>Acciones</TableCell>
+                <TableCell>Archivo</TableCell>
+                <TableCell>Tipo</TableCell>
+                <TableCell>Paciente</TableCell>
+                <TableCell>Fecha</TableCell>
+                <TableCell>Estado</TableCell>
+                <TableCell align="right">Acciones</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {paginatedArchivos.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 4 }}>
-                    <Typography variant="body1" color="text.secondary">
+                  <TableCell colSpan={6} align="center" sx={emptyStateSx}>
+                    <Typography variant="body2" color="text.secondary" sx={emptyStateMessageSx}>
                       {searchTerm ? 'No se encontraron archivos con los filtros aplicados' : 'No hay archivos médicos registrados'}
                     </Typography>
                   </TableCell>
@@ -342,8 +349,8 @@ const ArchivosMedicos: React.FC = () => {
                     sx={{ cursor: canDownload ? 'pointer' : 'default' }}
                   >
                     <TableCell>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                        <Avatar sx={{ bgcolor: 'primary.main' }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Avatar variant="rounded" sx={accessIconSx}>
                           {getTipoIcon(archivo.tipo_archivo)}
                         </Avatar>
                         <Box>
@@ -383,8 +390,8 @@ const ArchivosMedicos: React.FC = () => {
                         size="small"
                       />
                     </TableCell>
-                    <TableCell onClick={(e) => e.stopPropagation()}>
-                      <Box sx={{ display: 'flex', gap: 0.5 }}>
+                    <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                      <Box sx={{ display: 'inline-flex', gap: 0.5 }}>
                         {canDownload && (
                           <Tooltip title="Descargar">
                             <IconButton
@@ -425,6 +432,7 @@ const ArchivosMedicos: React.FC = () => {
           onRowsPerPageChange={handleChangeRowsPerPage}
           labelRowsPerPage="Filas por página:"
           labelDisplayedRows={({ from, to, count }) => `${from}-${to} de ${count}`}
+          sx={paginationSx}
         />
       </Paper>
 

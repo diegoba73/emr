@@ -24,6 +24,7 @@ import {
 } from '@mui/material';
 import { SwapHoriz as SwapIcon } from '@mui/icons-material';
 import type { Paciente } from '../types';
+import PageHeader from '../components/common/PageHeader';
 import { apiService } from '../services/api';
 import {
   bloqueosDeError,
@@ -252,14 +253,24 @@ const FusionPacientes: React.FC = () => {
   const dniOk = preview ? dniConfirmacion.trim() === String(preview.duplicado.dni).trim() : false;
 
   return (
-    <Box sx={{ p: { xs: 1, md: 3 }, display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <Box>
-        <Typography variant="h5">Fusionar pacientes</Typography>
-        <Typography variant="body2" color="text.secondary">
-          Elegí la ficha que queda y la duplicada. Todos los registros de la duplicada (turnos, órdenes,
-          muestras, historia clínica, archivos…) pasan a la que queda, y la duplicada se elimina.
-        </Typography>
-      </Box>
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+        // El espaciado vertical lo da el `gap`; sin margen extra bajo la cabecera.
+        '& > [data-testid="page-header"]': { mb: 0 },
+      }}
+    >
+      <PageHeader
+        titulo="Fusionar pacientes"
+        contexto={
+          <>
+            Elegí la ficha que queda y la duplicada. Todos los registros de la duplicada (turnos, órdenes,
+            muestras, historia clínica, archivos…) pasan a la que queda, y la duplicada se elimina.
+          </>
+        }
+      />
 
       {resultado && (
         <Alert severity="success" onClose={() => setResultado(null)}>

@@ -39,6 +39,7 @@ import Profesionales from './pages/Profesionales';
 import GestionUsuarios from './pages/GestionUsuarios';
 import Perfil from './pages/Perfil';
 import Recursos from './pages/Recursos';
+import NovedadesAdmin from './pages/NovedadesAdmin';
 import DiagnosticosCIE10 from './pages/catalogos/DiagnosticosCIE10';
 import EstudiosDiagnostico from './pages/catalogos/EstudiosDiagnostico';
 import Procedimientos from './pages/catalogos/Procedimientos';
@@ -46,6 +47,7 @@ import Cirugias from './pages/catalogos/Cirugias';
 import Medicamentos from './pages/catalogos/Medicamentos';
 import Especialidades from './pages/catalogos/Especialidades';
 import TiposDieta from './pages/catalogos/TiposDieta';
+import { ConfirmDialogHost } from './components/common/ConfirmDialog';
 import { DataProvider, useData } from './contexts/DataContext';
 import { ThemeModeProvider, useThemeMode } from './contexts/ThemeModeContext';
 import { buildAppTheme } from './theme/buildAppTheme';
@@ -100,6 +102,7 @@ import {
   canAccessPortalResultados,
   canAccessPortalTurnos,
   canAccessSolicitudes,
+  canManageNovedades,
   isPacienteRole,
 } from './utils/permissions';
 import { canAccessEstudiosModule, canAsignarTurnoEstudio } from './modules/estudios/permissions';
@@ -155,10 +158,10 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
           justifyContent: 'center',
           alignItems: 'center',
           height: '100vh',
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+          bgcolor: 'background.default',
         }}
       >
-        <CircularProgress size={40} sx={{ color: 'white' }} />
+        <CircularProgress size={36} aria-label="Cargando" />
       </Box>
     );
   }
@@ -208,7 +211,7 @@ const AppContent: React.FC = () => {
         <Route path="/kiosco-recepcion" element={<KioscoRecepcion />} />
         <Route path="/espera/:token" element={<EsperaPaciente />} />
 
-        {/* Rutas protegidas con layout (sidebar + header) */}
+        {/* Rutas protegidas con AppLayout (barra superior y menú desplegable en móvil) */}
         <Route
           element={
             <ProtectedRoute
@@ -593,6 +596,19 @@ const AppContent: React.FC = () => {
                 requiredRole="ADMIN"
               >
                 <Recursos />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/novedades"
+            element={
+              <ProtectedRoute
+                currentUser={currentUser}
+                isAuthenticated={isAuthenticated}
+                isLoading={isLoading}
+                canAccess={canManageNovedades}
+              >
+                <NovedadesAdmin />
               </ProtectedRoute>
             }
           />
@@ -983,10 +999,12 @@ const AppThemedTree: React.FC = () => {
         <DataProvider>
           <AppContent />
           <DemoTourHost />
+          <ConfirmDialogHost />
           <Toaster
             position="top-right"
             toastOptions={{
               duration: 4000,
+              error: { duration: 7000 },
               style: {
                 background: mode === 'dark' ? '#2d2d2d' : '#363636',
                 color: '#fff',

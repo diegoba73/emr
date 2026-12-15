@@ -12,8 +12,10 @@ import {
   ListItemButton,
   ListItemText,
   Divider,
+  Paper,
 } from '@mui/material';
 import { ArrowBack, Edit, PersonOutline, WarningAmber } from '@mui/icons-material';
+import { sectionTitleSx, surfaceSx } from '../common/pageLayoutSx';
 import { useData } from '../../contexts/DataContext';
 import { apiService } from '../../services/api';
 import { pathDetalleEstudioMicro, pathDetalleOrdenLab } from '../../utils/limsAccess';
@@ -251,73 +253,88 @@ const PatientDashboard: React.FC = () => {
         </Button>
       </Stack>
 
-      <Box
+      {/* Cabecera de ficha: identificación + alergias + acciones (sin gradiente; legible en claro/oscuro). */}
+      <Paper
+        variant="outlined"
+        data-testid="paciente-360-header"
         sx={{
-          p: 2.5,
-          borderRadius: 2,
+          ...surfaceSx,
+          p: { xs: 1.5, sm: 2 },
           mb: 2,
-          background: (t) => `linear-gradient(135deg, ${t.palette.primary.main} 0%, ${t.palette.secondary.main} 100%)`,
-          color: 'common.white',
+          borderLeft: 4,
+          borderLeftColor: 'primary.main',
         }}
       >
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between">
-          <Box>
-            <Typography variant="h5" fontWeight={800} sx={{ textShadow: '0 1px 2px rgba(0,0,0,0.15)' }}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 1.5,
+          }}
+        >
+          <Box sx={{ minWidth: 0, flex: '1 1 280px' }}>
+            <Typography
+              component="h1"
+              sx={{
+                fontSize: { xs: '1.375rem', sm: '1.5625rem' },
+                fontWeight: 700,
+                lineHeight: 1.25,
+                color: 'text.primary',
+                overflowWrap: 'anywhere',
+              }}
+            >
               {paciente.nombre} {paciente.apellido}
             </Typography>
-            <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1, alignItems: 'center' }}>
+            <Stack direction="row" flexWrap="wrap" gap={0.75} sx={{ mt: 0.75, alignItems: 'center' }}>
               <Chip
                 size="small"
-                icon={<PersonOutline sx={{ color: 'inherit !important' }} />}
+                variant="outlined"
+                icon={<PersonOutline />}
                 label={`DNI ${paciente.dni}`}
-                sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: 'inherit' }}
+                sx={{ fontWeight: 600 }}
               />
-              <Chip size="small" label={`${edad} años`} sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: 'inherit' }} />
+              <Chip size="small" variant="outlined" label={`${edad} años`} />
               {internacionActiva && (
                 <Chip
                   size="small"
                   color="warning"
                   label={`Internado${internacionActiva.cama_nombre ? ` · ${internacionActiva.cama_nombre}` : ''}`}
-                  sx={{ bgcolor: 'rgba(255,255,255,0.95)', color: 'warning.dark', fontWeight: 700 }}
+                  sx={{ fontWeight: 700 }}
                 />
               )}
             </Stack>
           </Box>
-          <Stack direction="row" spacing={1} alignItems="flex-start">
-            {canEditDemographics && (
-              <Button
-                variant="contained"
-                size="small"
-                startIcon={<Edit />}
-                onClick={() => setShowEditPaciente(true)}
-                sx={{ bgcolor: 'rgba(255,255,255,0.95)', color: 'primary.main', '&:hover': { bgcolor: '#fff' } }}
-              >
-                Editar datos
-              </Button>
-            )}
-          <Box sx={{ maxWidth: 480 }}>
-            {alergias ? (
-              <Alert
-                icon={<WarningAmber />}
-                severity="warning"
-                sx={{ bgcolor: 'rgba(0,0,0,0.2)', color: 'common.white', '& .MuiAlert-icon': { color: 'common.white' } }}
-              >
-                Alergias: {alergias}
-              </Alert>
-            ) : (
-              <Typography variant="body2" sx={{ opacity: 0.95 }}>
-                Sin alergias registradas en ficha
-              </Typography>
-            )}
-            {riesgo && (
-              <Typography variant="caption" sx={{ display: 'block', mt: 1, opacity: 0.9 }}>
-                {riesgo}
-              </Typography>
-            )}
-          </Box>
-          </Stack>
-        </Stack>
-      </Box>
+          {canEditDemographics && (
+            <Button
+              variant="contained"
+              size="small"
+              startIcon={<Edit />}
+              onClick={() => setShowEditPaciente(true)}
+              sx={{ flex: { xs: '1 1 100%', sm: '0 0 auto' } }}
+            >
+              Editar datos
+            </Button>
+          )}
+        </Box>
+        <Box sx={{ mt: 1.5 }}>
+          {alergias ? (
+            <Alert icon={<WarningAmber />} severity="warning" sx={{ py: 0.25 }}>
+              Alergias: {alergias}
+            </Alert>
+          ) : (
+            <Typography variant="body2" color="text.secondary">
+              Sin alergias registradas en ficha
+            </Typography>
+          )}
+          {riesgo && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+              {riesgo}
+            </Typography>
+          )}
+        </Box>
+      </Paper>
 
       <PacienteFormDialog
         open={showEditPaciente}
@@ -347,7 +364,13 @@ const PatientDashboard: React.FC = () => {
           </SectionCard>
         </Box>
         <Box>
-          <Stack spacing={2} sx={{ height: '100%' }}>
+          {/* Altura natural en todas las anchuras: sin height en la columna ni en sus tarjetas
+              (SectionCard/InfoCard traen height 100%, que aquí estiraba cada una al alto de la fila). */}
+          <Stack
+            spacing={2}
+            data-testid="paciente-360-columna-resumen"
+            sx={{ '&& > *': { height: 'auto', flexShrink: 0 } }}
+          >
             <ProblemasClinicosPanel pacienteId={pid} canEdit={canEditDx} />
             <InfoCard title="Últimos signos vitales" dense>
               {atenciones.some((a) => a.ultimo_signo_vital || (a.signos_vitales && a.signos_vitales.length > 0)) ? (
@@ -510,7 +533,7 @@ const PatientDashboard: React.FC = () => {
       <Divider sx={{ my: 3 }} />
 
       <Box sx={{ mb: 1 }}>
-        <Typography variant="h6" fontWeight={700} gutterBottom>
+        <Typography component="h2" sx={{ ...sectionTitleSx, mb: 0.5 }}>
           Ficha clínica detallada
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>

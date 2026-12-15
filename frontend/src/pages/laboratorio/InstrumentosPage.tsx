@@ -20,6 +20,8 @@ import {
 } from '../../services/limsApi';
 import { getSafeApiErrorMessage } from '../../utils/apiError';
 import { formatFechaHoraDisplay } from '../../utils/dateFieldFormat';
+import PageHeader from '../../components/common/PageHeader';
+import { sectionTitleSx, tableSurfaceSx } from '../../components/common/pageLayoutSx';
 
 const ESTADO_COLOR: Record<string, 'success' | 'warning' | 'error' | 'default'> = {
   OK: 'success',
@@ -56,20 +58,24 @@ const InstrumentosPage: React.FC = () => {
   }, [load]);
 
   return (
-    <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 3 }}>
-      <Typography variant="h5">Analizadores</Typography>
-      <Typography variant="body2" color="text.secondary">
-        Worklist e ingesta ASTM (CM260 / Sysmex XP-300). Los valores entran como borrador; el
-        bioquímico valida en la orden. El cable físico se prueba con el simulador, no desde esta
-        pantalla.
-      </Typography>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <PageHeader
+        titulo="Analizadores"
+        contexto={
+          <>
+            Worklist e ingesta ASTM (CM260 / Sysmex XP-300). Los valores entran como borrador; el
+            bioquímico valida en la orden. El cable físico se prueba con el simulador, no desde esta
+            pantalla.
+          </>
+        }
+      />
       {error ? <Alert severity="error">{error}</Alert> : null}
 
-      <Paper variant="outlined">
-        <Typography variant="subtitle1" sx={{ p: 2 }}>
+      <Paper variant="outlined" sx={{ ...tableSurfaceSx, mb: 0 }}>
+        <Typography component="h2" sx={{ ...sectionTitleSx, px: 2, pt: 1.5, mb: 1 }}>
           Interfaces
         </Typography>
-        <TableContainer>
+        <TableContainer sx={{ overflowX: 'auto' }}>
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -104,11 +110,11 @@ const InstrumentosPage: React.FC = () => {
         </TableContainer>
       </Paper>
 
-      <Paper variant="outlined">
-        <Typography variant="subtitle1" sx={{ p: 2 }}>
+      <Paper variant="outlined" sx={{ ...tableSurfaceSx, mb: 0 }}>
+        <Typography component="h2" sx={{ ...sectionTitleSx, px: 2, pt: 1.5, mb: 1 }}>
           Excepciones (sin match, IQC, error)
         </Typography>
-        <TableContainer>
+        <TableContainer sx={{ overflowX: 'auto' }}>
           <Table size="small">
             <TableHead>
               <TableRow>

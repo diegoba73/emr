@@ -18,6 +18,7 @@ import {
   useSaveRegistroQuirurgicoMutation,
 } from '../../hooks';
 import { useData } from '../../../../contexts/DataContext';
+import toast from 'react-hot-toast';
 
 interface CirugiaFormProps {
   atencionId: number;
@@ -155,11 +156,11 @@ const CirugiaForm: React.FC<CirugiaFormProps> = ({ atencionId, registro, canEdit
     
     // Validar campos requeridos (protocolo canónico del módulo no se edita aquí).
     if (!formState.anestesista_id || !formState.diagnostico_preoperatorio) {
-      alert('Por favor complete todos los campos requeridos');
+      toast.error('Por favor complete todos los campos requeridos');
       return;
     }
     if (!protocoloProtegido && !formState.protocolo_quirurgico) {
-      alert('Por favor complete el protocolo quirúrgico');
+      toast.error('Por favor complete el protocolo quirúrgico');
       return;
     }
     

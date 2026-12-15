@@ -30,8 +30,8 @@ const SectionCard: React.FC<SectionCardProps> = ({ title, subtitle, children, em
     <Paper
       elevation={0}
       sx={{
-        p: 2,
-        borderRadius: 2,
+        p: { xs: 1.5, sm: 2 },
+        borderRadius: '12px',
         border,
         bgcolor: bg,
         height: '100%',
@@ -41,8 +41,8 @@ const SectionCard: React.FC<SectionCardProps> = ({ title, subtitle, children, em
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1, mb: subtitle ? 0.5 : 1.5 }}>
-        <Box>
-          <Typography variant="subtitle1" fontWeight={700}>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography component="h2" sx={{ fontSize: '1rem', fontWeight: 600, lineHeight: 1.35 }}>
             {title}
           </Typography>
           {subtitle && (
@@ -53,7 +53,7 @@ const SectionCard: React.FC<SectionCardProps> = ({ title, subtitle, children, em
         </Box>
         {headerRight}
       </Box>
-      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>{children}</Box>
+      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', mt: subtitle ? 1 : 0 }}>{children}</Box>
     </Paper>
   );
 };

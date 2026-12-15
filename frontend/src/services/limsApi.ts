@@ -667,9 +667,12 @@ export async function getTiposExamenMap(): Promise<Map<number, LimsTipoExamen>> 
   return new Map(list.map((t) => [t.id, t]));
 }
 
+type EstadoInformeEnviable = 'INFORMADO_PARCIAL' | 'FINALIZADO';
+
 export async function postEnviarInformeOrden(
   id: number,
   body: {
+    estado_esperado?: EstadoInformeEnviable;
     email?: boolean;
     whatsapp?: boolean;
     email_medico?: boolean;
@@ -1002,17 +1005,24 @@ export async function quitarExamenesSolicitudLims(
 }
 
 /** PDF LIMS básico (PDF-1): blob protegido, sin /media/. */
-export async function getInformeLimsPdfBlob(solicitudId: number): Promise<Blob> {
+export async function getInformeLimsPdfBlob(
+  solicitudId: number,
+  estadoEsperado?: EstadoInformeEnviable
+): Promise<Blob> {
   assertValidSolicitudId(solicitudId);
   const { data } = await apiClient.get<Blob>(`${LAB}/solicitudes/${solicitudId}/informe-pdf/`, {
     responseType: 'blob',
+    params: estadoEsperado ? { estado_esperado: estadoEsperado } : undefined,
   });
   return data;
 }
 
 /** Descarga informe PDF LIMS con filename seguro y revocación de URL temporal. */
-export async function downloadInformeLimsPdf(solicitudId: number): Promise<void> {
-  const blob = await getInformeLimsPdfBlob(solicitudId);
+export async function downloadInformeLimsPdf(
+  solicitudId: number,
+  estadoEsperado?: EstadoInformeEnviable
+): Promise<void> {
+  const blob = await getInformeLimsPdfBlob(solicitudId, estadoEsperado);
   await triggerBlobDownload(blob, informeLimsPdfFilename(solicitudId));
 }
 

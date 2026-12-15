@@ -1,18 +1,20 @@
+/* El padding de página lo da AppLayout; acá no se duplica. */
 .lista-examenes-container {
-  padding: 20px;
   max-width: 1400px;
   margin: 0 auto;
 }
 
 .lista-examenes-header {
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
 
 .lista-examenes-header h1 {
-  font-size: 28px;
-  font-weight: 600;
-  color: #1a1a1a;
-  margin: 0 0 8px 0;
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: inherit;
+  margin: 0 0 4px 0;
 }
 
 .lista-examenes-header .subtitle {
@@ -79,7 +81,7 @@
 .table-container {
   overflow-x: auto;
   border: 1px solid #ddd;
-  border-radius: 6px;
+  border-radius: 12px;
   background: white;
 }
 
@@ -141,12 +143,45 @@
   font-size: 14px;
 }
 
+/* Modo oscuro (html[data-color-scheme="dark"], igual que index.css). */
+html[data-color-scheme="dark"] .lista-examenes-header .subtitle,
+html[data-color-scheme="dark"] .loading-container,
+html[data-color-scheme="dark"] .empty-container,
+html[data-color-scheme="dark"] .loading-overlay {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+html[data-color-scheme="dark"] .search-input {
+  background-color: transparent;
+  color: inherit;
+  border-color: rgba(255, 255, 255, 0.23);
+}
+
+html[data-color-scheme="dark"] .table-container {
+  background: #142328; /* background.paper del tema oscuro (buildAppTheme) */
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+html[data-color-scheme="dark"] .examenes-table thead {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+html[data-color-scheme="dark"] .examenes-table th {
+  color: rgba(255, 255, 255, 0.87);
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+html[data-color-scheme="dark"] .examenes-table td {
+  color: rgba(255, 255, 255, 0.75);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-color-scheme="dark"] .examenes-table tbody tr:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
 /* Responsive */
 @media (max-width: 768px) {
-  .lista-examenes-container {
-    padding: 12px;
-  }
-
   .examenes-table {
     font-size: 12px;
   }

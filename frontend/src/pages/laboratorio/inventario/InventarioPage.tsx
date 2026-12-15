@@ -15,12 +15,16 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
   Typography,
 } from '@mui/material';
 import toast from 'react-hot-toast';
+import PageHeader from '../../../components/common/PageHeader';
+import { tableSurfaceSx } from '../../../components/common/pageLayoutSx';
+import { limsPillTabsSx } from '../../../components/lims/limsListadoSx';
 import {
   createConsumoInsumoExamen,
   createInsumoLab,
@@ -65,6 +69,15 @@ import {
   filterReactivosBusqueda,
   matchesSearch,
 } from './inventarioSearch';
+import { confirmar } from '../../../components/common/ConfirmDialog';
+
+/** Tablas anchas (13 columnas): scroll horizontal dentro del contenedor, nunca de la página. */
+const inventarioTableWrapSx = {
+  ...tableSurfaceSx,
+  overflowX: 'auto',
+  border: 1,
+  borderColor: 'divider',
+} as const;
 
 type ProductoTipo = InsumoLab['tipo'];
 
@@ -363,7 +376,7 @@ const InventarioPage: React.FC = () => {
     doDelete: () => Promise<unknown>,
     doDeactivate?: () => Promise<unknown>
   ) => {
-    if (!window.confirm(`¿Eliminar ${label}?`)) return;
+    if (!(await confirmar(`¿Eliminar ${label}?`, { peligro: true, confirmarLabel: 'Eliminar' }))) return;
     try {
       await doDelete();
       toast.success('Eliminado');
@@ -371,9 +384,7 @@ const InventarioPage: React.FC = () => {
     } catch (e) {
       if (doDeactivate && isProtectedDeleteError(e)) {
         if (
-          window.confirm(
-            'No se puede borrar porque tiene registros relacionados. ¿Desactivar en su lugar?'
-          )
+          await confirmar('No se puede borrar porque tiene registros relacionados. ¿Desactivar en su lugar?', { confirmarLabel: 'Desactivar' })
         ) {
           try {
             await doDeactivate();
@@ -390,7 +401,7 @@ const InventarioPage: React.FC = () => {
   };
 
   const quitarConsumo = async (id: number) => {
-    if (!window.confirm('¿Quitar este vínculo de consumo?')) return;
+    if (!(await confirmar('¿Quitar este vínculo de consumo?', { peligro: true, confirmarLabel: 'Quitar' }))) return;
     try {
       await deleteConsumoInsumoExamen(id);
       toast.success('Vínculo quitado');
@@ -453,17 +464,28 @@ const InventarioPage: React.FC = () => {
   };
 
   return (
-    <Box data-demo="page-lims-inventario" sx={{ p: 2, maxWidth: 1200 }}>
-      <Typography variant="h5" fontWeight={700} gutterBottom>
-        Inventario de laboratorio
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Reactivos e insumos por equipo. Un producto catalogado no implica existencia usable: el
-        stock se carga por lote. Los vínculos de consumo por ensayo (si existen) descuentan al
-        cargar el primer resultado.
-      </Typography>
+    <Box data-demo="page-lims-inventario" sx={{ maxWidth: 1200, minWidth: 0 }}>
+      <PageHeader
+        titulo="Inventario de laboratorio"
+        contexto={
+          <>
+            Reactivos e insumos por equipo. Un producto catalogado no implica existencia usable: el
+            stock se carga por lote. Los vínculos de consumo por ensayo (si existen) descuentan al
+            cargar el primer resultado.
+          </>
+        }
+      />
 
-      <Tabs value={tab} onChange={(_e, v) => setTab(v)} sx={{ mb: 2 }} variant="scrollable">
+      <Box sx={{ mb: 2, minWidth: 0, borderBottom: 1, borderColor: 'divider', pb: 0.75 }}>
+      <Tabs
+        value={tab}
+        onChange={(_e, v) => setTab(v)}
+        sx={limsPillTabsSx}
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
+        aria-label="Secciones de inventario"
+      >
         <Tab label="Reactivos" />
         <Tab label="Insumos" />
         <Tab label="Lotes" />
@@ -471,6 +493,7 @@ const InventarioPage: React.FC = () => {
         <Tab label="Movimientos" />
         <Tab label="Pedidos / alertas" />
       </Tabs>
+      </Box>
       {loading && <CircularProgress size={24} sx={{ mb: 2 }} />}
 
       {tab === 0 && (
@@ -658,6 +681,7 @@ const InventarioPage: React.FC = () => {
             </Stack>
           </Stack>
 
+          <TableContainer sx={inventarioTableWrapSx}>
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -746,6 +770,7 @@ const InventarioPage: React.FC = () => {
               )}
             </TableBody>
           </Table>
+          </TableContainer>
         </Box>
       )}
 
@@ -839,6 +864,7 @@ const InventarioPage: React.FC = () => {
             sx={{ mb: 1.5, minWidth: 240, maxWidth: 360 }}
             inputProps={{ 'aria-label': 'Buscar insumos' }}
           />
+          <TableContainer sx={inventarioTableWrapSx}>
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -882,6 +908,7 @@ const InventarioPage: React.FC = () => {
               ))}
             </TableBody>
           </Table>
+          </TableContainer>
         </Box>
       )}
 
@@ -969,6 +996,7 @@ const InventarioPage: React.FC = () => {
             sx={{ mb: 1.5, minWidth: 240, maxWidth: 360 }}
             inputProps={{ 'aria-label': 'Buscar lotes' }}
           />
+          <TableContainer sx={inventarioTableWrapSx}>
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -1010,6 +1038,7 @@ const InventarioPage: React.FC = () => {
               ))}
             </TableBody>
           </Table>
+          </TableContainer>
         </Box>
       )}
 
@@ -1112,6 +1141,7 @@ const InventarioPage: React.FC = () => {
             sx={{ mb: 1.5, minWidth: 240, maxWidth: 360 }}
             inputProps={{ 'aria-label': 'Buscar consumos por ensayo' }}
           />
+          <TableContainer sx={inventarioTableWrapSx}>
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -1152,6 +1182,7 @@ const InventarioPage: React.FC = () => {
               )}
             </TableBody>
           </Table>
+          </TableContainer>
         </Box>
       )}
 
@@ -1166,6 +1197,7 @@ const InventarioPage: React.FC = () => {
             sx={{ mb: 1.5, minWidth: 260, maxWidth: 400 }}
             inputProps={{ 'aria-label': 'Buscar movimientos' }}
           />
+          <TableContainer sx={inventarioTableWrapSx}>
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -1190,6 +1222,7 @@ const InventarioPage: React.FC = () => {
               ))}
             </TableBody>
           </Table>
+          </TableContainer>
         </Box>
       )}
 
@@ -1212,7 +1245,8 @@ const InventarioPage: React.FC = () => {
               Sin pedidos de reactivos.
             </Alert>
           ) : (
-            <Table size="small" sx={{ mb: 3 }}>
+            <TableContainer sx={{ ...inventarioTableWrapSx, mb: 3 }}>
+            <Table size="small">
               <TableHead>
                 <TableRow>
                   <TableCell>Reactivo</TableCell>
@@ -1238,6 +1272,7 @@ const InventarioPage: React.FC = () => {
                 ))}
               </TableBody>
             </Table>
+            </TableContainer>
           )}
 
           <Typography variant="subtitle1" fontWeight={600} gutterBottom>
@@ -1248,7 +1283,8 @@ const InventarioPage: React.FC = () => {
               Sin pedidos de insumos.
             </Alert>
           ) : (
-            <Table size="small" sx={{ mb: 3 }}>
+            <TableContainer sx={{ ...inventarioTableWrapSx, mb: 3 }}>
+            <Table size="small">
               <TableHead>
                 <TableRow>
                   <TableCell>Insumo</TableCell>
@@ -1272,6 +1308,7 @@ const InventarioPage: React.FC = () => {
                 ))}
               </TableBody>
             </Table>
+            </TableContainer>
           )}
 
           {alertas.bajo_minimo

@@ -22,6 +22,7 @@ import {
   type TipoEstudioSalaRow,
 } from '../services/pedidosEstudioApi';
 import { getSafeClinicalActionMessage } from '../utils/apiError';
+import PageHeader from '../components/common/PageHeader';
 import type { TipoEstudioComplementario } from '../types/estudios';
 
 const CatalogoAgendaEstudios: React.FC = () => {
@@ -66,21 +67,18 @@ const CatalogoAgendaEstudios: React.FC = () => {
 
   if (!puede) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Typography>No tenés permiso para editar este catálogo.</Typography>
       </Box>
     );
   }
 
   return (
-    <Box sx={{ p: 3, maxWidth: 900 }}>
-      <Typography variant="h5" gutterBottom>
-        Catálogo agenda de estudios
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Asociá qué estudios realiza cada médico y en qué salas se hacen. La bandeja de pedidos y el
-        alta de estudios usan este catálogo.
-      </Typography>
+    <Box sx={{ maxWidth: 900 }}>
+      <PageHeader
+        titulo="Catálogo agenda de estudios"
+        contexto="Asociá qué estudios realiza cada médico y en qué salas se hacen. La bandeja de pedidos y el alta de estudios usan este catálogo."
+      />
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
           {error}

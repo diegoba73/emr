@@ -89,7 +89,9 @@ import {
   Z_DIALOG_OVER_CLINICAL_DRAWER,
 } from '../../utils/layerZIndex';
 import { useSolicitudAnalisisSelection } from './SolicitudAnalisisPapelForm';
-import SolicitudAnalisisMaterialesForm from './SolicitudAnalisisMaterialesForm';
+import SolicitudAnalisisMaterialesForm, {
+  RESUMEN_SELECCION_RESERVA_SCROLL_PX,
+} from './SolicitudAnalisisMaterialesForm';
 import { type MicroPedidoItem } from './SolicitudMicrobiologiaForm';
 import { addLocalDays, formatFechaLocal, startOfLocalDay } from '../../utils/limsOrdenesFecha';
 import {
@@ -114,6 +116,7 @@ import {
   agruparParaPedidoCompleto,
   particionarSeleccionPorMateriales,
 } from '../../utils/limsParticionMateriales';
+import { avisar } from '../common/ConfirmDialog';
 
 export interface DraftMicroPayload {
   items: Array<{
@@ -459,7 +462,7 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
       const exam = examenes.find((e) => e.id === id);
       const msg = mensajeBloqueoExamen(exam?.codigo, restriccionesEnsayos);
       if (msg) {
-        window.alert(msg);
+        void avisar(msg, 'Estudio no disponible');
         return;
       }
       toggleExamen(id);
@@ -476,7 +479,7 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
       const panel = paneles.find((p) => p.id === id);
       const msg = mensajeBloqueoExamen(panel?.codigo, restriccionesEnsayos);
       if (msg) {
-        window.alert(msg);
+        void avisar(msg, 'Estudio no disponible');
         return;
       }
       togglePanel(id);
@@ -1163,6 +1166,11 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
           paper: {
             sx: {
               ...scrollableClinicalDialogPaperSx,
+              // En teléfono el diálogo entra completo en la ventana: la barra de acciones
+              // queda al pie del papel y nunca se superpone a los controles del contenido.
+              m: { xs: 1, sm: 4 },
+              width: { xs: 'calc(100% - 16px)', sm: '100%' },
+              maxHeight: { xs: 'calc(100% - 16px)', sm: scrollableClinicalDialogPaperSx.maxHeight },
               zIndex: Z_DIALOG_OVER_CLINICAL_DRAWER,
             },
           },
@@ -1177,7 +1185,17 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
                 ? 'Repetición / control (mismo día)'
                 : 'Nueva orden de laboratorio'}
         </DialogTitle>
-        <DialogContent dividers sx={{ ...scrollableClinicalDialogContentSx, px: 3, py: 2.5 }}>
+        <DialogContent
+          dividers
+          sx={{
+            ...scrollableClinicalDialogContentSx,
+            px: { xs: 2, sm: 3 },
+            py: 2.5,
+            // Al navegar con Tab, el control enfocado queda visible por encima del resumen sticky
+            // de la selección (chips hasta 88 px + título y espacios), no detrás de él.
+            scrollPaddingBottom: `${RESUMEN_SELECCION_RESERVA_SCROLL_PX}px`,
+          }}
+        >
           <Stack spacing={2.5} sx={{ mt: 0.5 }}>
             {error && <Alert severity="error">{error}</Alert>}
             {esOrigenCatalogoGuardia(origenInicial || origenManual) ? (
@@ -1536,7 +1554,7 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
             )}
           </Stack>
         </DialogContent>
-        <DialogActions sx={scrollableClinicalDialogActionsSx}>
+        <DialogActions sx={{ ...scrollableClinicalDialogActionsSx, px: { xs: 2, sm: 3 }, flexWrap: 'wrap', gap: 1 }}>
           <Button onClick={onClose} disabled={saving}>
             Cancelar
           </Button>

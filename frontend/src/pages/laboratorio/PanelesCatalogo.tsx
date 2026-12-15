@@ -39,6 +39,8 @@ import {
 } from '../../services/limsApi';
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../../utils/apiError';
 import { canAccessLimsCatalogos, canEditLimsCatalogos } from '../../utils/limsAccess';
+import PageHeader from '../../components/common/PageHeader';
+import { filterBarSx, tableSurfaceSx } from '../../components/common/pageLayoutSx';
 
 type FormState = {
   codigo: string;
@@ -207,35 +209,37 @@ const PanelesCatalogo: React.FC = () => {
 
   if (!allowed) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Typography>Sin acceso al módulo LIMS.</Typography>
       </Box>
     );
   }
 
   return (
-    <Box sx={{ p: 2 }}>
+    <Box>
       <Button size="small" onClick={() => navigate('/laboratorio/ordenes')} sx={{ mb: 1 }}>
         ← Órdenes LIMS
       </Button>
-      <Typography variant="h5" gutterBottom>
-        Paneles de examen
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Un panel agrupa analitos (ej. Hemograma = hematíes, Hb, Hto…; Ionograma = Na, K, Cl).
-        Al pedirlo en una orden se generan resultados para cada componente. El código NBU / U.B.
-        del panel es el de facturación del perfil; los componentes pueden tener NBU propio si se
-        piden sueltos.
-      </Typography>
+      <PageHeader
+        titulo="Paneles de examen"
+        contexto={
+          <>
+            Un panel agrupa analitos (ej. Hemograma = hematíes, Hb, Hto…; Ionograma = Na, K, Cl).
+            Al pedirlo en una orden se generan resultados para cada componente. El código NBU / U.B.
+            del panel es el de facturación del perfil; los componentes pueden tener NBU propio si se
+            piden sueltos.
+          </>
+        }
+      />
 
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2, alignItems: 'center' }}>
+      <Paper variant="outlined" sx={filterBarSx}>
         <TextField
           size="small"
           label="Buscar"
           value={search}
           onChange={(ev) => setSearch(ev.target.value)}
           placeholder="Código, NBU, nombre, componente…"
-          sx={{ minWidth: 280 }}
+          sx={{ minWidth: { xs: '100%', sm: 280 } }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -255,7 +259,7 @@ const PanelesCatalogo: React.FC = () => {
         <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
           {filtered.length} de {rows.length}
         </Typography>
-      </Box>
+      </Paper>
 
       {rows.length === 0 && !loading && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -265,7 +269,11 @@ const PanelesCatalogo: React.FC = () => {
         </Alert>
       )}
 
-      <TableContainer component={Paper} variant="outlined">
+      <TableContainer
+        component={Paper}
+        variant="outlined"
+        sx={{ ...tableSurfaceSx, overflow: 'auto', maxHeight: { md: 'calc(100vh - 280px)' } }}
+      >
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>

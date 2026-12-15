@@ -1,40 +1,54 @@
 /**
- * Noticias / avisos en la pantalla de inicio (post-login).
- * Mantener alineado con frontend/src/data/announcements.ts.
+ * Novedades del home móvil — lectura desde `/api/novedades/` (ABM web solo admin).
  */
+import { api } from './api';
 
 export type AnnouncementAudience = 'staff' | 'paciente' | 'all';
 
 export interface Announcement {
-  id: string;
+  id: string | number;
   title: string;
   body: string;
-  /** ISO date (AAAA-MM-DD), solo informativa en UI. */
-  date?: string;
+  date?: string | null;
   active: boolean;
   audiences?: AnnouncementAudience[];
 }
 
-/** Fuente editable de anuncios del home. */
-export const ANNOUNCEMENTS: Announcement[] = [
-  {
-    id: 'welcome-portal',
-    title: 'Novedades del sistema',
-    body: 'Desde aquí verás avisos institucionales y cambios operativos. Secretaría puede pedir actualizar este listado cuando haya comunicaciones nuevas.',
-    date: '2026-11-22',
-    active: true,
-    audiences: ['staff'],
-  },
-];
+type NovedadApi = {
+  id: number;
+  titulo: string;
+  cuerpo: string;
+  fecha?: string | null;
+  activo: boolean;
+  audiencia: AnnouncementAudience;
+};
 
-export function getActiveAnnouncements(
+function unwrapList(data: unknown): NovedadApi[] {
+  if (Array.isArray(data)) return data as NovedadApi[];
+  if (data && typeof data === 'object' && Array.isArray((data as { results?: unknown }).results)) {
+    return (data as { results: NovedadApi[] }).results;
+  }
+  return [];
+}
+
+export async function fetchActiveAnnouncements(
   audience: AnnouncementAudience = 'all',
+): Promise<Announcement[]> {
+  const audiencia = audience === 'paciente' ? 'paciente' : 'staff';
+  const data = await api<unknown>(`/novedades/?audiencia=${audiencia}&activas=1`);
+  return unwrapList(data).map((n) => ({
+    id: n.id,
+    title: n.titulo,
+    body: n.cuerpo,
+    date: n.fecha,
+    active: n.activo,
+    audiences: [n.audiencia],
+  }));
+}
+
+/** @deprecated Usar fetchActiveAnnouncements. */
+export function getActiveAnnouncements(
+  _audience: AnnouncementAudience = 'all',
 ): Announcement[] {
-  return ANNOUNCEMENTS.filter((item) => {
-    if (!item.active) return false;
-    const targets = item.audiences?.length ? item.audiences : (['all'] as AnnouncementAudience[]);
-    if (targets.includes('all')) return true;
-    if (audience === 'all') return true;
-    return targets.includes(audience);
-  });
+  return [];
 }

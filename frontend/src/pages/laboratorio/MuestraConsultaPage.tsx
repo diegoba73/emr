@@ -25,6 +25,8 @@ import type { EstudioMicrobiologia, MuestraLookupLims } from '../../types/lims';
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../../utils/apiError';
 import { canAccessLimsModule } from '../../utils/limsAccess';
 import { formatFechaHoraDisplay } from '../../utils/dateFieldFormat';
+import PageHeader from '../../components/common/PageHeader';
+import { sectionSx } from '../../components/common/pageLayoutSx';
 
 const formatFecha = (iso?: string | null) => {
   if (!iso) return '—';
@@ -72,23 +74,25 @@ const MuestraConsultaPage: React.FC = () => {
 
   if (!allowed) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Typography>No tiene permisos para consultar muestras.</Typography>
       </Box>
     );
   }
 
   return (
-    <Box sx={{ p: 2, maxWidth: 900, mx: 'auto' }} data-demo="page-muestras">
-      <Typography variant="h5" gutterBottom>
-        Consulta de muestra
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Escanee el código <strong>LAB-…</strong> (tubo con sufijo <strong>-nn</strong>, o protocolo de
-        microbiología). El sistema resuelve si es lab clínico o cultivo.
-      </Typography>
+    <Box sx={{ maxWidth: 900, mx: 'auto' }} data-demo="page-muestras">
+      <PageHeader
+        titulo="Consulta de muestra"
+        contexto={
+          <>
+            Escanee el código <strong>LAB-…</strong> (tubo con sufijo <strong>-nn</strong>, o protocolo de
+            microbiología). El sistema resuelve si es lab clínico o cultivo.
+          </>
+        }
+      />
 
-      <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
+      <Paper variant="outlined" sx={sectionSx}>
         <BarcodeScanInput
           label="Código de barras"
           onScan={handleScan}
@@ -103,7 +107,7 @@ const MuestraConsultaPage: React.FC = () => {
       </Paper>
 
       {estudio && (
-        <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
+        <Paper variant="outlined" sx={sectionSx}>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mb: 2 }}>
             <Typography variant="h6">{estudio.codigo_barra || estudio.numero}</Typography>
             <EstudioMicrobiologiaEstadoBadge estado={estudio.estado} />
@@ -146,7 +150,7 @@ const MuestraConsultaPage: React.FC = () => {
       )}
 
       {muestra && (
-        <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
+        <Paper variant="outlined" sx={sectionSx}>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mb: 2 }}>
             <Typography variant="h6">{muestra.codigo_barra}</Typography>
             <MuestraEstadoBadge estado={muestra.estado} />
@@ -190,11 +194,11 @@ const MuestraConsultaPage: React.FC = () => {
       )}
 
       {muestra && (muestra.eventos?.length ?? 0) > 0 && (
-        <Paper variant="outlined" sx={{ p: 2 }}>
+        <Paper variant="outlined" sx={{ ...sectionSx, mb: 0 }}>
           <Typography variant="subtitle1" gutterBottom>
             Historial de custodia
           </Typography>
-          <TableContainer>
+          <TableContainer sx={{ overflowX: 'auto' }}>
             <Table size="small">
               <TableHead>
                 <TableRow>

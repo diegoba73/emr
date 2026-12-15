@@ -1,8 +1,9 @@
-# DOC_PROTOCOLO_TRABAJO_ASISTENTE — Cómo trabajar con el asistente (SYNESIS A+D)
+# DOC_PROTOCOLO_TRABAJO_ASISTENTE — Cómo trabajar con el asistente (Codex)
 
-**Versión:** 1.0 — 21 de junio de 2026  
+**Versión:** 2.0 — 13 de diciembre de 2026
+
 **Alcance:** Guía práctica para el **usuario responsable del repo** al pedir diseño, tickets de implementación, revisión de diffs y reportes de avance.  
-**No sustituye:** `DOC_TRABAJO_SYNESIS_CURSOR_CODEX.md` (flujo SYNESIS ↔ Cursor ↔ Codex); lo complementa desde el lado del pedido y la validación humana.
+**No sustituye:** `DOC_TRABAJO_SYNESIS_CURSOR_CODEX.md` (flujo Codex ↔ Claude Code); lo complementa desde el lado del pedido y la validación humana.
 
 **Audiencia:** Diego (owner), cualquier colaborador que coordine cambios clínicos/LIMS con IA.
 
@@ -10,7 +11,7 @@
 
 ## Propósito
 
-Unificar **cómo pedir**, **cómo revisar** y **cuándo avanzar** para que cada interacción con el asistente arquitecto produzca entregables accionables: diseño acotado, prompt listo para Cursor/Codex, checklist verificable y criterio explícito de go/no-go.
+Unificar **cómo pedir**, **cómo revisar** y **cuándo avanzar** para que cada interacción con Codex como responsable de ingeniería produzca entregables accionables: diseño acotado, prompt listo para Claude Code/Codex, checklist verificable y criterio explícito de go/no-go.
 
 ---
 
@@ -19,11 +20,11 @@ Unificar **cómo pedir**, **cómo revisar** y **cuándo avanzar** para que cada 
 | Documento | Cuándo usarlo |
 |-----------|---------------|
 | `REGLAS_INDICE.md` | **Índice rector** de reglas (dónde están y quién gana). No duplicar jerarquías. |
-| `DOC_TRABAJO_SYNESIS_CURSOR_CODEX.md` | Flujo oficial, roles, plantillas Cursor/Codex |
+| `DOC_TRABAJO_SYNESIS_CURSOR_CODEX.md` | Flujo oficial, roles, plantillas Claude Code/Codex |
 | `DOC_MAPA_SISTEMA.md` | Visión de conjunto del sistema |
 | `checklists/pre-commit-emr-lims.md` | Antes de commit (dominio clínico/LIMS) |
 | `DOC_ESTADO_ACTUAL_VERIFICADO.md` | Qué está probado en local/CI hoy |
-| `prompts/prompt-maestro-cursor.md` | Referencia legacy para Cursor (alinear con SoT) |
+| `prompts/prompt-maestro-cursor.md` | Guía de implementación de Claude Code |
 
 **SoT canónica:** `docs_synesis/REGLAS_INDICE.md`. Precedencia y lista de archivos ahí; no repetirlas en este protocolo.
 
@@ -32,11 +33,10 @@ Unificar **cómo pedir**, **cómo revisar** y **cuándo avanzar** para que cada 
 ## Flujo resumido
 
 ```text
-Usuario pide → Asistente diseña (arquitectura + ticket) → Cursor implementa
-→ Codex audita (si hubo código) → Usuario revisa diff + checklist → prueba manual → commit
+Codex diseña → Claude Code implementa → Codex verifica → Claude Code corrige si corresponde → Codex revalida → usuario prueba y autoriza el commit
 ```
 
-Regla de oro: **una sola herramienta escribe en el working tree a la vez** (Cursor *o* Codex, nunca en paralelo).
+Regla de oro: **una sola herramienta escribe en el working tree a la vez** (Claude Code *o* Codex, nunca en paralelo).
 
 ---
 
@@ -57,23 +57,23 @@ Usá este formato cuando necesitás **decidir antes de codificar** (nuevo módul
 (Seguridad, plazos, no migraciones, no tocar X, frontend en otro repo, etc.)
 
 ## SoT ya consultadas (opcional)
-(Qué leíste vos; el asistente igual contrastará con docs_synesis/)
+(Qué leíste vos; Codex contrastará con docs_synesis/)
 
 ## Preguntas concretas
 1. ...
 2. ...
 
 ## Formato de respuesta deseado
-( ej. "opciones A/B con trade-offs", "diagrama de estados", "solo alcance para ticket Cursor" )
+( ej. "opciones A/B con trade-offs", "diagrama de estados", "solo alcance para ticket Claude Code" )
 ```
 
-### Qué debe devolver el asistente
+### Qué debe devolver Codex
 
 1. **Alcance acotado** — qué entra y qué queda fuera.
 2. **Impacto** — modelos, endpoints, permisos, auditoría, frontend, tests.
 3. **Riesgos** — referencia a `DOC_RIESGOS_DEUDA_TECNICA.md` si aplica.
 4. **Recomendación** — una opción preferida con justificación breve.
-5. **Siguiente paso** — ticket Cursor listo para copiar *o* lista de dudas bloqueantes.
+5. **Siguiente paso** — ticket Claude Code listo para implementar *o* lista de dudas bloqueantes.
 
 ### Pedidos que funcionan bien
 
@@ -89,30 +89,30 @@ Usá este formato cuando necesitás **decidir antes de codificar** (nuevo módul
 
 ---
 
-## 2. Cómo pedir ticket Cursor / Codex
+## 2. Cómo pedir ticket Claude Code / Codex
 
-Un **ticket** es el prompt completo que copiás a Cursor (implementación) o Codex (auditoría). El asistente lo genera a partir de arquitectura aprobada o de un pedido acotado directo.
+Codex prepara el ticket, lo entrega a Claude Code y revisa el resultado sin que Diego deba copiar mensajes entre herramientas. Las plantillas sirven también para pedidos manuales. La revisión técnica es parte de la entrega.
 
-### Cuándo pedir ticket Cursor
+### Cuándo pedir ticket Claude Code
 
 - Ya hay objetivo claro y alcance acordado.
 - Las SoT relevantes están identificadas.
 - Sabés qué archivos/módulos pueden tocarse.
 
 **Frase tipo:**  
-*"Generá ticket Cursor para [objetivo]. Alcance: [apps/archivos]. No tocar: [lista]. Tests mínimos: [módulo]."*
+*"Generá ticket Claude Code para [objetivo]. Alcance: [apps/archivos]. No tocar: [lista]. Tests mínimos: [módulo]."*
 
 ### Cuándo pedir ticket Codex
 
-- Cursor terminó y hay diff para revisar.
+- Claude Code terminó y hay diff para revisar.
 - Querés auditoría **solo lectura** antes de merge/commit.
 
 **Frase tipo:**  
 *"Generá ticket Codex para auditar el diff de [rama/archivos]. Enfocá permisos y auditoría LIMS."*
 
-### Estructura obligatoria del ticket (Cursor)
+### Estructura obligatoria del ticket (Claude Code)
 
-El asistente debe incluir estos apartados (detalle en `DOC_TRABAJO_SYNESIS_CURSOR_CODEX.md`):
+Codex debe incluir estos apartados (detalle en `DOC_TRABAJO_SYNESIS_CURSOR_CODEX.md`):
 
 | Apartado | Contenido |
 |----------|-----------|
@@ -138,14 +138,15 @@ El asistente debe incluir estos apartados (detalle en `DOC_TRABAJO_SYNESIS_CURSO
 | Clasificación | Crítico / Importante / Mejora / Sin problema |
 | Salida | Informe estructurado; sin parches no autorizados |
 
-### Coordinación Cursor ↔ Codex
+### Coordinación Claude Code ↔ Codex
 
-Antes de lanzar Codex: confirmar que **Cursor no está editando**.  
+Antes de la revisión de Codex, confirmar que **Claude Code terminó de editar**.
+
 Si Codex debe corregir: autorización **por escrito** del usuario + alcance mínimo de archivos.
 
 ---
 
-## 3. Cómo revisar respuestas de Cursor
+## 3. Cómo revisar respuestas de Claude Code
 
 No aceptes un diff por el resumen del chat. Revisá en este orden:
 
@@ -182,9 +183,9 @@ No aceptes un diff por el resumen del chat. Revisá en este orden:
 | Doc `docs_synesis/` desactualizada sin que el código cambió | Pedir alinear o revertir doc |
 | Tests no corridos en cambio de permisos/estados | Exigir pytest mínimo |
 
-### 3.5 Después de Cursor: Codex
+### 3.5 Después de Claude Code: Codex
 
-Para cambios en backend, frontend, migraciones o permisos, pedir **auditoría Codex** antes del commit. El asistente valida el informe Codex contra SoT.
+Para cambios en backend, frontend, migraciones o permisos, Codex audita el diff antes del commit, comprueba la evidencia contra las fuentes canónicas y deriva las correcciones a Claude Code.
 
 ---
 
@@ -192,7 +193,7 @@ Para cambios en backend, frontend, migraciones o permisos, pedir **auditoría Co
 
 Usá checklists **copiables** en el chat, en la descripción del PR o en notas de sesión. Marcá `[x]` solo con evidencia (comando ejecutado, captura, diff visto).
 
-### 4.1 Pre-implementación (usuario + asistente)
+### 4.1 Pre-implementación (usuario + Codex)
 
 ```markdown
 ## Checklist — Pre-implementación
@@ -203,7 +204,7 @@ Usá checklists **copiables** en el chat, en la descripción del PR o en notas d
 - [ ] SoT identificadas: DOC_REGLAS / DOC_MODELOS / DOC_API / DOC_PERMISOS / DOC_FLUJOS_*
 - [ ] Criterios de aceptación numerados (≥3 si el cambio es funcional)
 - [ ] Riesgos conocidos (DOC_RIESGOS o nuevos anotados)
-- [ ] Ticket Cursor generado y revisado
+- [ ] Ticket Claude Code generado y revisado
 - [ ] git status limpio o cambios previos entendidos
 - [ ] Confirmado: Codex NO editará en paralelo
 - [ ] Sin PHI ni secretos en el prompt
@@ -322,7 +323,7 @@ bash scripts/checkpoint.sh listar       # listado de tags
 - Si aún no existen tags `checkpoint-*`, decirlo con claridad (puede haber otros tags ajenos).
 - `volver` advierte si hay riesgo de perder cambios no guardados en otro commit.
 
-### 5.8 Qué reportar al asistente
+### 5.8 Qué debe reportar Claude Code a Codex
 
 Copiar en el reporte de avance:
 
@@ -369,7 +370,7 @@ Salvo ticket explícito que las incluya en **alcance permitido**:
 
 | Prohibido | Motivo |
 |-----------|--------|
-| Cursor y Codex editando el mismo árbol a la vez | Conflictos / pérdida de control |
+| Claude Code y Codex editando el mismo árbol a la vez | Conflictos / pérdida de control |
 | Codex implementando sin informe previo + autorización | Segundo implementador sin control |
 | Commit sin pedido explícito del usuario | Protocolo git del proyecto |
 
@@ -387,7 +388,7 @@ Pedir arquitectura + auditoría obligatoria si se toca:
 
 SoT: `reglas/produccion-servidor.md` → **Compatibilidad con órdenes y exámenes ya existentes** y **Avisos obligatorios antes de rebuild / recreate**.
 
-Antes de implementar (y otra vez antes de sugerir deploy), el asistente debe preguntarse: *¿esto puede romper o cambiar el comportamiento de una orden/examen que ya existe en prod?*
+Antes de implementar (y otra vez antes de sugerir deploy), Codex debe evaluar: *¿esto puede romper o cambiar el comportamiento de una orden/examen que ya existe en prod?*
 
 Antes de proponer `build --no-cache`, recreate de nginx/backend o downtime: **avisar tiempo estimado + si el sistema sigue usable**, y esperar OK explícito (salvo pedido explícito del usuario en ese mensaje).
 
@@ -425,14 +426,14 @@ Cualquiera de estas condiciones **bloquea** merge/commit:
 
 | # | Condición | Acción |
 |---|-----------|--------|
-| N1 | Hallazgo Codex **Crítico** sin resolver | Ticket correctivo Cursor o Codex autorizado |
+| N1 | Hallazgo Codex **Crítico** sin resolver | Ticket correctivo Claude Code o Codex autorizado |
 | N2 | Permisos relajados o acceso cruzado entre pacientes/órdenes | Revertir o rediseñar |
 | N3 | PHI o secretos en diff, logs o tests | Eliminar y rotar secretos si aplica |
 | N4 | Migración no aprobada o destructiva sin plan | Revertir migración del diff |
 | N5 | Estados terminales violados (`VALIDADO`, `INFORMADO`, `CANCELADO`, …) | Corregir lógica |
 | N6 | Alcance del ticket excedido sin acuerdo | Revertir archivos fuera de alcance |
 | N7 | Tests de permisos/estados omitidos sin justificación | Exigir pytest |
-| N8 | Conflicto doc ↔ código no discutido | Reportar al asistente; no "arreglar en silencio" |
+| N8 | Conflicto doc ↔ código no discutido | Informar a Codex y a Diego, no "arreglar en silencio" |
 
 ### 7.3 Go condicional — avanzar con deuda documentada
 
@@ -448,7 +449,7 @@ Registrar en el reporte de avance (sección **Deuda / seguimiento**).
 
 ## 8. Plantilla para reportar avances
 
-Copiar al cerrar una sesión o al pedir revisión al asistente.
+Copiar al cerrar una sesión o al pedir revisión a Codex.
 
 ```markdown
 # Reporte de avance — [ID o título corto]
@@ -510,7 +511,7 @@ Copiar al cerrar una sesión o al pedir revisión al asistente.
 
 - ...
 
-## Decisiones pendientes (necesito del asistente o mía)
+## Decisiones pendientes de Codex o Diego
 
 1. ...
 
@@ -526,9 +527,9 @@ Copiar al cerrar una sesión o al pedir revisión al asistente.
 | Intención | Ejemplo |
 |-----------|---------|
 | Arquitectura | "Diseñá opciones para X; no generes ticket todavía." |
-| Ticket Cursor | "Con la opción B aprobada, generá ticket Cursor completo." |
+| Ticket Claude Code | "Con la opción B aprobada, generá ticket Claude Code completo." |
 | Ticket Codex | "Auditoría Codex del diff actual; foco permisos LIMS." |
-| Revisión | "Cursor terminó — guiame la revisión del diff según sección 3." |
+| Revisión | "Claude Code terminó — guiame la revisión del diff según sección 3." |
 | Go/no-go | "Con este diff y pytest OK, ¿go o no-go para commit?" |
 | Avance | "Armá reporte de avance con la plantilla sección 8." |
 | Checkpoint | "checkpoint" (dispara `scripts/checkpoint.sh`) |
@@ -540,12 +541,12 @@ Copiar al cerrar una sesión o al pedir revisión al asistente.
 | Paso | Quién | Entregable |
 |------|-------|------------|
 | Pedir diseño | Usuario | Plantilla §1 |
-| Ticket | Asistente | Prompt Cursor/Codex §2 |
-| Implementar | Cursor | Diff + tests + resumen |
+| Diseño y ticket | Codex | Arquitectura y alcance §2 |
+| Implementar | Claude Code | Diff + tests + resumen |
 | Auditar | Codex | Informe severidades |
 | Revisar | Usuario | Checklists §4 |
-| Validar | Usuario | Prueba manual + comandos §5 |
-| Decidir | Usuario + asistente | Go/no-go §7 |
+| Validar | Codex y usuario | Codex ejecuta controles §5 y Diego valida el flujo funcional |
+| Decidir | Usuario + Codex | Go/no-go §7 |
 | Commit | Usuario (explícito) | Checklist pre-commit |
 
 **Precedencia de reglas:** `REGLAS_INDICE.md`. No violar PHI, mezclar bases locales ni tocar la otra app del servidor (`reglas/entorno-local.md`, `reglas/produccion-servidor.md`). Si el pedido contradice eso, alternativa segura o confirmación explícita.

@@ -21,7 +21,6 @@ import {
   TableHead,
   TableRow,
   TextField,
-  Typography,
 } from '@mui/material';
 import { Add, Clear, Visibility } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
@@ -64,6 +63,8 @@ import {
 } from '../utils/programacionTurnosRows';
 import { canCreateTurno } from '../utils/turnoPermissions';
 import { formatFechaHoraDisplay } from '../utils/dateFieldFormat';
+import PageHeader from '../components/common/PageHeader';
+import { sectionSx } from '../components/common/pageLayoutSx';
 
 type TurnosPagePayload = Turno[] | { results?: Turno[]; next?: string | null };
 
@@ -270,21 +271,18 @@ const EstudiosComplementarios: React.FC = () => {
 
   if (!canAccessEstudiosModule(currentUser)) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Alert severity="warning">No tiene acceso a {MODULO_ESTUDIOS_LABEL.toLowerCase()}.</Alert>
       </Box>
     );
   }
 
   return (
-    <Box data-demo="page-estudios" sx={{ p: 3 }} className="fade-in">
-      <Typography variant="h4" sx={{ fontWeight: 600, mb: 1 }}>
-        {tituloModulo}
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        Lista de consultas, estudios, procedimientos y cirugías con turno. Usá el calendario para la
-        vista visual.
-      </Typography>
+    <Box data-demo="page-estudios" className="fade-in">
+      <PageHeader
+        titulo={tituloModulo}
+        contexto="Lista de consultas, estudios, procedimientos y cirugías con turno. Usá el calendario para la vista visual."
+      />
 
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
@@ -292,7 +290,7 @@ const EstudiosComplementarios: React.FC = () => {
         </Alert>
       )}
 
-      <Paper sx={{ p: 2, mb: 2 }}>
+      <Paper variant="outlined" sx={sectionSx}>
         {mostrarBandejas && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
             {BANDEJA_OPTIONS.map((opt) => {
@@ -413,7 +411,7 @@ const EstudiosComplementarios: React.FC = () => {
         <Alert severity="info">No hay ítems para los filtros seleccionados.</Alert>
       ) : (
         <TableContainer component={Paper}>
-          <Table size="small">
+          <Table size="small" sx={{ minWidth: 760 }}>
             <TableHead>
               <TableRow>
                 <TableCell>Fecha / hora</TableCell>

@@ -27,6 +27,7 @@ import { listTiposEstudioComplementario } from '../services/estudiosComplementar
 import { getSlotsMedico, type SlotMedico } from '../services/agendaMedica';
 import { apiClient } from '../services/apiClient';
 import { getSafeClinicalActionMessage } from '../utils/apiError';
+import PageHeader from '../components/common/PageHeader';
 import { formatFechaHoraDisplay, formatHoraDisplay } from '../utils/dateFieldFormat';
 import type { TipoEstudioComplementario } from '../types/estudios';
 
@@ -179,21 +180,18 @@ const PedidosEstudioBandeja: React.FC = () => {
 
   if (!puede) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Typography>No tenés permiso para gestionar pedidos de estudio.</Typography>
       </Box>
     );
   }
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Typography variant="h5" gutterBottom>
-        Pedidos de estudio (app / portal)
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        El paciente subió la foto del pedido. Tipificá, elegí médico y horario; el turno queda
-        reservado para que el paciente confirme o reprograme.
-      </Typography>
+    <Box>
+      <PageHeader
+        titulo="Pedidos de estudio (app / portal)"
+        contexto="El paciente subió la foto del pedido. Tipificá, elegí médico y horario; el turno queda reservado para que el paciente confirme o reprograme."
+      />
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
           {error}

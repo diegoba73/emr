@@ -13,7 +13,9 @@ import {
   IconButton,
   Stack,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import { Close } from '@mui/icons-material';
 import { pacientesService } from '../services/pacientes';
 import type { Paciente } from '../types';
@@ -107,6 +109,9 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
   initialValues,
 }) => {
   const [values, setValues] = useState<PacienteDemographicsFormValues>(emptyPacienteFormValues());
+  const theme = useTheme();
+  // Teléfono: diálogo a pantalla completa con acciones fijas abajo (siempre visibles).
+  const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [loadingDetails, setLoadingDetails] = useState(false);
@@ -268,16 +273,26 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
   const title = mode === 'create' ? 'Nuevo Paciente' : 'Editar Paciente';
 
   return (
-    <Dialog open={open} onClose={saving ? undefined : onClose} maxWidth="md" fullWidth>
-      <DialogTitle>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Typography variant="h6">{title}</Typography>
-          <IconButton onClick={onClose} disabled={saving} sx={{ color: 'grey.500' }}>
+    <Dialog
+      open={open}
+      onClose={saving ? undefined : onClose}
+      maxWidth="md"
+      fullWidth
+      fullScreen={isPhone}
+      scroll="paper"
+      aria-labelledby="paciente-form-dialog-title"
+    >
+      <DialogTitle id="paciente-form-dialog-title" component="div" sx={{ borderBottom: 1, borderColor: 'divider' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+          <Typography component="h2" sx={{ fontSize: '1.125rem', fontWeight: 600 }}>
+            {title}
+          </Typography>
+          <IconButton onClick={onClose} disabled={saving} aria-label="Cerrar" sx={{ color: 'text.secondary' }}>
             <Close />
           </IconButton>
         </Box>
       </DialogTitle>
-      <DialogContent>
+      <DialogContent sx={{ pt: '16px !important' }}>
         {error && (
           <Alert severity="error" sx={{ mb: 2 }}>
             {error}
@@ -361,8 +376,15 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
           </>
         )}
       </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose} disabled={saving}>
+      <DialogActions
+        sx={{
+          borderTop: 1,
+          borderColor: 'divider',
+          flexWrap: 'wrap',
+          '& > .MuiButton-root': { flex: { xs: '1 1 140px', sm: '0 0 auto' } },
+        }}
+      >
+        <Button onClick={onClose} disabled={saving} variant="outlined">
           Cancelar
         </Button>
         <Button

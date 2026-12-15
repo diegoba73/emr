@@ -59,9 +59,10 @@ const ObraSocialSelect: React.FC<ObraSocialSelectProps> = ({
 
   return (
     <FormControl fullWidth={fullWidth} required={required} error={error} size={size} disabled={disabled || loading}>
-      <InputLabel>{required ? `${label} *` : label}</InputLabel>
+      {/* FormControl `required` ya agrega el asterisco al label y al notch (evita «Obra social * *»). */}
+      <InputLabel>{label}</InputLabel>
       <Select
-        label={required ? `${label} *` : label}
+        label={label}
         value={selectValue}
         onChange={(e) => onChange(String(e.target.value))}
       >

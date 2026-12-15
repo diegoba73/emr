@@ -17,10 +17,13 @@ import {
   Typography,
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
-import { Add } from '@mui/icons-material';
+import { Add, SearchOutlined } from '@mui/icons-material';
 import { useData } from '../contexts/DataContext';
 import OrdenesLimsTabla from '../components/lims/OrdenesLimsTabla';
 import NuevaOrdenLimsDialog from '../components/lims/NuevaOrdenLimsDialog';
+import PageHeader from '../components/common/PageHeader';
+import { surfaceSx, tableSurfaceSx } from '../components/common/pageLayoutSx';
+import { limsPillTabsSx } from '../components/lims/limsListadoSx';
 import { listSolicitudesExamen } from '../services/limsApi';
 import { listEstudiosMicrobiologia } from '../services/limsMicroApi';
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../utils/apiError';
@@ -50,6 +53,9 @@ import {
 import { isPacienteRole } from '../utils/navLabels';
 
 const DIAS_PESTANAS_INICIAL = 7;
+const BUSQUEDA_TAB = '__busqueda__';
+
+type ModoLista = 'dia' | 'busqueda';
 
 function fechaLocalIso(iso?: string | null): string | null {
   if (!iso) return null;
@@ -72,6 +78,7 @@ const Solicitudes: React.FC = () => {
   const [busquedaDebounced, setBusquedaDebounced] = useState('');
   const [diaSeleccionado, setDiaSeleccionado] = useState(() => startOfLocalDay());
   const [diasPestanas, setDiasPestanas] = useState(DIAS_PESTANAS_INICIAL);
+  const [modoLista, setModoLista] = useState<ModoLista>('dia');
   const [nuevoPedidoOpen, setNuevoPedidoOpen] = useState(false);
 
   const allowed = canAccessAnalisisClinicoLab(currentUser);
@@ -83,8 +90,11 @@ const Solicitudes: React.FC = () => {
   const loadGen = useRef(0);
 
   const fechaApi = formatFechaLocal(diaSeleccionado);
-  const buscarLibre = busquedaDebounced.trim().length > 0;
+  const modoBusqueda = modoLista === 'busqueda';
+  const qBusqueda = busquedaDebounced.trim();
+  const hayBusquedaTexto = qBusqueda.length > 0;
   const diasTabs = useMemo(() => buildDiasLaboratorio(diasPestanas), [diasPestanas]);
+  const tabValue = modoBusqueda ? BUSQUEDA_TAB : fechaApi;
 
   useEffect(() => {
     const timer = window.setTimeout(() => setBusquedaDebounced(busqueda), 400);
@@ -102,13 +112,18 @@ const Solicitudes: React.FC = () => {
 
     const labParams: Parameters<typeof listSolicitudesExamen>[0] = {};
     if (filtroEstado) labParams.estado = filtroEstado;
-    if (buscarLibre) {
-      labParams.search = busquedaDebounced.trim();
+    if (modoBusqueda) {
+      if (hayBusquedaTexto) {
+        labParams.search = qBusqueda;
+      } else if (!filtroEstado) {
+        // Solapa Búsqueda sin texto: órdenes abiertas (como Órdenes LIMS).
+        labParams.cola = 'abiertas';
+      }
     } else {
       labParams.fecha = fechaApi;
+      if (hayBusquedaTexto) labParams.search = qBusqueda;
     }
 
-    const microSearch = busquedaDebounced.trim();
     const microEstados = estadosMicroDesdeFiltroLab(filtroEstado);
 
     const labsPromise =
@@ -124,10 +139,18 @@ const Solicitudes: React.FC = () => {
               estados.map((estado) =>
                 listEstudiosMicrobiologia({
                   ...(estado ? { estado } : {}),
-                  // Sin búsqueda libre filtramos el día en el servidor: el listado
-                  // va ordenado por número ascendente y, si se trae "todo", el tope
-                  // de páginas corta los estudios recientes (p. ej. finalizados de hoy).
-                  ...(microSearch ? { search: microSearch } : { fecha: fechaApi }),
+                  ...(modoBusqueda
+                    ? hayBusquedaTexto
+                      ? { search: qBusqueda }
+                      : filtroEstado
+                        ? {}
+                        : { cola: 'abiertas' }
+                    : {
+                        // Por día: el listado va ordenado por número; filtrar fecha en
+                        // servidor evita que el tope de páginas corte estudios recientes.
+                        fecha: fechaApi,
+                        ...(hayBusquedaTexto ? { search: qBusqueda } : {}),
+                      }),
                 })
               )
             );
@@ -175,16 +198,24 @@ const Solicitudes: React.FC = () => {
 
     if (gen !== loadGen.current) return;
 
-    const microFiltrados = buscarLibre
-      ? micros
-      : micros.filter((e) => fechaLocalIso(e.fecha_inicio || e.created_at) === fechaApi);
+    let microFiltrados = micros;
+    if (modoBusqueda && !hayBusquedaTexto && !filtroEstado) {
+      // Cola abiertas: excluir cerrados/cancelados en micro.
+      microFiltrados = micros.filter(
+        (e) => !['VALIDADO', 'INFORMADO', 'CANCELADO'].includes(e.estado)
+      );
+    } else if (!modoBusqueda) {
+      microFiltrados = micros.filter(
+        (e) => fechaLocalIso(e.fecha_inicio || e.created_at) === fechaApi
+      );
+    }
 
-    setRows(
-      sortPedidosPorNumero([
-        ...labs.map(mapLabToPendiente),
-        ...microFiltrados.map(mapMicroToPendiente),
-      ])
-    );
+    let labRows = labs.map(mapLabToPendiente);
+    if (modoBusqueda && !hayBusquedaTexto && !filtroEstado) {
+      labRows = labRows.filter((r) => r.estado !== 'FINALIZADO' && r.estado !== 'CANCELADO');
+    }
+
+    setRows(sortPedidosPorNumero([...labRows, ...microFiltrados.map(mapMicroToPendiente)]));
     if (labError) setError(labError);
     else if (microError) setError(microError);
   }, [
@@ -192,8 +223,9 @@ const Solicitudes: React.FC = () => {
     puedeVerMicro,
     filtroEstado,
     filtroTipo,
-    busquedaDebounced,
-    buscarLibre,
+    qBusqueda,
+    hayBusquedaTexto,
+    modoBusqueda,
     fechaApi,
   ]);
 
@@ -228,13 +260,19 @@ const Solicitudes: React.FC = () => {
     return { counts, lab, micro };
   }, [rows]);
 
-  const handleCambioDia = (iso: string) => {
-    setDiaSeleccionado(parseFechaLocal(iso));
+  const handleTabChange = (_: React.SyntheticEvent, v: string) => {
+    if (v === BUSQUEDA_TAB) {
+      setModoLista('busqueda');
+      return;
+    }
+    setModoLista('dia');
+    setDiaSeleccionado(parseFechaLocal(v));
   };
 
   const handleFechaManual = (iso: string) => {
     if (!iso) return;
     const d = parseFechaLocal(iso);
+    setModoLista('dia');
     setDiaSeleccionado(d);
     setDiasPestanas((n) => diasVisiblesParaIncluir(d, n));
   };
@@ -251,10 +289,16 @@ const Solicitudes: React.FC = () => {
   const pageDescription = esPaciente
     ? 'Pedidos de laboratorio realizados desde consultas y sus resultados, separados por día de solicitud.'
     : modoEntrega
-      ? `Informes de laboratorio validados para enviar o descargar en PDF · ${labelDiaOrden(diaSeleccionado)}.`
-      : buscarLibre
-        ? 'Búsqueda en todos los días (ignora el filtro por fecha).'
-        : `Lab. Clínico y Microbiología solicitados el ${labelDiaOrden(diaSeleccionado)}.`;
+      ? `Informes de laboratorio validados para enviar o descargar en PDF · ${
+          modoBusqueda ? 'Búsqueda' : labelDiaOrden(diaSeleccionado)
+        }.`
+      : modoBusqueda && hayBusquedaTexto
+        ? `Búsqueda global por «${qBusqueda}» (todos los días).`
+        : modoBusqueda
+          ? 'Búsqueda: órdenes sin finalizar (todos los días).'
+          : hayBusquedaTexto
+            ? `Búsqueda «${qBusqueda}» acotada al ${labelDiaOrden(diaSeleccionado)}.`
+            : `Lab. Clínico y Microbiología solicitados el ${labelDiaOrden(diaSeleccionado)}.`;
 
   const handlePedidoCreado = () => {
     const hoy = startOfLocalDay();
@@ -280,34 +324,23 @@ const Solicitudes: React.FC = () => {
   };
 
   return (
-    <Box sx={{ p: 3 }} className="fade-in" data-demo="page-solicitudes">
-      <Box
-        sx={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 2,
-          mb: 1,
-        }}
-      >
-        <Typography variant="h4" sx={{ fontWeight: 600 }}>
-          {pageTitle}
-        </Typography>
-        {puedeNuevoPedido && (
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={() => setNuevoPedidoOpen(true)}
-            data-testid="btn-nuevo-pedido-lab"
-          >
-            Nuevo pedido
-          </Button>
-        )}
-      </Box>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        {pageDescription}
-      </Typography>
+    <Box className="fade-in" data-demo="page-solicitudes">
+      <PageHeader
+        titulo={pageTitle}
+        contexto={pageDescription}
+        acciones={
+          puedeNuevoPedido ? (
+            <Button
+              variant="contained"
+              startIcon={<Add />}
+              onClick={() => setNuevoPedidoOpen(true)}
+              data-testid="btn-nuevo-pedido-lab"
+            >
+              Nuevo pedido
+            </Button>
+          ) : undefined
+        }
+      />
 
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
@@ -315,7 +348,7 @@ const Solicitudes: React.FC = () => {
         </Alert>
       )}
 
-      <Paper sx={{ mb: 2 }}>
+      <Paper variant="outlined" sx={{ ...surfaceSx, mb: 2 }}>
         <Box
           sx={{
             px: 2,
@@ -327,7 +360,9 @@ const Solicitudes: React.FC = () => {
             gap: 1,
           }}
         >
-          <Typography variant="subtitle2">Día de solicitud</Typography>
+          <Typography variant="subtitle2">
+            {modoBusqueda ? 'Búsqueda' : 'Día de solicitud'}
+          </Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
             <TextField
               type="date"
@@ -336,12 +371,10 @@ const Solicitudes: React.FC = () => {
               value={fechaApi}
               onChange={(e) => handleFechaManual(e.target.value)}
               InputLabelProps={{ shrink: true }}
-              disabled={buscarLibre}
             />
             <Button
               size="small"
               variant="outlined"
-              disabled={buscarLibre}
               onClick={() => setDiasPestanas((n) => n + 7)}
             >
               Ver más días
@@ -349,29 +382,44 @@ const Solicitudes: React.FC = () => {
           </Box>
         </Box>
         <Tabs
-          value={fechaApi}
-          onChange={(_, v) => handleCambioDia(String(v))}
+          value={tabValue}
+          onChange={handleTabChange}
           variant="scrollable"
           scrollButtons="auto"
-          sx={{ px: 1 }}
+          aria-label={modoBusqueda ? 'Búsqueda' : 'Día de solicitud'}
+          sx={{ ...limsPillTabsSx, px: 1 }}
         >
+          <Tab
+            value={BUSQUEDA_TAB}
+            icon={<SearchOutlined fontSize="small" />}
+            iconPosition="start"
+            label="Búsqueda"
+          />
           {diasTabs.map((d) => {
             const key = formatFechaLocal(d);
-            return <Tab key={key} value={key} label={labelDiaOrden(d)} disabled={buscarLibre} />;
+            return <Tab key={key} value={key} label={labelDiaOrden(d)} />;
           })}
         </Tabs>
       </Paper>
 
-      <Paper sx={{ p: 2, mb: 2 }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
+      <Paper variant="outlined" sx={{ ...surfaceSx, p: { xs: 1.25, sm: 1.5 }, mb: 2 }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} useFlexGap flexWrap="wrap">
           <TextField
             size="small"
-            label="Buscar"
+            label="Búsqueda"
             placeholder="Paciente, DNI o protocolo"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            sx={{ minWidth: 240 }}
-            helperText={buscarLibre ? 'Ignora filtro por día' : undefined}
+            sx={{ minWidth: { xs: '100%', sm: 240 } }}
+            helperText={
+              modoBusqueda
+                ? hayBusquedaTexto
+                  ? 'Búsqueda en todos los días'
+                  : 'Sin texto: órdenes sin finalizar'
+                : hayBusquedaTexto
+                  ? 'Acotada al día seleccionado'
+                  : undefined
+            }
           />
           {puedeVerMicro && (
             <FormControl size="small" sx={{ minWidth: 180 }}>
@@ -442,13 +490,17 @@ const Solicitudes: React.FC = () => {
           <CircularProgress />
         </Box>
       ) : (
-        <Paper sx={{ p: 1 }}>
+        <Paper variant="outlined" sx={{ ...tableSurfaceSx, mb: 0 }}>
           <OrdenesLimsTabla
             rows={rows}
             emptyMessage={
-              buscarLibre
-                ? 'No hay órdenes que coincidan con la búsqueda.'
-                : `Sin pedidos el ${labelDiaOrden(diaSeleccionado).toLowerCase()}.`
+              modoBusqueda
+                ? hayBusquedaTexto
+                  ? 'No hay órdenes que coincidan con la búsqueda.'
+                  : 'No hay órdenes sin finalizar.'
+                : hayBusquedaTexto
+                  ? 'No hay órdenes que coincidan con la búsqueda en este día.'
+                  : `Sin pedidos el ${labelDiaOrden(diaSeleccionado).toLowerCase()}.`
             }
             onVer={handleVer}
             accionLabel={modoEntrega ? 'Informe' : 'Ver detalle'}

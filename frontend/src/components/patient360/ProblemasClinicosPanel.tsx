@@ -20,6 +20,7 @@ import {
   type ProblemaClinico,
 } from '../../services/pacienteProblemas';
 import SectionCard from './SectionCard';
+import { confirmar } from '../common/ConfirmDialog';
 
 export interface ProblemasClinicosPanelProps {
   pacienteId: number;
@@ -92,7 +93,7 @@ const ProblemasClinicosPanel: React.FC<ProblemasClinicosPanelProps> = ({
 
   const onResolver = async (p: ProblemaClinico) => {
     if (!canEdit || saving) return;
-    if (!window.confirm(`¿Resolver «${p.display || p.texto}»?`)) return;
+    if (!(await confirmar(`¿Resolver «${p.display || p.texto}»?`, { confirmarLabel: 'Resolver' }))) return;
     setSaving(true);
     try {
       await resolverProblemaClinico(pacienteId, p.id);
@@ -161,7 +162,7 @@ const ProblemasClinicosPanel: React.FC<ProblemasClinicosPanelProps> = ({
             </IconButton>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               {editId === p.id ? (
-                <Stack direction="row" spacing={1} alignItems="center">
+                <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center">
                   <TextField
                     size="small"
                     fullWidth
@@ -187,7 +188,7 @@ const ProblemasClinicosPanel: React.FC<ProblemasClinicosPanelProps> = ({
               ) : (
                 <Typography
                   variant="body2"
-                  sx={{ cursor: canEdit ? 'pointer' : 'default' }}
+                  sx={{ cursor: canEdit ? 'pointer' : 'default', overflowWrap: 'anywhere' }}
                   onClick={() => {
                     if (!canEdit) return;
                     setEditId(p.id);
@@ -228,7 +229,7 @@ const ProblemasClinicosPanel: React.FC<ProblemasClinicosPanelProps> = ({
             }}
             fullWidth
           />
-          <Stack direction="row" alignItems="center" justifyContent="space-between">
+          <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center" justifyContent="space-between">
             <FormControlLabel
               control={
                 <Checkbox

@@ -56,6 +56,8 @@ import ObraSocialPedidoFields, {
   type ObraSocialPedidoValue,
 } from '../../components/lims/ObraSocialPedidoFields';
 import { labelEstadoEstudioMicroTecnico } from '../../utils/limsEstadosMicro';
+import PageHeader from '../../components/common/PageHeader';
+import { surfaceSx, tableSurfaceSx } from '../../components/common/pageLayoutSx';
 
 const ESTADOS_OPERADOR: EstadoEstudioMicrobiologia[] = [
   'PENDIENTE',
@@ -279,19 +281,18 @@ const MicrobiologiaEstudios: React.FC = () => {
 
   if (!allowed) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Typography>Sin acceso a microbiología LIMS.</Typography>
       </Box>
     );
   }
 
   return (
-    <Box sx={{ p: 2 }}>
-      <Typography variant="h5" gutterBottom>
-        Estudios de microbiología
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        {canOp ? (
+    <Box>
+      <PageHeader
+        titulo="Estudios de microbiología"
+        contexto={
+        canOp ? (
           <>
             Workbench técnico de cultivos (siembras, lecturas, antibiograma). Los pedidos también
             aparecen en <strong>Órdenes LIMS</strong> y <strong>Pendientes</strong> con número{' '}
@@ -303,18 +304,20 @@ const MicrobiologiaEstudios: React.FC = () => {
             <strong>VALIDADO</strong> / <strong>INFORMADO</strong>); los pedidos en proceso no
             aparecen acá ni se operan desde esta pantalla.
           </>
-        )}
-      </Typography>
+        )
+        }
+      />
 
-      <Paper sx={{ p: 2, mb: 2 }}>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}>
+      <Paper variant="outlined" sx={{ ...surfaceSx, p: { xs: 1.25, sm: 1.5 }, mb: 2 }}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
           <TextField
             size="small"
             label="Buscar (nº, paciente, DNI)"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
+            sx={{ minWidth: { xs: '100%', sm: 240 } }}
           />
-          <FormControl size="small" sx={{ minWidth: 180 }}>
+          <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 180 } }}>
             <InputLabel>Estado</InputLabel>
             <Select label="Estado" value={estadoFiltro} onChange={(e) => setEstadoFiltro(e.target.value)}>
               <MenuItem value="">{canOp ? 'Todos' : 'Finalizados'}</MenuItem>
@@ -344,7 +347,7 @@ const MicrobiologiaEstudios: React.FC = () => {
       {loading ? (
         <CircularProgress />
       ) : (
-        <TableContainer component={Paper}>
+        <TableContainer component={Paper} variant="outlined" sx={{ ...tableSurfaceSx, overflowX: 'auto' }}>
           <Table size="small">
             <TableHead>
               <TableRow>

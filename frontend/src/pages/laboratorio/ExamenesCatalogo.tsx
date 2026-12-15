@@ -50,19 +50,12 @@ import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../../util
 import {
   FORMATO_INFORME_LABELS,
   MODO_ENTRADA_LABELS,
-  modoEntradaResumen,
   type FormatoInformeEntrada,
   type ModoEntradaResultado,
 } from '../../utils/entradaResultados';
 import { canAccessLimsCatalogos, canEditLimsCatalogos } from '../../utils/limsAccess';
-
-function rowTipoContenedorFallback(rows: LimsTipoExamen[], id: number): string {
-  const row = rows.find((r) => r.tipo_contenedor === id);
-  if (row?.tipo_contenedor_codigo) {
-    return `${row.tipo_contenedor_codigo}${row.tipo_contenedor_nombre ? ` — ${row.tipo_contenedor_nombre}` : ''}`;
-  }
-  return `#${id}`;
-}
+import PageHeader from '../../components/common/PageHeader';
+import { filterBarSx, tableSurfaceSx } from '../../components/common/pageLayoutSx';
 
 type ExamenForm = {
   codigo: string;
@@ -313,12 +306,6 @@ const ExamenesCatalogo: React.FC = () => {
     }
   }, [esTuboFrascoEsterilFijo, frascoEsterilId, form.tipo_contenedor]);
 
-  const contenedorLabel = useMemo(() => {
-    const map = new Map(contenedores.map((t) => [t.id, `${t.codigo} — ${t.nombre}`]));
-    return (id: number | null | undefined) =>
-      id != null ? map.get(id) ?? rowTipoContenedorFallback(rows, id) : '—';
-  }, [contenedores, rows]);
-
   const muestraNombre = useMemo(() => {
     const map = new Map(tiposMuestra.map((t) => [t.id, t.nombre]));
     return (id: number) => map.get(id) ?? `#${id}`;
@@ -457,40 +444,42 @@ const ExamenesCatalogo: React.FC = () => {
 
   if (!allowed) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Typography>Sin acceso al módulo LIMS.</Typography>
       </Box>
     );
   }
 
   return (
-    <Box sx={{ p: 2 }}>
+    <Box>
       <Button size="small" onClick={() => navigate('/laboratorio/ordenes')} sx={{ mb: 1 }}>
         ← Órdenes LIMS
       </Button>
-      <Typography variant="h5" gutterBottom>
-        Catálogo de exámenes
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Configurá método, tipo de muestra, unidad, rangos y modo de ingreso de resultados (estándar, ticket
-        analizador o fórmula %). La carga de resultados usa esta configuración por examen. Los perfiles
-        (Hemograma, Ionograma, Hepatograma, etc.) se piden desde{' '}
-        <Button size="small" onClick={() => navigate('/laboratorio/catalogos/paneles')} sx={{ minWidth: 0, p: 0, verticalAlign: 'baseline' }}>
-          Paneles
-        </Button>
-        ; acá solo aparecen los analitos componentes (y productos IACA inactivos marcados como perfil).
-      </Typography>
+      <PageHeader
+        titulo="Catálogo de exámenes"
+        contexto={
+          <>
+            Configurá método, tipo de muestra, unidad, rangos y modo de ingreso de resultados (estándar, ticket
+            analizador o fórmula %). La carga de resultados usa esta configuración por examen. Los perfiles
+            (Hemograma, Ionograma, Hepatograma, etc.) se piden desde{' '}
+            <Button size="small" onClick={() => navigate('/laboratorio/catalogos/paneles')} sx={{ minWidth: 0, p: 0, verticalAlign: 'baseline' }}>
+              Paneles
+            </Button>
+            ; acá solo aparecen los analitos componentes (y productos IACA inactivos marcados como perfil).
+          </>
+        }
+      />
 
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2, alignItems: 'center' }}>
+      <Paper variant="outlined" sx={filterBarSx}>
         <TextField
           size="small"
           label="Buscar"
           value={search}
           onChange={(ev) => setSearch(ev.target.value)}
           placeholder="Código IACA, NBU, nombre, método…"
-          sx={{ minWidth: 260 }}
+          sx={{ minWidth: { xs: '100%', sm: 260 } }}
         />
-        <FormControl size="small" sx={{ minWidth: 260 }}>
+        <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 260 } }}>
           <InputLabel>Material</InputLabel>
           <Select
             label="Material"
@@ -513,7 +502,7 @@ const ExamenesCatalogo: React.FC = () => {
             Nuevo examen
           </Button>
         )}
-      </Box>
+      </Paper>
 
       {rows.length === 0 && !loading && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -522,7 +511,11 @@ const ExamenesCatalogo: React.FC = () => {
         </Alert>
       )}
 
-      <TableContainer component={Paper} variant="outlined">
+      <TableContainer
+        component={Paper}
+        variant="outlined"
+        sx={{ ...tableSurfaceSx, overflow: 'auto', maxHeight: { md: 'calc(100vh - 260px)' } }}
+      >
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
@@ -532,9 +525,6 @@ const ExamenesCatalogo: React.FC = () => {
               <TableCell>Nombre</TableCell>
               <TableCell>Método</TableCell>
               <TableCell>Muestra</TableCell>
-              <TableCell>Contenedor</TableCell>
-              <TableCell>Unidad</TableCell>
-              <TableCell>Modo ingreso</TableCell>
               <TableCell>Estado</TableCell>
               {canEdit && <TableCell align="right">Acción</TableCell>}
             </TableRow>
@@ -542,13 +532,13 @@ const ExamenesCatalogo: React.FC = () => {
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={canEdit ? 11 : 10}>
+                <TableCell colSpan={canEdit ? 8 : 7}>
                   <Typography color="text.secondary">Cargando…</Typography>
                 </TableCell>
               </TableRow>
             ) : filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={canEdit ? 11 : 10}>
+                <TableCell colSpan={canEdit ? 8 : 7}>
                   <Typography color="text.secondary">
                     {search.trim() || filtroMaterial
                       ? 'Sin resultados para la búsqueda.'
@@ -578,11 +568,6 @@ const ExamenesCatalogo: React.FC = () => {
                   </TableCell>
                   <TableCell>{r.metodo || '—'}</TableCell>
                   <TableCell>{r.tipo_muestra_nombre || muestraNombre(r.tipo_muestra_requerida)}</TableCell>
-                  <TableCell>{contenedorLabel(r.tipo_contenedor)}</TableCell>
-                  <TableCell>{r.unidad_default || '—'}</TableCell>
-                  <TableCell>
-                    <Typography variant="body2">{modoEntradaResumen(r)}</Typography>
-                  </TableCell>
                   <TableCell>
                     <Chip
                       size="small"
@@ -611,7 +596,19 @@ const ExamenesCatalogo: React.FC = () => {
         </Typography>
       )}
 
-      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="lg" fullWidth>
+      <Dialog
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        maxWidth="lg"
+        fullWidth
+        PaperProps={{
+          sx: {
+            m: { xs: 1, sm: 4 },
+            width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 64px)' },
+            maxHeight: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 64px)' },
+          },
+        }}
+      >
         <DialogTitle>{editingId ? `Editar ${form.codigo}` : 'Nuevo examen'}</DialogTitle>
         <DialogContent dividers>
           {editingRow?.panel_equivalente ? (
@@ -621,7 +618,15 @@ const ExamenesCatalogo: React.FC = () => {
               facturación del perfil está en el catálogo de Paneles.
             </Alert>
           ) : null}
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2, pt: 1 }}>
+          {/* «1 / -1» (no «span 2»): en teléfono la grilla queda en una sola columna a ancho completo. */}
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' },
+              gap: 2,
+              pt: 1,
+            }}
+          >
             {editingId ? (
               <TextField label="Código" value={form.codigo} disabled helperText="Código interno/IACA (no se modifica)." />
             ) : (
@@ -652,7 +657,7 @@ const ExamenesCatalogo: React.FC = () => {
               value={form.nombre}
               onChange={(ev) => patchForm({ nombre: ev.target.value })}
               required
-              sx={{ gridColumn: 'span 2' }}
+              sx={{ gridColumn: '1 / -1' }}
             />
             <TextField
               label="Abreviatura"
@@ -735,7 +740,7 @@ const ExamenesCatalogo: React.FC = () => {
               label="Método analítico"
               value={form.metodo}
               onChange={(ev) => patchForm({ metodo: ev.target.value })}
-              sx={{ gridColumn: 'span 2' }}
+              sx={{ gridColumn: '1 / -1' }}
             />
             <TextField
               label="Unidad por defecto"
@@ -814,7 +819,7 @@ const ExamenesCatalogo: React.FC = () => {
               label="Rango referencia (texto)"
               value={form.rango_referencia_texto}
               onChange={(ev) => patchForm({ rango_referencia_texto: ev.target.value })}
-              sx={{ gridColumn: 'span 2' }}
+              sx={{ gridColumn: '1 / -1' }}
               helperText="Rango lineal clásico. Si usás tabla de interpretación, podés dejarlo vacío."
             />
             <TextField
@@ -837,7 +842,7 @@ const ExamenesCatalogo: React.FC = () => {
               {form.campos_detalle.map((campo, idx) => (
                 <Box
                   key={`detalle-${idx}`}
-                  sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 1 }}
+                  sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) auto', gap: 1 }}
                 >
                   <TextField
                     size="small"

@@ -44,6 +44,7 @@ import ObraSocialSelect from '../../ObraSocialSelect';
 import ObraSocialPedidoFields, {
   type ObraSocialPedidoValue,
 } from '../ObraSocialPedidoFields';
+import { confirmar } from '../../common/ConfirmDialog';
 
 export interface EditarEstudioMicroDialogProps {
   open: boolean;
@@ -584,8 +585,13 @@ const EditarEstudioMicroDialog: React.FC<EditarEstudioMicroDialogProps> = ({
                     return;
                   }
                   if (dup.resultados.some((r) => r.match === 'identidad')) {
-                    const ok = window.confirm(
+                    const ok = await confirmar(
                       'Hay un paciente con el mismo nombre, apellido y fecha de nacimiento. ¿Crear igual otra ficha?',
+                      {
+                        titulo: 'Posible paciente duplicado',
+                        confirmarLabel: 'Crear otra ficha',
+                        cancelarLabel: 'Usar la existente',
+                      }
                     );
                     if (!ok) {
                       const existing = dup.resultados[0]?.paciente;

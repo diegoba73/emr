@@ -24,6 +24,7 @@ import {
 import { formatAvisosFrecuenciaConfirmacion } from '../../../../utils/limsRestriccionesEnsayos';
 import AtencionPedidosSection from '../AtencionPedidosSection';
 import SignosVitalesPanel from '../../../../components/clinical/SignosVitalesPanel';
+import { confirmar } from '../../../../components/common/ConfirmDialog';
 
 interface EvolucionInternacionFormProps {
   atencionId: number;
@@ -146,7 +147,11 @@ const EvolucionInternacionForm: React.FC<EvolucionInternacionFormProps> = ({
           const avisos = await previewAvisosFrecuenciaDraft(pacienteId, draft);
           if (
             avisos.length > 0 &&
-            !window.confirm(formatAvisosFrecuenciaConfirmacion(avisos))
+            !(await confirmar(formatAvisosFrecuenciaConfirmacion(avisos), {
+        titulo: 'Aviso de cobertura',
+        confirmarLabel: 'Enviar igual',
+        cancelarLabel: 'Revisar pedidos',
+      }))
           ) {
             toast.error(
               'Evolución guardada, pero no se enviaron los pedidos de laboratorio (aviso de cobertura).'

@@ -124,7 +124,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     consultas: false,
     solicitudes: false,
     tiposExamen: false,
-    user: false
+    // Arranca en true: hasta consultar la sesión no se sabe si hay usuario. Con false,
+    // ProtectedRoute redirigía al login al recargar aunque la sesión siguiera vigente.
+    user: true
   });
   const [lastUpdate, setLastUpdate] = useState({
     turnos: new Date(),

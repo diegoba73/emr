@@ -1,9 +1,10 @@
-# DOC_TRABAJO_SYNESIS_CURSOR_CODEX — Reglas de trabajo con SYNESIS, Cursor y Codex
+# Ingeniería y programación de Synesis
 
-**Versión:** 1.0 — 20 de mayo de 2026  
+**Versión:** 2.0 — 13 de diciembre de 2026
+
 **Alcance:** Proceso operativo para coordinar cambios en el EMR/LIMS con IA. **No redefine** reglas clínicas, laboratoriales ni contratos API; complementa la documentación técnica existente en `docs_synesis/`.
 
-**Audiencia:** SYNESIS A+D, implementadores (Cursor), auditor (Codex), usuario responsable del repositorio.
+**Audiencia:** Diego, Codex y Claude Code.
 
 ---
 
@@ -24,62 +25,48 @@ Este documento es **operativo y versionado**. No autoriza saltear auditoría, pe
 
 ## Roles
 
-### SYNESIS A+D
+### Diego — producto
+Define objetivos y prioridades, resuelve decisiones clínicas y funcionales y autoriza las operaciones que requieren aprobación.
 
-Arquitecto funcional-técnico y **supervisor del cambio**. Traduce necesidades en requisitos, detecta riesgos, define criterios de aceptación, genera prompts, revisa implementaciones y valida compatibilidad con las fuentes de verdad.
+### Codex — ingeniería y coordinación
+Recibe el pedido, analiza dependencias, diseña arquitectura e interfaz, define contratos, riesgos, alcance y criterios de aceptación. Prepara y transmite el ticket a Claude Code cuando el usuario pide implementar. Un pedido de análisis o diseño no habilita cambios en la aplicación.
 
-- No implementa código en el repositorio por defecto (salvo tareas documentales acordadas).
-- Resuelve conflictos entre pedido del usuario, documentación y código propuesto.
-- Valida el informe de Codex y el diff de Cursor antes de que el usuario pruebe y autorice commit.
+Revisa el diff real, los permisos, la auditoría y las pruebas. Ejecuta verificaciones independientes y revisa la interfaz cuando corresponda. Devuelve los hallazgos a Claude Code y comprueba las correcciones. Informa a Diego qué quedó verificado, riesgos y pendientes. Puede mantener documentación operativa solicitada. Para corregir código directamente rige la excepción documentada más abajo.
 
-### Cursor
+### Claude Code — programación
+Implementa el ticket, escribe y ejecuta pruebas, actualiza la documentación técnica afectada y corrige los hallazgos. Entrega archivos afectados, evidencia de validación y limitaciones. Si falta una decisión de diseño o detecta un conflicto con las reglas, lo comunica a Codex antes de avanzar en ese punto.
 
-**Codificador principal** dentro del repositorio. Implementa cambios mínimos, localizados y trazables siguiendo el prompt aprobado por SYNESIS.
-
-- Lee documentación SoT **antes** de modificar archivos.
-- No inventa roles, estados, columnas, rutas ni endpoints.
-- Entrega resumen con diff acotado, riesgos y pruebas ejecutadas o justificadas.
-- No compite con Codex en el mismo árbol de trabajo simultáneamente.
-
-### Codex
-
-**Auditor técnico** del diff o estado del repositorio. Revisa cumplimiento, inconsistencias, permisos, seguridad, rutas, datos, arquitectura y tests.
-
-- **No es implementador en primera instancia** ni fuente de verdad funcional.
-- Audita compatibilidad técnica contra documentación, código, diff y tests.
-- **No redefine** reglas clínicas, laboratoriales, permisos, estados ni contratos API sin validación de SYNESIS y autorización explícita del usuario.
-- Solo implementa correcciones cuando el usuario lo autorice **expresamente**, tras entregar informe clasificado (Crítico / Importante / Mejora / Sin problema).
-
----
+### Cursor — uso opcional
+Se puede usar como editor sin exigir un plan pago. Solo por indicación expresa de Diego para una tarea concreta puede intervenir su agente en lugar de Claude Code. Mantener el mismo alcance, revisión y exclusividad de escritura. Si Claude Code no está disponible, informar el bloqueo sin cambiar de implementador automáticamente.
 
 ## Flujo oficial de trabajo
 
 Orden **obligatorio** para cambios que afecten comportamiento, datos, permisos o contratos:
 
 ```text
-SYNESIS diseña → Cursor implementa → Codex audita → SYNESIS valida → usuario prueba → commit
+Codex diseña → Claude Code implementa → Codex verifica → Claude Code corrige si corresponde → Codex revalida → usuario prueba y autoriza el commit
 ```
 
 | Etapa | Responsable | Entregable mínimo |
 |-------|-------------|-------------------|
-| Diseño | SYNESIS | Objetivo, alcance, SoT, restricciones, criterios de aceptación, prompt para Cursor |
-| Implementación | Cursor | Diff acotado, sin desvíos; `git status` antes y después |
+| Diseño | Codex | Objetivo, alcance, SoT, restricciones, criterios de aceptación, prompt para Claude Code |
+| Implementación | Claude Code | Diff acotado, sin desvíos; `git status` antes y después |
 | Auditoría | Codex | Informe con severidades; sin ediciones salvo autorización |
-| Validación | SYNESIS | Compatibilidad con SoT; resolución de conflictos |
+| Validación | Codex | Compatibilidad con SoT; resolución de conflictos |
 | Prueba | Usuario | Flujo clínico/LIMS según impacto |
 | Commit | Usuario (o quien autorice) | Checklist pre-commit cumplido |
 
-Documentación operativa pura (como este archivo) puede omitir Codex si SYNESIS y el usuario acuerdan que no hay riesgo de código; **cualquier cambio en backend, frontend, migraciones o permisos exige el flujo completo**.
+Codex puede resolver pedidos exclusivamente documentales. Los cambios de código, migraciones o permisos requieren el flujo completo.
 
 ---
 
 ## Regla obligatoria de coordinación
 
-**Cursor y Codex no deben modificar el mismo árbol de trabajo al mismo tiempo.**
+**Claude Code y Codex no deben modificar el mismo árbol de trabajo al mismo tiempo.**
 
-- Una sola herramienta/agente **escribe** en el working tree por tarea.
+- Una sola herramienta escribe en el árbol de trabajo en cada momento.
 - Codex en modo auditoría: **solo lectura** del diff (`git diff`, PR, rama) salvo autorización explícita para corrección.
-- Si Codex debe corregir: Cursor **detiene** ediciones hasta que Codex termine y el usuario reasigne implementación a Cursor si hace falta iterar.
+- Si Codex debe corregir: Claude Code **detiene** ediciones hasta que Codex termine y el usuario reasigne implementación a Claude Code si hace falta iterar.
 
 ---
 
@@ -93,7 +80,7 @@ Antes de iniciar y al cerrar **cada** tarea:
 4. Revisar diff completo antes de commit.
 5. Mantener cambios **reversibles** (commits pequeños, sin destructivos sin plan).
 
-Complemento existente: `docs_synesis/checklists/pre-commit-emr-lims.md` (dominio EMR/LIMS). Este documento añade coordinación SYNESIS / Cursor / Codex.
+Complemento existente: `docs_synesis/checklists/pre-commit-emr-lims.md` (dominio EMR/LIMS). Este documento añade coordinación Codex y Claude Code.
 
 ---
 
@@ -123,7 +110,7 @@ La tabla siguiente es **catálogo**, no jerarquía. La jerarquía vive solo en `
 | `DOC_ESTADOS_TRANSICIONES.md` | Presente | Máquinas de estado conceptuales |
 | `DOC_ENTIDADES_PRINCIPALES.md` | Presente | Entidades principales |
 | `reglas/*.md` | Presente | Reglas modulares (complemento) |
-| `prompts/prompt-maestro-cursor.md` | Presente | Prompt maestro legacy; alinear con este DOC |
+| `prompts/prompt-maestro-cursor.md` | Presente | Guía de implementación para Claude Code |
 | `README.md` (raíz) | **No presente** | Documento esperado si está presente en otras ramas |
 
 Ante ausencia de un documento listado arriba: tratarlo como **“documento esperado si está presente”** y no afirmar comportamiento no verificado en código.
@@ -139,8 +126,8 @@ Si el código contradice un doc: gana el código; **reportar el conflicto**; no 
 **Reglas operativas (herramientas, no dominio):**
 
 - **Codex** no redefine reglas clínicas ni laboratoriales.
-- **Cursor** no inventa roles, estados, columnas, rutas ni endpoints.
-- **SYNESIS** valida conflictos entre pedido, documentación y código.
+- **Claude Code** no inventa roles, estados, columnas, rutas ni endpoints.
+- **Codex** valida conflictos entre pedido, documentación y código.
 - Ante conflicto entre pedido del usuario y documentación: prevalece la **alternativa segura** o se solicita **decisión explícita** del usuario (nunca relajar permisos por conveniencia).
 
 ---
@@ -220,7 +207,7 @@ Según **`DOC_FRONTEND.md`** (SoT en repo, mayo 2026):
 - Si el frontend vive en **otro repositorio o rama**, debe **indicarse explícitamente** en el prompt (ruta, commit, contrato API).
 - `docs/dev-start.md` describe arranque local; si menciona carpeta `frontend/`, contrastar con `DOC_FRONTEND.md` antes de implementar UI aquí.
 
-**Cursor y Codex:**
+**Claude Code y Codex:**
 
 - No inventar componentes, rutas, servicios ni guards inexistentes.
 - Toda UI futura debe respetar permisos, contratos en `DOC_API_ENDPOINTS.md` y estados en `DOC_REGLAS_NEGOCIO.md` / `DOC_FLUJOS_*`.
@@ -245,9 +232,9 @@ Comandos habituales (solo cuando el alcance lo incluya): `pytest`, `python manag
 
 ---
 
-## Uso correcto de Cursor
+## Uso correcto de Claude Code
 
-1. Recibir prompt de SYNESIS con apartados completos (plantilla abajo).
+1. Recibir ticket de Codex con apartados completos (plantilla abajo).
 2. `git status` → leer SoT indicadas → plan acotado.
 3. Implementar **solo** cambios permitidos.
 4. Ejecutar pruebas del alcance.
@@ -261,14 +248,14 @@ Referencia complementaria: `docs_synesis/prompts/prompt-maestro-cursor.md` (alin
 
 ## Uso correcto de Codex
 
-1. Modo por defecto: **auditoría de solo lectura** sobre diff o rama indicada.
+1. Definir el diseño y coordinar la implementación. Al auditar, revisar el diff o rama en modo de solo lectura.
 2. Contrastar con SoT listadas en el prompt de auditoría.
 3. Clasificar hallazgos (ver abajo).
 4. **No modificar código** hasta autorización explícita del usuario.
-5. Si autorizan corrección: alcance mínimo, un hallazgo o grupo acotado; luego devolver control a Cursor para el resto.
-6. No competir con Cursor en el mismo directorio/archivos simultáneamente.
+5. Si autorizan corrección: alcance mínimo, un hallazgo o grupo acotado; luego devolver control a Claude Code para el resto.
+6. No competir con Claude Code en el mismo directorio/archivos simultáneamente.
 
-**Codex no es fuente de verdad funcional.** Audita compatibilidad técnica; no redefine reglas sin SYNESIS + usuario.
+**Codex no es fuente de verdad funcional.** Audita compatibilidad técnica; no redefine reglas sin autorización del usuario.
 
 ---
 
@@ -278,15 +265,15 @@ Solo si se cumplen **todas** las condiciones:
 
 1. El usuario autoriza **por escrito** (chat, ticket, comentario de PR) tras ver el informe de auditoría.
 2. Codex entregó informe previo con clasificación **Crítico / Importante / Mejora / Sin problema**.
-3. Cursor **no está editando** el mismo árbol.
+3. Claude Code **no está editando** el mismo árbol.
 4. El alcance de la corrección está acotado (archivos y líneas nombrados).
-5. SYNESIS valida que la corrección no contradice SoT.
+5. El usuario valida que la corrección no contradice SoT.
 
-Fuera de eso, Codex **solo informa**.
+Fuera de esa excepción, Codex deriva las correcciones de código a Claude Code.
 
 ---
 
-## Plantilla de prompt para Cursor
+## Plantilla de prompt para Claude Code
 
 Copiar y completar antes de cada implementación:
 
@@ -390,7 +377,7 @@ Solo tras **autorización explícita** del usuario:
 (DOC_* que no deben violarse)
 
 # Restricciones
-(Mismo árbol: Cursor detenido; sin migraciones no aprobadas)
+(Mismo árbol: Claude Code detenido; sin migraciones no aprobadas)
 
 # Validación post-corrección
 (Tests a ejecutar)
@@ -414,11 +401,11 @@ Solo tras **autorización explícita** del usuario:
 
 ## Checklist antes de pedir implementación
 
-- [ ] Objetivo y alcance escritos por SYNESIS.
+- [ ] Objetivo y alcance escritos por Codex.
 - [ ] SoT identificadas y leídas (al menos reglas + permisos + módulo afectado).
 - [ ] Criterios de aceptación numerados.
 - [ ] Riesgos conocidos documentados (`DOC_RIESGOS_DEUDA_TECNICA.md` si aplica).
-- [ ] Prompt Cursor completo (plantilla).
+- [ ] Prompt Claude Code completo (plantilla).
 - [ ] `git status` limpio o cambios previos entendidos.
 - [ ] Confirmado: Codex **no** editará en paralelo.
 - [ ] Sin datos reales ni secretos en el prompt.
@@ -435,7 +422,7 @@ Solo tras **autorización explícita** del usuario:
 - [ ] Sin PHI, credenciales ni dumps en el diff.
 - [ ] Migraciones: solo si estaban en alcance y son seguras.
 - [ ] Tests ejecutados o omisión justificada por escrito.
-- [ ] Informe Codex revisado por SYNESIS (si hubo cambio de código).
+- [ ] Informe de Codex comunicado a Diego (si hubo cambio de código).
 - [ ] Riesgos pendientes listados.
 
 ---
@@ -461,7 +448,7 @@ Solo tras **autorización explícita** del usuario:
 ## Riesgos prohibidos
 
 - Convertir a Codex en **segundo implementador** paralelo sin control.
-- Cursor y Codex editando el **mismo árbol** a la vez.
+- Claude Code y Codex editando el **mismo árbol** a la vez.
 - Inventar documentación o features como confirmadas.
 - Relajar permisos, `AllowAny` o auditoría.
 - Refactors masivos mezclados con features.
@@ -471,7 +458,7 @@ Solo tras **autorización explícita** del usuario:
 - Cambiar reglas clínicas/laboratoriales desde un DOC operativo.
 - Prompts ambiguos (“mejorar todo”, “revisar el proyecto”).
 - Commits con `git add .` sin revisión.
-- Habilitar a Codex para editar sin autorización explícita.
+- Habilitar a Codex para corregir código sin autorización explícita.
 
 ---
 
@@ -479,12 +466,11 @@ Solo tras **autorización explícita** del usuario:
 
 | Actor | Función principal |
 |-------|-------------------|
-| SYNESIS | Diseña, valida, no compite con implementación salvo docs acordadas |
-| Cursor | Implementa diff mínimo trazable |
-| Codex | Audita; corrige solo con autorización |
+| Claude Code | Implementa diff mínimo trazable |
+| Codex | Diseña, coordina, audita y verifica. Correcciones de código solo por excepción autorizada |
 | Usuario | Prueba funcionalmente y autoriza commit |
 
-**Flujo:** SYNESIS diseña → Cursor implementa → Codex audita → SYNESIS valida → usuario prueba → commit.
+**Flujo:** Codex diseña → Claude Code implementa → Codex verifica → Claude Code corrige si corresponde → Codex revalida → usuario prueba y autoriza el commit.
 
 **Regla de oro:** Una sola herramienta escribe a la vez; la documentación en `docs_synesis/DOC_*.md` manda sobre el comportamiento; la seguridad del paciente manda sobre la velocidad de entrega.
 
@@ -494,5 +480,5 @@ Solo tras **autorización explícita** del usuario:
 
 - Índice y lectura: `DOC_MAPA_SISTEMA.md`
 - Pre-commit dominio: `checklists/pre-commit-emr-lims.md`
-- Prompt histórico Cursor: `prompts/prompt-maestro-cursor.md`
+- Guía de Claude Code: `prompts/prompt-maestro-cursor.md`
 - Arranque local (no sustituye SoT frontend): `docs/dev-start.md`

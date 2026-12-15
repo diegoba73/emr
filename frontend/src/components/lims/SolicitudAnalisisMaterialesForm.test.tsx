@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
+import fs from 'fs';
+import path from 'path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import SolicitudAnalisisMaterialesForm, { colorMaterial } from './SolicitudAnalisisMaterialesForm';
+import SolicitudAnalisisMaterialesForm, {
+  colorMaterial,
+  RESUMEN_SELECCION_CHIPS_MAX_PX,
+  RESUMEN_SELECCION_RESERVA_SCROLL_PX,
+} from './SolicitudAnalisisMaterialesForm';
 import type { LimsPanelExamen, LimsTipoExamen } from '../../types/lims';
 
 const examenes: LimsTipoExamen[] = [
@@ -109,6 +115,24 @@ describe('SolicitudAnalisisMaterialesForm (UX selector de materiales)', () => {
     fireEvent.click(within(resumen).getByTestId('CancelIcon'));
     expect(within(resumen).getByText(/Todavía no marcaste/)).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: /Glucemia/ })).not.toBeChecked();
+  });
+
+  it('resumen sticky acotado y reserva de scroll suficiente para que Tab no deje controles detrás', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Glucemia/ }));
+    const resumen = screen.getByTestId('resumen-seleccion');
+    expect(resumen).toHaveStyle({ position: 'sticky', bottom: '0px' });
+    const chips = within(resumen).getByTestId('resumen-seleccion-chips');
+    expect(chips).toHaveStyle({ maxHeight: `${RESUMEN_SELECCION_CHIPS_MAX_PX}px`, overflowY: 'auto' });
+    // Chips (88) + título (~20) + padding 2×10 + borde 2 + separación 6 ≈ 136 px < reserva.
+    expect(RESUMEN_SELECCION_RESERVA_SCROLL_PX).toBeGreaterThanOrEqual(
+      RESUMEN_SELECCION_CHIPS_MAX_PX + 20 + 20 + 2 + 6
+    );
+    // El diálogo «Nueva orden» usa esa reserva como scroll-padding-bottom de su contenido.
+    const dialogSrc = fs.readFileSync(path.join(__dirname, 'NuevaOrdenLimsDialog.tsx'), 'utf8');
+    expect(dialogSrc).toContain('scrollPaddingBottom: `${RESUMEN_SELECCION_RESERVA_SCROLL_PX}px`');
+    // Los chips siguen siendo removibles.
+    expect(within(chips).getByTestId('CancelIcon')).toBeInTheDocument();
   });
 
   it('las observaciones de cada área aparecen solo si hay pedido de esa área', () => {

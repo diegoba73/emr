@@ -30,7 +30,7 @@ import { authService } from '../services/auth';
 import { isPacienteRole } from '../utils/navLabels';
 import { useThemeMode } from '../contexts/ThemeModeContext';
 import ThemeModeToggle from '../components/ThemeModeToggle';
-import { authPageGradient } from '../theme/buildAppTheme';
+import { authPageSx, authThemeToggleSx } from '../theme/buildAppTheme';
 import { consumeDemoPrefillUsername } from '../demo/demoStorage';
 // Data URI inline: no pide /qr-*.png ni /static/media (evita 403/caché de nginx).
 import qrSynesisMovilPng from '../assets/qrSynesisMovilDataUri';
@@ -59,7 +59,7 @@ const Login: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, isLoading } = useData();
+  const { login } = useData();
   const { mode } = useThemeMode();
 
   const redirectAfterLogin = (() => {
@@ -105,29 +105,22 @@ const Login: React.FC = () => {
   };
 
   return (
-    <Box
-      sx={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: authPageGradient(mode),
-        padding: 2,
-        position: 'relative',
-      }}
-    >
-      <Box sx={{ position: 'fixed', top: 16, right: 16, zIndex: 10 }}>
+    <Box sx={authPageSx(mode)}>
+      <Box sx={authThemeToggleSx}>
         <ThemeModeToggle inverse />
       </Box>
       <Container maxWidth="sm">
         <Paper
-          elevation={24}
+          elevation={0}
           sx={{
-            padding: 4,
+            p: { xs: 2.5, sm: 4 },
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            borderRadius: 3,
+            borderRadius: '16px',
+            border: 1,
+            borderColor: 'divider',
+            boxShadow: '0 24px 48px -16px rgba(0, 0, 0, 0.35)',
           }}
         >
           {isDemoMode ? (
@@ -156,7 +149,7 @@ const Login: React.FC = () => {
               autoFocus
               error={!!errors.username}
               helperText={errors.username?.message || 'Ingresa tu DNI o nombre de usuario'}
-              disabled={isSubmitting || isLoading}
+              disabled={isSubmitting}
             />
 
             <TextField
@@ -168,7 +161,7 @@ const Login: React.FC = () => {
               autoComplete="current-password"
               error={!!errors.password}
               helperText={errors.password?.message}
-              disabled={isSubmitting || isLoading}
+              disabled={isSubmitting}
               InputProps={{
                 endAdornment: (
                   <InputAdornment position="end">
@@ -176,7 +169,7 @@ const Login: React.FC = () => {
                       aria-label="toggle password visibility"
                       onClick={() => setShowPassword(!showPassword)}
                       edge="end"
-                      disabled={isSubmitting || isLoading}
+                      disabled={isSubmitting}
                     >
                       {showPassword ? <VisibilityOff /> : <Visibility />}
                     </IconButton>
@@ -189,17 +182,17 @@ const Login: React.FC = () => {
               type="submit"
               fullWidth
               variant="contained"
-              sx={{ mt: 3, mb: 2, py: 1.5 }}
-              disabled={isSubmitting || isLoading}
+              sx={{ mt: 3, mb: 2, py: 1.25, fontWeight: 600 }}
+              disabled={isSubmitting}
               startIcon={
-                isSubmitting || isLoading ? (
+                isSubmitting ? (
                   <CircularProgress size={20} color="inherit" />
                 ) : (
                   <LoginIcon />
                 )
               }
             >
-              {isSubmitting || isLoading ? 'Iniciando sesión...' : 'Ingresar'}
+              {isSubmitting ? 'Iniciando sesión...' : 'Ingresar'}
             </Button>
 
             <Button
@@ -208,7 +201,7 @@ const Login: React.FC = () => {
               fullWidth
               variant="outlined"
               sx={{ mb: 2, py: 1.25 }}
-              disabled={isSubmitting || isLoading}
+              disabled={isSubmitting}
             >
               Probar demo guiada
             </Button>

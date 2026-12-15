@@ -93,9 +93,11 @@ from laboratorio.views_ensayos_recientes_internacion import (
 from laboratorio.views_ultimos_resultados import UltimosResultadosPacienteView
 from usuarios.views import PacienteRegisterView
 from core.views import HealthCheckView
+from core.views_novedades import NovedadViewSet
 from .views_bi import BiKpisView
 
 router = DefaultRouter()
+router.register(r'novedades', NovedadViewSet, basename='novedades')
 router.register(r'pacientes', PacienteViewSet, basename='pacientes')
 router.register(r'obras-sociales', ObraSocialViewSet, basename='obras-sociales')
 router.register(r'medicos', MedicoViewSet, basename='medicos')

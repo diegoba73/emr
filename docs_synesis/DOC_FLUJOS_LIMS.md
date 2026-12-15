@@ -122,6 +122,14 @@ Fuentes: `laboratorio/calculos_derivados.py`, `laboratorio/resultado_carga.py`, 
 
 ## Flujo de emisión de informes
 
+### Entrega de la orden de laboratorio general
+
+- Antes de entregar el informe, Synesis comprueba el permiso sobre la orden y que siga en el estado seleccionado. Los permisos efectivos para PDF y envío se definen en `usuario_puede_descargar_informe_lims` y `usuario_puede_enviar_informe_lims`. La descripción de roles de PDF-1 más abajo es histórica.
+- **Informe parcial.** El correo adjunta el PDF rotulado sin enlace. Para WhatsApp se descarga el PDF con la sesión del operador. Hay que verificar el destinatario y adjuntarlo en cada chat. Si falla la descarga se puede reintentar sin reenviar el correo. Esta preparación no usa Twilio ni acredita un envío por WhatsApp.
+- **Informe definitivo.** Después de validar, usar **Enviar informe**. La validación por sí sola no envía avisos. El enlace de descarga es permanente y se reutiliza al reenviar. La descarga pública requiere que la orden siga finalizada.
+- El detalle distingue el último envío registrado de un parcial o definitivo. Si se desconoce el tipo histórico se indica expresamente. Un envío registrado no acredita que el destinatario haya leído o recibido el documento.
+- La separación rige para los próximos envíos. Los enlaces históricos se conservan. Un enlace compartido antes con un parcial puede abrir el definitivo cuando se valida la orden. Microbiología conserva su flujo propio.
+
 - **PDF-1 (jun 2026) [IMPLEMENTADO — básico]:** `GET /api/lab/solicitudes/{id}/informe-pdf/` genera PDF en memoria (`reportlab`) con número de solicitud, fecha, paciente, médico, estado, resultados, muestras (sin `codigo_barra`), resumen microbiología si aplica, leyenda SYNESIS. No modifica estado; no usa `/media/`. Auditoría `lims_informe_pdf_download` (metadata: `solicitud_id`, `numero_solicitud`, `view`; sin PHI ni valores clínicos). Permisos: admin/laboratorio (operación interna); médico (solo sus solicitudes). Paciente/secretaría/enfermería: bloqueados. Servicio: `laboratorio/services_informes_pdf.py`.
 - **[HISTÓRICO]** la action de orden `marcar-entregado` (`ENTREGADO`) ya no existe. El PDF no cambia el estado de la orden.
 - Datos en JSON del serializer y acción `etiqueta` (ZPL simulado).

@@ -7,6 +7,7 @@ import AtencionDetailDrawer from '../modules/atenciones/components/AtencionDetai
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../utils/apiError';
 import { formatHoraDisplay } from '../utils/dateFieldFormat';
 import './TurnosMedico.css';
+import toast from 'react-hot-toast';
 
 /** Pantalla legacy: no está enrutada en App.tsx (agenda médica usa /turnos + TurnoModal). */
 
@@ -122,7 +123,7 @@ const TurnosMedico: React.FC = () => {
     try {
       // Validaciones básicas
       if (!turno.paciente || !turno.medico || !turno.recurso) {
-        alert('El turno debe tener paciente, médico y recurso asignados para crear un registro clínico.');
+        toast.error('El turno debe tener paciente, médico y recurso asignados para crear un registro clínico.');
         return;
       }
 
@@ -160,9 +161,7 @@ const TurnosMedico: React.FC = () => {
           });
         } catch (error: unknown) {
           console.error('Error obteniendo/creando atención:', error);
-          alert(
-            getSafeClinicalActionMessage(error, CLINICAL_ACTION_ERRORS.turnoIniciarAtencion)
-          );
+          toast.error(getSafeClinicalActionMessage(error, CLINICAL_ACTION_ERRORS.turnoIniciarAtencion));
         }
       } else if (turno.estado === 'REALIZADO') {
         try {
@@ -172,16 +171,16 @@ const TurnosMedico: React.FC = () => {
             setSelectedAtencionId(atencionExistente.id);
             return;
           }
-          alert('El turno está realizado pero no tiene consulta asociada.');
+          toast.error('El turno está realizado pero no tiene consulta asociada.');
         } catch (error: any) {
-          alert(error.message || 'Error al abrir la consulta.');
+          toast.error(getSafeClinicalActionMessage(error, 'No se pudo abrir la consulta.'));
         }
       } else {
-        alert('El turno debe estar CONFIRMADO para crear un registro clínico.');
+        toast.error('El turno debe estar CONFIRMADO para crear un registro clínico.');
       }
     } catch (error: any) {
       console.error('Error abriendo atención:', error);
-      alert(error.message || 'Error al abrir la atención. Por favor, intenta nuevamente.');
+      toast.error(getSafeClinicalActionMessage(error, 'No se pudo abrir la atención. Intentá nuevamente.'));
     }
   };
 

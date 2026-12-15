@@ -47,6 +47,7 @@ import {
 } from '../../../utils/limsEnterFocusNext';
 import { AntibiogramaEstadoBadge, InterpretacionAntibioticoBadge } from './MicroBadges';
 import { MotivoDialog, useMotivoDialog } from './MotivoDialog';
+import { confirmar } from '../../common/ConfirmDialog';
 
 const ADD_RES_FOCUS_ORDER = ['ab-mic', 'ab-halo', 'ab-metodo', 'ab-estandar'] as const;
 const EDIT_RES_FOCUS_ORDER = [
@@ -253,7 +254,7 @@ const AntibiogramaPanel: React.FC<AntibiogramaPanelProps> = ({
       nRes > 0
         ? `¿Eliminar antibiograma #${ab.id}? También se eliminarán ${nRes} resultado(s). Esta acción no se puede deshacer.`
         : `¿Eliminar antibiograma #${ab.id}? Esta acción no se puede deshacer.`;
-    if (!window.confirm(msg)) return;
+    if (!(await confirmar(msg, { peligro: true, confirmarLabel: 'Eliminar' }))) return;
     try {
       await deleteAntibiograma(ab.id);
       toast.success('Antibiograma eliminado');
@@ -265,9 +266,7 @@ const AntibiogramaPanel: React.FC<AntibiogramaPanelProps> = ({
 
   const eliminarResultado = async (r: ResultadoAntibiotico) => {
     if (
-      !window.confirm(
-        `¿Eliminar resultado #${r.id}? Esta acción no se puede deshacer.`
-      )
+      !(await confirmar(`¿Eliminar resultado #${r.id}? Esta acción no se puede deshacer.`, { peligro: true, confirmarLabel: 'Eliminar' }))
     ) {
       return;
     }

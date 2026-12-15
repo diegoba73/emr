@@ -1,30 +1,62 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import {
+  Announcement,
   AnnouncementAudience,
-  getActiveAnnouncements,
+  fetchActiveAnnouncements,
 } from '../lib/announcements';
 import { Body, Card, colors, Title } from './ui';
 
 export interface AnnouncementsBannerProps {
   audience?: AnnouncementAudience;
   heading?: string;
+  /** Segundos entre rotaciones (default 30). */
+  intervalSec?: number;
 }
 
 /**
- * Banner de novedades en el inicio móvil (espejo del web).
- * Se puede ocultar durante la sesión actual.
+ * Carrusel de novedades en el inicio móvil: una a la vez, rotación indefinida.
  */
 export default function AnnouncementsBanner({
   audience = 'all',
   heading = 'Novedades',
+  intervalSec = 30,
 }: AnnouncementsBannerProps) {
-  const items = useMemo(() => getActiveAnnouncements(audience) || [], [audience]);
+  const [items, setItems] = useState<Announcement[]>([]);
+  const [index, setIndex] = useState(0);
   const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchActiveAnnouncements(audience)
+      .then((rows) => {
+        if (!cancelled) {
+          setItems(rows);
+          setIndex(0);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setItems([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [audience]);
+
+  useEffect(() => {
+    if (dismissed || items.length <= 1) return undefined;
+    const ms = Math.max(5, intervalSec) * 1000;
+    const id = setInterval(() => {
+      setIndex((i) => (i + 1) % items.length);
+    }, ms);
+    return () => clearInterval(id);
+  }, [dismissed, items.length, intervalSec]);
 
   if (!items.length || dismissed) {
     return null;
   }
+
+  const item = items[index % items.length];
 
   return (
     <Card>
@@ -43,25 +75,31 @@ export default function AnnouncementsBanner({
           <Text style={{ color: colors.muted, fontSize: 18, fontWeight: '700' }}>×</Text>
         </Pressable>
       </View>
-      {items.map((item, index) => (
+      <View style={{ gap: 4, minHeight: 64 }}>
+        <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16 }}>{item.title}</Text>
+        {item.date ? (
+          <Text style={{ color: colors.muted, fontSize: 12 }}>{item.date}</Text>
+        ) : null}
+        <Body>{item.body}</Body>
+      </View>
+      {items.length > 1 ? (
         <View
-          key={item.id}
-          style={{
-            gap: 4,
-            paddingTop: index === 0 ? 0 : 10,
-            borderTopWidth: index === 0 ? 0 : 1,
-            borderTopColor: colors.border,
-          }}
+          style={{ flexDirection: 'row', gap: 6, marginTop: 10, alignItems: 'center' }}
+          accessibilityLabel={`Novedad ${index + 1} de ${items.length}`}
         >
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'baseline' }}>
-            <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16 }}>{item.title}</Text>
-            {item.date ? (
-              <Text style={{ color: colors.muted, fontSize: 12 }}>{item.date}</Text>
-            ) : null}
-          </View>
-          <Body>{item.body}</Body>
+          {items.map((n, i) => (
+            <View
+              key={n.id}
+              style={{
+                width: i === index ? 16 : 7,
+                height: 7,
+                borderRadius: 999,
+                backgroundColor: i === index ? colors.primary : colors.border,
+              }}
+            />
+          ))}
         </View>
-      ))}
+      ) : null}
     </Card>
   );
 }

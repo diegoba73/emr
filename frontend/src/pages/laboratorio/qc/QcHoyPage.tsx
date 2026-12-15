@@ -340,10 +340,10 @@ const QcHoyPage: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h5" fontWeight={800} gutterBottom>
+      <Typography component="h2" sx={{ fontSize: '1.125rem', fontWeight: 700, lineHeight: 1.3, mb: 0.75 }}>
         Hoy — controles de la mañana
       </Typography>
-      <Typography variant="body1" color="text.secondary" sx={{ mb: 2, maxWidth: 720 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2, maxWidth: 720 }}>
         Largá los controles <strong>antes</strong> de ensayar. Verde = liberado. Ámbar = falta S1 o S2. Rojo =
         no OK: calibrá y repetí el control. El OK rápido siempre sirve para salir del apuro. Cartas lun/vie
         en química, hemo, coag y ERBA EC90; VIDAS, Finecare y EDAN cargan valores a demanda.

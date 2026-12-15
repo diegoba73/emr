@@ -250,6 +250,18 @@ Roles médico, secretaría, paciente, laboratorio, enfermería → **403**. Fron
 
 ---
 
+### Entrega de informes de laboratorio general
+
+| Operación | Contrato |
+|---|---|
+| `POST /api/lab/solicitudes/{id}/enviar-informe/` | Canales `email`, `whatsapp`, `email_medico` y `whatsapp_medico`. Requiere al menos uno y permiso sobre la orden. El campo opcional `estado_esperado` admite `INFORMADO_PARCIAL` o `FINALIZADO`. Si la orden autorizada cambió de estado se responde 409 antes de enviar. |
+| `GET /api/lab/solicitudes/{id}/informe-pdf/` | La descarga autenticada para adjuntar en el chat admite `estado_esperado` como parámetro de consulta. Si difiere del estado de la orden autorizada se responde 409. |
+| `GET /api/lab/solicitudes/informe-entrega/{token}/` | Solo para órdenes en `FINALIZADO`. Se conserva la variante histórica por parámetro `t`. El enlace se reutiliza sin vencimiento por tiempo. |
+
+En parciales, `envio.informe_enlace_descarga` es nulo, el correo adjunta el PDF y `envio.whatsapp_enlaces` permite abrir chats sin URL del informe. No se genera ni se modifica el token de la orden. Preparar el chat deja `envio.whatsapp_enviado` y `envio.whatsapp_pdf_adjunto` en falso.
+
+En detalle, `tipo_ultimo_informe_enviado` es `PARCIAL`, `DEFINITIVO` o nulo si no hay evidencia de tipo para `fecha_informe_enviado`. El evento de envío incluye el tipo y la fecha. La preparación manual por sí sola no modifica esa fecha.
+
 ## Serializers usados
 
 Inferidos por ViewSet en cada app; listados detallados en serializers de `pacientes`, `turnos`, `historias_clinicas`, `laboratorio`, `api/serializers.py` (Atencion enriquecido).

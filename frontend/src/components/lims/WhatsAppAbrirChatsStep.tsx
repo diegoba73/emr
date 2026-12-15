@@ -14,6 +14,7 @@ function etiquetaRol(rol: string): string {
 export interface WhatsAppAbrirChatsStepProps {
   enlaces: WhatsAppChatEnlace[];
   pdfDescargado: boolean;
+  adjuntarParcial?: boolean;
 }
 
 /**
@@ -23,14 +24,22 @@ export interface WhatsAppAbrirChatsStepProps {
 const WhatsAppAbrirChatsStep: React.FC<WhatsAppAbrirChatsStepProps> = ({
   enlaces,
   pdfDescargado,
+  adjuntarParcial = false,
 }) => {
   return (
     <>
       <Alert severity="info" sx={{ mb: 2 }}>
-        WhatsApp no se envía solo. Abrí el chat y pulsá <strong>Enviar</strong>.
-        {pdfDescargado
-          ? ' El PDF ya se descargó: adjuntarlo es lo que funciona en esta PC (localhost no es un link tocable).'
-          : ''}
+        {adjuntarParcial ? (
+          <>
+            Abrí cada chat, verificá el destinatario y <strong>adjuntá el PDF parcial</strong>{' '}
+            que acabás de descargar antes de pulsar Enviar. El mensaje no incluye un enlace.
+          </>
+        ) : (
+          <>
+            WhatsApp no se envía solo. Abrí el chat y pulsá <strong>Enviar</strong>.
+            {pdfDescargado && ' Si el mensaje no incluye un enlace, adjuntá el PDF descargado.'}
+          </>
+        )}
       </Alert>
       {enlaces.map((item) => (
         <Button

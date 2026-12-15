@@ -25,6 +25,9 @@ import type {
   SolicitudExamenLims,
 } from '../../types/lims';
 import { resolveNavBack } from '../../utils/navBack';
+import { TOPBAR_HEIGHT } from '../../components/layout/TopNav';
+import LimsSubNav from '../../components/lims/LimsSubNav';
+import { limsPillTabsSx } from '../../components/lims/limsListadoSx';
 import {
   downloadInformeLimsPdf,
   getIqcPrecheck,
@@ -48,7 +51,7 @@ import {
 } from '../../utils/limsAccess';
 import { normalizeRol } from '../../utils/permissions';
 import { formatLimsPdfDownloadError } from '../../utils/limsDownload';
-import { formatFechaHoraDisplay } from '../../utils/dateFieldFormat';
+import { formatFechaDisplay, formatFechaHoraDisplay } from '../../utils/dateFieldFormat';
 import {
   ordenListaParaValidar,
   ordenPuedeAgregarExamenes,
@@ -78,7 +81,10 @@ import {
   limsActionBtnPrimaryOutlineSx,
   limsActionBtnSoftSx,
   limsActionBtnSuccessSx,
+  limsActionBtnSx,
 } from '../../utils/limsActionButtonSx';
+import EditNoteOutlined from '@mui/icons-material/EditNoteOutlined';
+import { confirmar } from '../../components/common/ConfirmDialog';
 
 const OrdenLimsDetalle: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -119,6 +125,11 @@ const OrdenLimsDetalle: React.FC = () => {
     label: '← Volver al listado',
   });
   const goBack = () => navigate(back.path);
+  const subNavActivo = back.path.startsWith('/laboratorio/pendientes')
+    ? ('pendientes' as const)
+    : back.path.startsWith('/laboratorio/ordenes')
+      ? ('ordenes' as const)
+      : undefined;
 
   const refreshMuestras = async (oid: number, numero?: string | null) => {
     const m = await listMuestrasPorSolicitud(oid, numero ?? undefined);
@@ -230,8 +241,9 @@ const OrdenLimsDetalle: React.FC = () => {
     const resultados = orden.resultados || [];
     const tieneAlertas = resultados.some((r) => r.es_patologico || r.es_critico);
     if (tieneAlertas) {
-      const ok = window.confirm(
-        'Hay resultados fuera de rango o críticos. ¿Confirmás la validación y liberación del informe?'
+      const ok = await confirmar(
+        'Hay resultados fuera de rango o críticos. ¿Confirmás la validación y liberación del informe?',
+        { titulo: 'Validar y liberar', confirmarLabel: 'Validar y liberar', cancelarLabel: 'Revisar' }
       );
       if (!ok) return;
     }
@@ -316,7 +328,11 @@ const OrdenLimsDetalle: React.FC = () => {
   const cancelada = e === 'CANCELADO';
   const listaParaValidar = ordenListaParaValidar(e, resultadosCompletos);
   const puedeEnviarInforme = ordenPuedeEnviarInforme(e) && progreso.conValor > 0;
-  const informeEnviado = Boolean(orden.fecha_informe_enviado);
+  const ultimoEnvio = orden.tipo_ultimo_informe_enviado === 'PARCIAL'
+    ? 'Último envío parcial'
+    : orden.tipo_ultimo_informe_enviado === 'DEFINITIVO'
+      ? 'Último envío definitivo'
+      : 'Envío previo sin tipo registrado';
   const osPermiteValidar = ordenPuedeValidarObraSocial(orden);
   const bloqueoObraSocial = !osPermiteValidar && e !== 'FINALIZADO' && !cancelada;
   const tubosPendientesRecepcion = orden.tubos_pendientes_recepcion || [];
@@ -351,37 +367,88 @@ const OrdenLimsDetalle: React.FC = () => {
   );
 
   return (
-    <Box sx={{ p: 2 }} data-demo="page-lims-detalle" data-demo-order={orden.numero}>
-      <Button size="small" onClick={goBack} sx={{ mb: 1 }}>
-        {back.label}
-      </Button>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, mb: 2 }}>
-        <Typography variant="h5">Orden {orden.numero || orden.id}</Typography>
-        <Button size="small" href={`/paciente/${orden.paciente}?tab=analisis`}
-          target="_blank" rel="noopener noreferrer">
+    <Box
+      sx={{
+        width: '100%',
+        minWidth: 0,
+        // Enter/autoenfoque usan scrollIntoView: que el campo no quede tapado por el menú
+        // superior + la franja sticky del paciente.
+        '& [data-carga-focus]': { scrollMarginTop: '136px', scrollMarginBottom: '24px' },
+      }}
+      data-demo="page-lims-detalle"
+      data-demo-order={orden.numero}
+    >
+      <LimsSubNav activo={subNavActivo} />
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 1,
+          mb: 1.5,
+        }}
+      >
+        <Button
+          variant="outlined"
+          size="small"
+          color="inherit"
+          onClick={goBack}
+          sx={{ borderColor: 'divider', textTransform: 'none' }}
+        >
+          {back.label}
+        </Button>
+        <Button
+          size="small"
+          href={`/paciente/${orden.paciente}?tab=analisis`}
+          target="_blank"
+          rel="noopener noreferrer"
+          sx={{ textTransform: 'none' }}
+        >
           Ver historial de laboratorio del paciente
         </Button>
-        <EstadoOrdenLimsChip
-          size="medium"
-          orden={{
-            estado: e,
-            tubos_pendientes_extraccion: orden.tubos_pendientes_extraccion,
-            extraccion_completa: orden.extraccion_completa,
-          }}
-        />
-        {orden.estado_obra_social ? (
-          <Chip
-            size="small"
-            label={`Obra social: ${labelObraSocialConMonto(orden.estado_obra_social, orden.monto_debe_abonar)}`}
-            color={colorEstadoObraSocial(orden.estado_obra_social)}
-            variant="outlined"
-          />
-        ) : null}
-        <Typography variant="body1" fontWeight={600}>
+      </Box>
+      {/* Franja breve sticky: paciente + DNI + orden siempre visibles al cargar lejos del inicio. */}
+      <Box
+        data-testid="orden-lims-franja-paciente"
+        sx={{
+          position: 'sticky',
+          top: TOPBAR_HEIGHT,
+          zIndex: (t) => t.zIndex.appBar - 1,
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          columnGap: 1.5,
+          rowGap: 0.5,
+          px: { xs: 1.5, sm: 2 },
+          py: 0.75,
+          mb: 1.5,
+          bgcolor: 'background.paper',
+          border: 1,
+          borderColor: 'divider',
+          borderRadius: '12px',
+          boxShadow: (t) =>
+            t.palette.mode === 'dark' ? '0 2px 6px rgba(0,0,0,0.4)' : '0 2px 6px rgba(15,23,42,0.06)',
+          '@media print': { position: 'static', boxShadow: 'none' },
+        }}
+      >
+        <Typography variant="body1" fontWeight={700} component="div" sx={{ minWidth: 0 }}>
           {orden.paciente_nombre || `Paciente #${orden.paciente}`}
           {orden.paciente_dni ? (
             <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
               DNI {orden.paciente_dni}
+            </Typography>
+          ) : null}
+          {/* «Nac.» solo si el detalle ya trae la fecha y hay identificación del paciente. */}
+          {orden.paciente_fecha_nacimiento?.trim() && (orden.paciente_dni || orden.paciente_nombre) ? (
+            <Typography
+              component="span"
+              variant="body2"
+              color="text.secondary"
+              data-testid="orden-detalle-nacimiento"
+              sx={{ ml: 1 }}
+            >
+              Nac. {formatFechaDisplay(orden.paciente_fecha_nacimiento)}
             </Typography>
           ) : null}
           {(orden.paciente_edad != null || orden.paciente_sexo) && (
@@ -402,6 +469,40 @@ const OrdenLimsDetalle: React.FC = () => {
             </Typography>
           )}
         </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto' }}>
+          <EstadoOrdenLimsChip
+            size="small"
+            orden={{
+              estado: e,
+              tubos_pendientes_extraccion: orden.tubos_pendientes_extraccion,
+              extraccion_completa: orden.extraccion_completa,
+            }}
+          />
+          <Typography
+            component="h1"
+            color="primary.main"
+            sx={{
+              fontSize: { xs: '1rem', sm: '1.125rem' },
+              fontWeight: 700,
+              lineHeight: 1.3,
+              whiteSpace: 'nowrap',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            Orden {orden.numero || orden.id}
+          </Typography>
+        </Box>
+      </Box>
+
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: 2 }}>
+        {orden.estado_obra_social ? (
+          <Chip
+            size="small"
+            label={`Obra social: ${labelObraSocialConMonto(orden.estado_obra_social, orden.monto_debe_abonar)}`}
+            color={colorEstadoObraSocial(orden.estado_obra_social)}
+            variant="outlined"
+          />
+        ) : null}
         {!resultadosCompletos && progreso.conValor > 0 && (
           <Chip
             size="small"
@@ -409,8 +510,8 @@ const OrdenLimsDetalle: React.FC = () => {
             variant="outlined"
           />
         )}
-        {informeEnviado && (
-          <Chip size="small" label="Informe enviado" color="info" variant="outlined" />
+        {orden.fecha_informe_enviado && (
+          <Chip size="small" label={ultimoEnvio} color="info" variant="outlined" />
         )}
         {finalizada && validadorInfo?.validado_por_nombre && (
           <Chip
@@ -446,11 +547,25 @@ const OrdenLimsDetalle: React.FC = () => {
         </Alert>
       )}
 
-      <Paper sx={{ p: 2, mb: 2 }}>
-        <Typography variant="subtitle2" gutterBottom>
+      <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, mb: 2, borderRadius: '12px' }}>
+        <Typography variant="subtitle2" gutterBottom sx={{ fontWeight: 700 }}>
           Acciones de orden
         </Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          {/* CTA principal en EN_PROCESO (misma condición de siempre): primero y destacado. */}
+          {enProceso && canOp && !resultadosCompletos && (
+            <Button
+              size="small"
+              variant="contained"
+              color="primary"
+              disableElevation
+              startIcon={<EditNoteOutlined fontSize="small" />}
+              sx={limsActionBtnSx}
+              onClick={() => setTab(1)}
+            >
+              Cargar resultados
+            </Button>
+          )}
           {canOp && e !== 'FINALIZADO' && e !== 'CANCELADO' && (
             <Button
               size="small"
@@ -495,17 +610,6 @@ const OrdenLimsDetalle: React.FC = () => {
               onClick={() => setOpenQuitarExamenes(true)}
             >
               Quitar exámenes
-            </Button>
-          )}
-          {enProceso && canOp && !resultadosCompletos && (
-            <Button
-              size="small"
-              variant="outlined"
-              color="primary"
-              sx={limsActionBtnPrimaryOutlineSx}
-              onClick={() => setTab(1)}
-            >
-              Cargar resultados
             </Button>
           )}
           {listaParaValidar && canOp && (
@@ -750,12 +854,15 @@ const OrdenLimsDetalle: React.FC = () => {
         )}
       </Paper>
 
-      <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
-        <Tab data-demo="lims-tab-0" label="Resumen" />
-        <Tab data-demo="lims-tab-1" label="Resultados" />
-      </Tabs>
+      <Box sx={{ borderBottom: 1, borderColor: 'divider', pb: 1, mb: 2 }}>
+        <Tabs value={tab} onChange={(_, v) => setTab(v)} aria-label="Secciones de la orden" sx={limsPillTabsSx}>
+          <Tab data-demo="lims-tab-0" label="Resumen" />
+          <Tab data-demo="lims-tab-1" label="Resultados" />
+        </Tabs>
+      </Box>
 
-      <Box data-demo="lims-content">
+      {/* Contenido ancho con scroll horizontal propio (el layout usa overflow-x: clip aquí). */}
+      <Box data-demo="lims-content" sx={{ minWidth: 0, overflowX: 'auto' }}>
         {tab === 0 && (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             <OrdenLimsResumenPanel orden={orden} />

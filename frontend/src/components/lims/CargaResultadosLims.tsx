@@ -17,6 +17,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { alpha, type SxProps, type Theme } from '@mui/material/styles';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
@@ -125,18 +126,132 @@ export interface CargaResultadosLimsProps {
 }
 
 /** Anchos fijos para que Valor/Unidad/Referencia alineen entre paneles. */
-const CARGA_COL_WIDTHS_STD = ['34%', '28%', '12%', '20%', '52px'] as const;
-const CARGA_COL_WIDTHS_TICKET = ['28%', '18%', '14%', '12%', '20%', '52px'] as const;
+/** La última columna («Informe», orden en el informe) alcanza para el título sin quebrarlo. */
+export const CARGA_COL_WIDTHS_STD = ['34%', '28%', '12%', '20%', '72px'] as const;
+export const CARGA_COL_WIDTHS_TICKET = ['28%', '18%', '14%', '12%', '20%', '72px'] as const;
+/**
+ * Anchos mínimos en px para pantallas angostas: Examen + Valor + Unidad entran juntos al
+ * inicio (300 px) y Referencia / Informe se recorren con el scroll
+ * horizontal interno del panel, sin que las columnas se pisen. Suma = ancho mínimo de la tabla.
+ * En angosto el padding horizontal de celda baja a 6 px (ver `cargaTablaSx`).
+ */
+export const CARGA_COL_MIN_STD = [112, 128, 60, 150, 68] as const;
+export const CARGA_COL_MIN_TICKET = [112, 120, 96, 64, 150, 68] as const;
+const MQ_CARGA_ANGOSTA = '@media (max-width: 759.95px)';
+
+const sumar = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
+
+/**
+ * Estilo visual de la grilla de carga (solo presentación): cabecera tenue, fila con foco
+ * resaltada suavemente y campo enfocado bien delineado para ver dónde se escribe.
+ * El foco no pisa el borde de error (.Mui-error) ni el resaltado clínico (fondo de
+ * fuera de referencia).
+ */
+const cargaTablaSx = (ticket: boolean): SxProps<Theme> => {
+  const pct = ticket ? CARGA_COL_WIDTHS_TICKET : CARGA_COL_WIDTHS_STD;
+  const min = ticket ? CARGA_COL_MIN_TICKET : CARGA_COL_MIN_STD;
+  const colsDesktop: Record<string, { width: string }> = {};
+  const colsAngosta: Record<string, { width: string }> = {};
+  pct.forEach((w, i) => {
+    colsDesktop[`& col.carga-col-${i}`] = { width: w };
+    colsAngosta[`& col.carga-col-${i}`] = { width: `${min[i]}px` };
+  });
+  return {
+    tableLayout: 'fixed',
+    width: '100%',
+    minWidth: ticket ? 720 : 600,
+    ...colsDesktop,
+    [MQ_CARGA_ANGOSTA]: {
+      minWidth: sumar(min),
+      ...colsAngosta,
+      '& .MuiTableCell-root': { px: 0.75 },
+      ...(!ticket && {
+        '& input.MuiInputBase-input[data-carga-focus]': {
+          px: 0.75,
+          '&::placeholder': { fontSize: '0.8125rem' },
+        },
+      }),
+    },
+    ...cargaTablaBaseSx,
+  } as SxProps<Theme>;
+};
+
+const cargaTablaBaseSx = {
+  '& .MuiTableCell-root': {
+    textAlign: 'left',
+    verticalAlign: 'middle',
+    borderBottomColor: 'divider',
+    overflowWrap: 'break-word',
+  },
+  '& tbody .MuiTableCell-root[rowspan]': {
+    verticalAlign: 'middle',
+  },
+  '& thead .MuiTableCell-root': {
+    fontSize: '0.75rem',
+    fontWeight: 600,
+    color: 'text.secondary',
+    letterSpacing: 0.2,
+    py: 1,
+    bgcolor: (t: Theme) =>
+      t.palette.mode === 'dark' ? alpha(t.palette.common.white, 0.04) : alpha(t.palette.grey[500], 0.07),
+  },
+  '& tbody tr:last-of-type > td': { borderBottom: 0 },
+  '& tbody tr': { transition: 'background-color 120ms ease' },
+  '& tbody tr:focus-within': {
+    bgcolor: (t: Theme) => alpha(t.palette.primary.main, t.palette.mode === 'dark' ? 0.14 : 0.06),
+  },
+  // Foco visible solo en campos sin error: el borde rojo de .Mui-error se conserva tal cual
+  // y no se cambia el fondo (respeta el resaltado de fuera de referencia).
+  '& tbody .MuiOutlinedInput-root.Mui-focused:not(.Mui-error) .MuiOutlinedInput-notchedOutline': {
+    borderWidth: 2,
+    borderColor: 'primary.main',
+  },
+  '& tbody .MuiOutlinedInput-root.Mui-focused:not(.Mui-error)': {
+    boxShadow: (t: Theme) => `0 0 0 3px ${alpha(t.palette.primary.main, 0.18)}`,
+  },
+};
 
 function CargaColGroup({ ticket }: { ticket: boolean }) {
   const widths = ticket ? CARGA_COL_WIDTHS_TICKET : CARGA_COL_WIDTHS_STD;
   return (
     <colgroup>
-      {widths.map((w, i) => (
-        <col key={i} style={{ width: w }} />
+      {widths.map((_w, i) => (
+        <col key={i} className={`carga-col-${i}`} />
       ))}
     </colgroup>
   );
+}
+
+/** Índices del hemograma que se autocompletan desde HGB/HTO/Hematíes. */
+const INDICES_AUTOFILL = new Set(['VCM', 'HCM', 'CHCM']);
+
+type GrupoCarga = ReturnType<typeof groupResultadosPorPanel>[number];
+
+/**
+ * Solo presentación: une en un bloque los grupos consecutivos de un único examen para que
+ * compartan encabezado. Respeta el orden del informe (y por eso también el de Enter);
+ * paneles, hemograma y entrada por ticket conservan su propia tabla.
+ */
+export function agruparBloquesCarga(
+  grupos: GrupoCarga[],
+  tiposExamenMap: Map<number, LimsTipoExamen>
+): GrupoCarga[][] {
+  const esSimple = (g: GrupoCarga) =>
+    g.resultados.length === 1 &&
+    g.codigo !== PANEL_HEMOGRAMA &&
+    !usesTicketEntry(
+      tiposExamenMap.get(g.resultados[0].tipo_examen),
+      g.resultados[0].tipo_examen_codigo
+    );
+  const bloques: GrupoCarga[][] = [];
+  let abierto = false;
+  for (const g of grupos) {
+    const simple = esSimple(g);
+    if (simple && abierto) bloques[bloques.length - 1].push(g);
+    else bloques.push([g]);
+    abierto = simple;
+  }
+  return bloques;
 }
 
 /**
@@ -147,9 +262,6 @@ function CargaColGroup({ ticket }: { ticket: boolean }) {
  * FiO2 puede repetirse en UI (EAB art + ven); en Enter se deduplica la clave
  * para no volver al primer FiO2 al salir del panel arterial.
  */
-/** Índices del hemograma que se autocompletan desde HGB/HTO/Hematíes. */
-const INDICES_AUTOFILL = new Set(['VCM', 'HCM', 'CHCM']);
-
 export function buildCargaFocusOrder(
   grupos: ReturnType<typeof groupResultadosPorPanel>,
   tiposExamenMap: Map<number, LimsTipoExamen>
@@ -324,6 +436,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         .join('|'),
     [resultados]
   );
+  const bloques = useMemo(() => agruparBloquesCarga(grupos, tiposExamenMap), [grupos, tiposExamenMap]);
   const focusOrder = useMemo(() => buildCargaFocusOrder(grupos, tiposExamenMap), [grupos, tiposExamenMap]);
   const guardarBtnRef = useRef<HTMLButtonElement>(null);
   const validarBtnRef = useRef<HTMLButtonElement>(null);
@@ -1165,7 +1278,13 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   const renderEditRow = useCallback(
     (
       r: (typeof resultados)[number],
-      ordenOpts?: { ordenRowSpan?: number; grupoKey?: string; grupoIndex?: number }
+      ordenOpts?: {
+        ordenRowSpan?: number;
+        grupoKey?: string;
+        grupoIndex?: number;
+        /** Panel de un solo examen dentro de la tabla unida: conserva su nombre a la vista. */
+        panelLabel?: string;
+      }
     ) => {
       const row = draft[r.id] || emptyDraft();
       const te = getTipoExamenCatalog(r.tipo_examen, tiposExamenMap);
@@ -1254,12 +1373,51 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
       return (
         <TableRow key={r.id}>
           <TableCell>
-            <Typography variant="body2" fontWeight={600}>
-              {r.tipo_examen_nombre || r.tipo_examen}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" display="block">
-              {r.tipo_examen_codigo}
-            </Typography>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 0.5 }}>
+              <Box sx={{ flex: '1 1 80px', minWidth: 0 }}>
+                <Typography variant="body2" fontWeight={600}>
+                  {r.tipo_examen_nombre || r.tipo_examen}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" display="block">
+                  {r.tipo_examen_codigo}
+                  {fechaExtraccionPorResultado.get(r.id)
+                    ? ` · Extracción: ${formatFechaHoraDisplay(fechaExtraccionPorResultado.get(r.id))}`
+                    : ''}
+                  {ordenOpts?.panelLabel ? ` · ${ordenOpts.panelLabel}` : ''}
+                </Typography>
+              </Box>
+              {previos.length > 0 && (
+                <Tooltip title="Ver historial y tendencia">
+                  <IconButton
+                    size="small"
+                    color="primary"
+                    aria-label={`Ver historial de ${r.tipo_examen_nombre || r.tipo_examen}`}
+                    onClick={() => {
+                  const valorActual =
+                    (informePreview && String(informePreview).trim()) ||
+                    (row.valor || '').trim() ||
+                    (r.valor_obtenido || '').trim() ||
+                    '';
+                  setTendencia({
+                    tipoExamenId: r.tipo_examen,
+                    tipoExamenNombre: String(
+                      r.tipo_examen_nombre || r.tipo_examen || 'Analito'
+                    ),
+                    tipoExamenCodigo: r.tipo_examen_codigo,
+                    valorDisplay: valorActual,
+                    valorNumerico: row.valor_numerico || r.valor_numerico,
+                    unidad: unidadLabel || r.unidad || null,
+                    rangoMin: r.rango_min_snapshot,
+                    rangoMax: r.rango_max_snapshot,
+                    fecha: fechaExtraccionPorResultado.get(r.id) || null,
+                  });
+                }}
+                  >
+                    <ShowChartIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              )}
+            </Box>
             {typeof r.calculo_meta?.ecuacion === 'string' && r.calculo_meta.ecuacion && (
               <Chip
                 size="small"
@@ -1276,11 +1434,6 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
                 sx={{ mt: 0.5, height: 22 }}
               />
             )}
-            {fechaExtraccionPorResultado.get(r.id) && (
-              <Typography variant="caption" color="text.secondary" display="block">
-                Extracción: {formatFechaHoraDisplay(fechaExtraccionPorResultado.get(r.id))}
-              </Typography>
-            )}
             {r.estado_derivacion && r.estado_derivacion !== 'LOCAL' && (
               <Box sx={{ mt: 0.5, display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
                 <Chip
@@ -1293,43 +1446,6 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
                       : ''
                   }`}
                 />
-              </Box>
-            )}
-            {previos.length > 0 && (
-              <Box sx={{ mt: 0.75 }}>
-                <Tooltip title="Ver tendencia histórica">
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    color="primary"
-                    disableRipple
-                    startIcon={<ShowChartIcon fontSize="small" />}
-                    aria-label={`Ver historial de ${r.tipo_examen_nombre || r.tipo_examen}`}
-                    onClick={() => {
-                      const valorActual =
-                        (informePreview && String(informePreview).trim()) ||
-                        (row.valor || '').trim() ||
-                        (r.valor_obtenido || '').trim() ||
-                        '';
-                      setTendencia({
-                        tipoExamenId: r.tipo_examen,
-                        tipoExamenNombre: String(
-                          r.tipo_examen_nombre || r.tipo_examen || 'Analito'
-                        ),
-                        tipoExamenCodigo: r.tipo_examen_codigo,
-                        valorDisplay: valorActual,
-                        valorNumerico: row.valor_numerico || r.valor_numerico,
-                        unidad: unidadLabel || r.unidad || null,
-                        rangoMin: r.rango_min_snapshot,
-                        rangoMax: r.rango_max_snapshot,
-                        fecha: fechaExtraccionPorResultado.get(r.id) || null,
-                      });
-                    }}
-                    sx={{ minWidth: 0, px: 1, py: 0.15, textTransform: 'none' }}
-                  >
-                    Historial
-                  </Button>
-                </Tooltip>
               </Box>
             )}
           </TableCell>
@@ -1345,7 +1461,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
           ) : ticketEntry ? (
             <>
               <TableCell>
-                <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, flexWrap: 'nowrap' }}>
+                <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, flexWrap: 'wrap' }}>
                   <Box sx={{ flex: '1 1 auto', minWidth: 88 }}>
                     <TextField
                       size="small"
@@ -1402,7 +1518,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
             </>
           ) : (
             <TableCell>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'nowrap' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                 <Box sx={{ flex: '1 1 120px', minWidth: 100 }}>
                   <TextField
                     size="small"
@@ -1450,7 +1566,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
               </Box>
             </TableCell>
           )}
-          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+          <TableCell>
             <Typography variant="body2">
               {esFormula && FORMULA_LEUCO_CODIGOS.has(codigoUpper) && valorDisplayExtra
                 ? '—'
@@ -1466,7 +1582,15 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
               align="left"
               sx={{ verticalAlign: 'middle', width: 52, px: 0.5 }}
             >
-              <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+              {/* Fila única: flechas a la par para no agrandar el renglón. */}
+              <Box
+                sx={{
+                  display: 'flex',
+                  flexDirection: (ordenOpts.ordenRowSpan ?? 1) > 1 ? 'column' : 'row',
+                  alignItems: 'flex-start',
+                  '& .MuiIconButton-root': { p: 0.5 },
+                }}
+              >
                 <IconButton
                   size="small"
                   aria-label="Subir en informe"
@@ -1685,8 +1809,10 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
               </Typography>
             </Alert>
           )}
-          {grupos.map((grupo) => {
-            const grupoIndex = ordenGrupos.indexOf(grupo.key);
+          {bloques.map((bloque) => {
+            const grupo = bloque[0];
+            const unido = bloque.length > 1;
+            const titulo = unido ? 'Determinaciones individuales' : grupo.titulo;
             const usaTicket = grupo.resultados.some((r) => {
               const te = tiposExamenMap.get(r.tipo_examen);
               return usesTicketEntry(te, r.tipo_examen_codigo);
@@ -1697,10 +1823,10 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
             });
             const esGrupoHemograma = grupo.codigo === PANEL_HEMOGRAMA;
             return (
-              <Box key={grupo.key} sx={{ mb: 3 }}>
-                <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1 }}>
-                  {grupo.titulo}
-                  {grupo.codigo ? (
+              <Box key={grupo.key} sx={{ mb: 2 }}>
+                <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 0.75 }}>
+                  {titulo}
+                  {!unido && grupo.codigo ? (
                     <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
                       ({grupo.codigo})
                     </Typography>
@@ -1721,20 +1847,16 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
                     )}
                   </Alert>
                 )}
-                <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto' }}>
+                <TableContainer
+                  component={Paper}
+                  variant="outlined"
+                  role="region"
+                  aria-label={`Carga de resultados: ${titulo}`}
+                  sx={{ overflowX: 'auto', overscrollBehaviorX: 'contain', borderRadius: '12px' }}
+                >
                   <Table
                     size="small"
-                    sx={{
-                      tableLayout: 'fixed',
-                      width: '100%',
-                      '& .MuiTableCell-root': {
-                        textAlign: 'left',
-                        verticalAlign: 'top',
-                      },
-                      '& tbody .MuiTableCell-root[rowspan]': {
-                        verticalAlign: 'middle',
-                      },
-                    }}
+                    sx={cargaTablaSx(usaTicket)}
                   >
                     <CargaColGroup ticket={usaTicket} />
                     <TableHead>
@@ -1750,20 +1872,30 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
                         )}
                         <TableCell>Unidad</TableCell>
                         <TableCell>Referencia</TableCell>
-                        <TableCell align="left">Informe</TableCell>
+                        <TableCell
+                          align="left"
+                          className="carga-th-informe"
+                          sx={{ whiteSpace: 'nowrap', px: 0.75 }}
+                        >
+                          Informe
+                        </TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {grupo.resultados.map((r, idx) =>
-                        renderEditRow(
-                          r,
-                          idx === 0
-                            ? {
-                                ordenRowSpan: grupo.resultados.length,
-                                grupoKey: grupo.key,
-                                grupoIndex,
-                              }
-                            : undefined
+                      {bloque.flatMap((g) =>
+                        g.resultados.map((r, idx) =>
+                          renderEditRow(
+                            r,
+                            idx === 0
+                              ? {
+                                  ordenRowSpan: g.resultados.length,
+                                  grupoKey: g.key,
+                                  grupoIndex: ordenGrupos.indexOf(g.key),
+                                  panelLabel:
+                                    unido && g.codigo ? `${g.titulo} (${g.codigo})` : undefined,
+                                }
+                              : undefined
+                          )
                         )
                       )}
                     </TableBody>

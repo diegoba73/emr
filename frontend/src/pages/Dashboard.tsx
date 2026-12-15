@@ -2,161 +2,115 @@ import React from 'react';
 import {
   Box,
   Typography,
-  GridLegacy as Grid,
   Card,
   CardActionArea,
-  CardContent,
   Avatar,
   Paper,
   Chip,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import {
   CalendarToday,
   LocalHospital,
-  Add,
   Search,
   Folder,
   Hotel,
   Science,
-  Inventory,
-  Insights,
+  EventAvailable,
+  Biotech,
+  ChevronRight,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import AnnouncementsBanner from '../components/AnnouncementsBanner';
+import ResumenDelDia from '../components/ResumenDelDia';
 import { useData } from '../contexts/DataContext';
-import { canAccessBiDashboard } from '../utils/permissions';
+import type { User } from '../types';
+import {
+  canAccessArchivosMedicos,
+  canAccessAtenciones,
+  canAccessGuardia,
+  canAccessInternacion,
+  canAccessPacientes,
+  canAccessPortal,
+  canAccessPortalTurnos,
+  canAccessSolicitudes,
+} from '../utils/permissions';
+import { canAccessLimsPendientes } from '../utils/limsAccess';
+import { canAccessTurnosAgenda } from '../utils/turnoPermissions';
+import { accessIconSx, emptyStateSx } from '../components/common/pageLayoutSx';
 
 interface QuickActionCard {
   title: string;
   description: string;
   icon: React.ReactElement;
   path: string;
-  color: string;
-  roles: string[];
+  canAccess: (user: User | null) => boolean;
 }
 
 const quickActions: QuickActionCard[] = [
-  {
-    title: 'Nuevo turno',
-    description: 'Crear un nuevo turno médico',
-    icon: <Add />,
-    path: '/turnos?action=create',
-    color: '#667eea',
-    roles: ['medico', 'admin', 'secretaria', 'enfermeria'],
-  },
   {
     title: 'Buscar Paciente',
     description: 'Buscar y ver información de pacientes',
     icon: <Search />,
     path: '/pacientes',
-    color: '#764ba2',
-    roles: ['medico', 'admin', 'secretaria', 'secretaria_lab', 'enfermeria'],
+    canAccess: canAccessPacientes,
   },
   {
     title: 'Ver calendario',
     description: 'Ver calendario de turnos',
     icon: <CalendarToday />,
     path: '/turnos',
-    color: '#48bb78',
-    roles: [
-      'medico',
-      'admin',
-      'secretaria',
-      'enfermeria',
-      'kinesiologo',
-      'radiologo',
-      'ecografista',
-      'fonoaudiologo',
-    ],
+    // Agenda staff: el paciente reserva por portal («Mis turnos»).
+    canAccess: (u) => canAccessTurnosAgenda(u) && !canAccessPortal(u),
   },
   {
     title: 'Nueva orden',
     description: 'Crear una orden de laboratorio',
     icon: <Science />,
     path: '/laboratorio/pendientes?action=nueva',
-    color: '#3182ce',
-    roles: ['laboratorio', 'secretaria_lab', 'admin'],
-  },
-  {
-    title: 'Recepción muestras',
-    description: 'Recibir muestras escaneando el código de barras',
-    icon: <Inventory />,
-    path: '/laboratorio/muestras/recepcion',
-    color: '#2b6cb0',
-    roles: ['laboratorio', 'secretaria_lab', 'admin'],
+    canAccess: canAccessLimsPendientes,
   },
   {
     title: 'Atenciones Clínicas',
     description: 'Ver y gestionar atenciones clínicas',
     icon: <LocalHospital />,
     path: '/atenciones',
-    color: '#4299e1',
-    roles: ['medico', 'admin', 'enfermeria', 'paciente'],
+    canAccess: canAccessAtenciones,
   },
   {
     title: 'Mis archivos',
     description: 'Ver documentos y archivos médicos',
     icon: <Folder />,
     path: '/archivos',
-    color: '#ed8936',
-    roles: ['paciente'],
+    canAccess: (u) => canAccessPortal(u) && canAccessArchivosMedicos(u),
   },
   {
     title: 'Mis turnos',
     description: 'Reservar consultas y ver tus turnos',
-    icon: <Folder />,
+    icon: <EventAvailable />,
     path: '/portal/turnos',
-    color: '#38b2ac',
-    roles: ['paciente'],
+    canAccess: canAccessPortalTurnos,
   },
   {
     title: 'Análisis clínico',
     description: 'Estado de tus estudios de laboratorio',
-    icon: <Folder />,
+    icon: <Biotech />,
     path: '/solicitudes',
-    color: '#805ad5',
-    roles: ['paciente'],
+    canAccess: (u) => canAccessPortal(u) && canAccessSolicitudes(u),
   },
   {
     title: 'Internación',
     description: 'Gestionar internaciones',
     icon: <Hotel />,
     path: '/internacion',
-    color: '#9f7aea',
-    roles: [
-      'medico',
-      'admin',
-      'enfermeria',
-      'secretaria',
-      'secretaria_lab',
-      'kinesiologo',
-      'laboratorio',
-      'bioquimico',
-    ],
-  },
-  {
-    title: 'Estadísticas',
-    description: 'Volúmenes y métricas de laboratorio',
-    icon: <Insights />,
-    path: '/laboratorio/estadisticas',
-    color: '#dd6b20',
-    roles: ['secretaria_lab', 'bioquimico', 'admin'],
+    canAccess: canAccessInternacion,
   },
   {
     title: 'Guardia',
     description: 'Atenciones de guardia',
     icon: <LocalHospital />,
     path: '/guardia',
-    color: '#e53e3e',
-    roles: ['secretaria_lab'],
-  },
-  {
-    title: 'Indicadores de calidad',
-    description: 'KPIs de laboratorio, turnos e internación',
-    icon: <Insights />,
-    path: '/bi',
-    color: '#0d9488',
-    roles: ['bioquimico'],
+    canAccess: canAccessGuardia,
   },
 ];
 
@@ -172,25 +126,9 @@ const Dashboard: React.FC = () => {
     );
   }
 
-  // Filtrar acciones según el rol del usuario
-  const getFilteredActions = (): QuickActionCard[] => {
-    if (!currentUser) return [];
-
-    const userRole = (currentUser.rol || '').toLowerCase();
-    const isAdmin = userRole === 'admin' || currentUser.is_superuser;
-
-    return quickActions.filter((action) => {
-      // Indicadores: solo bioquímico (no hereda el bypass de admin).
-      if (action.path === '/bi') {
-        return canAccessBiDashboard(currentUser);
-      }
-      if (action.roles.includes('all')) return true;
-      if (isAdmin) return true; // Admin ve el resto
-      return action.roles.includes(userRole);
-    });
-  };
-
-  const filteredActions = getFilteredActions();
+  const filteredActions = currentUser
+    ? quickActions.filter((action) => action.canAccess(currentUser))
+    : [];
 
   // Obtener nombre completo del usuario
   const getUserDisplayName = (): string => {
@@ -215,77 +153,76 @@ const Dashboard: React.FC = () => {
 
   return (
     <Box>
-      <AnnouncementsBanner audience="staff" />
-
-      {/* Header de Bienvenida */}
-      <Paper
-        elevation={2}
-        sx={{
-          p: 3,
-          mb: 4,
-          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          color: 'white',
-          borderRadius: 2,
-        }}
+      {/* Cabecera compacta: saludo, rol y especialidad */}
+      <Box
+        data-testid="dashboard-header"
+        sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2, flexWrap: 'wrap' }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <Avatar
+        <Avatar
+          aria-hidden
+          sx={{
+            width: 44,
+            height: 44,
+            fontSize: '1.125rem',
+            fontWeight: 600,
+            color: 'primary.main',
+            bgcolor: (t) => alpha(t.palette.primary.main, t.palette.mode === 'dark' ? 0.18 : 0.1),
+          }}
+        >
+          {currentUser?.first_name?.[0] || currentUser?.username?.[0] || 'U'}
+        </Avatar>
+        <Box sx={{ minWidth: 0, flex: '1 1 240px' }}>
+          <Typography
+            component="h1"
             sx={{
-              width: 64,
-              height: 64,
-              bgcolor: 'rgba(255, 255, 255, 0.2)',
-              fontSize: '1.5rem',
+              fontSize: { xs: '1.375rem', sm: '1.5625rem' },
+              fontWeight: 700,
+              lineHeight: 1.25,
+              letterSpacing: '-0.01em',
+              overflowWrap: 'anywhere',
             }}
           >
-            {currentUser?.first_name?.[0] || currentUser?.username?.[0] || 'U'}
-          </Avatar>
-          <Box sx={{ flexGrow: 1 }}>
-            <Typography variant="h4" component="h1" fontWeight="bold" gutterBottom>
-              Bienvenido, {getRoleTitle()} {getUserDisplayName()}
-            </Typography>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1 }}>
-              <Chip
-                label={currentUser?.rol || 'Usuario'}
-                size="small"
-                sx={{
-                  bgcolor: 'rgba(255, 255, 255, 0.2)',
-                  color: 'white',
-                  fontWeight: 600,
-                }}
-              />
-              {currentUser?.medico?.especialidad && (
-                <Chip
-                  label={currentUser.medico.especialidad.nombre}
-                  size="small"
-                  sx={{
-                    bgcolor: 'rgba(255, 255, 255, 0.2)',
-                    color: 'white',
-                  }}
-                />
-              )}
-            </Box>
+            Bienvenido, {getRoleTitle()} {getUserDisplayName()}
+          </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.5, flexWrap: 'wrap' }}>
+            <Chip label={currentUser?.rol || 'Usuario'} size="small" variant="outlined" color="primary" />
+            {currentUser?.medico?.especialidad && (
+              <Chip label={currentUser.medico.especialidad.nombre} size="small" variant="outlined" />
+            )}
           </Box>
         </Box>
-      </Paper>
+      </Box>
 
-      {/* Grid de Acciones Rápidas */}
-      <Typography variant="h5" component="h2" gutterBottom sx={{ mb: 3, fontWeight: 600 }}>
+      <AnnouncementsBanner audience="staff" />
+
+      {/* Accesos operativos */}
+      <Typography
+        variant="h5"
+        component="h2"
+        sx={{ fontSize: '1rem', fontWeight: 600, mb: 1.25, color: 'text.secondary' }}
+      >
         Acciones Rápidas
       </Typography>
 
-      <Grid container spacing={3}>
+      <Box
+        component="ul"
+        aria-label="Acciones Rápidas"
+        sx={{
+          listStyle: 'none',
+          m: 0,
+          p: 0,
+          display: 'grid',
+          gap: 1.5,
+          gridTemplateColumns: { xs: '1fr', sm: 'repeat(auto-fill, minmax(260px, 1fr))' },
+        }}
+      >
         {filteredActions.map((action) => (
-          <Grid item xs={12} sm={6} md={4} lg={3} key={action.title}>
+          <Box component="li" key={action.title} sx={{ minWidth: 0 }}>
             <Card
               sx={{
                 height: '100%',
-                display: 'flex',
-                flexDirection: 'column',
-                transition: 'transform 0.2s, box-shadow 0.2s',
-                '&:hover': {
-                  transform: 'translateY(-4px)',
-                  boxShadow: 6,
-                },
+                transition: 'border-color 0.15s',
+                '&:hover': { borderColor: 'primary.main' },
               }}
             >
               <CardActionArea
@@ -293,50 +230,42 @@ const Dashboard: React.FC = () => {
                 sx={{
                   height: '100%',
                   display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'stretch',
+                  alignItems: 'center',
+                  justifyContent: 'flex-start',
+                  gap: 1.5,
+                  px: 2,
+                  py: 1.5,
+                  '&.Mui-focusVisible': { outline: (t) => `2px solid ${t.palette.primary.main}`, outlineOffset: -2 },
                 }}
               >
-                <CardContent sx={{ flexGrow: 1, p: 3 }}>
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      width: 56,
-                      height: 56,
-                      borderRadius: 2,
-                      bgcolor: `${action.color}15`,
-                      color: action.color,
-                      mb: 2,
-                      '& svg': {
-                        fontSize: 32,
-                      },
-                    }}
-                  >
-                    {action.icon}
-                  </Box>
-                  <Typography variant="h6" component="h3" gutterBottom fontWeight={600}>
+                <Box sx={accessIconSx} aria-hidden>
+                  {action.icon}
+                </Box>
+                <Box sx={{ minWidth: 0, flex: 1 }}>
+                  <Typography component="h3" sx={{ fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.3 }}>
                     {action.title}
                   </Typography>
-                  <Typography variant="body2" color="text.secondary">
+                  <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.4 }}>
                     {action.description}
                   </Typography>
-                </CardContent>
+                </Box>
+                <ChevronRight aria-hidden sx={{ color: 'text.secondary', flexShrink: 0 }} />
               </CardActionArea>
             </Card>
-          </Grid>
+          </Box>
         ))}
-      </Grid>
+      </Box>
 
       {/* Mensaje si no hay acciones disponibles */}
       {filteredActions.length === 0 && (
-        <Paper sx={{ p: 4, textAlign: 'center' }}>
-          <Typography variant="h6" color="text.secondary">
+        <Paper variant="outlined" sx={emptyStateSx}>
+          <Typography variant="body1" color="text.secondary">
             No hay acciones disponibles para tu rol
           </Typography>
         </Paper>
       )}
+
+      <ResumenDelDia />
     </Box>
   );
 };

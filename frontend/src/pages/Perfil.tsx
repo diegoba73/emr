@@ -13,6 +13,8 @@ import {
 } from '@mui/material';
 import { Save } from '@mui/icons-material';
 import { useData } from '../contexts/DataContext';
+import PageHeader from '../components/common/PageHeader';
+import { sectionSx, sectionTitleSx } from '../components/common/pageLayoutSx';
 import { apiService } from '../services/api';
 import type { UpdateCurrentUserPayload, UserProfileData } from '../types';
 
@@ -160,13 +162,11 @@ const Perfil: React.FC = () => {
   }
 
   return (
-    <Box component="form" onSubmit={handleSave} sx={{ maxWidth: 900, mx: 'auto' }}>
-      <Typography variant="h5" fontWeight={600} gutterBottom>
-        Mi perfil
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Consulte y edite sus datos personales. El usuario y el rol no se pueden modificar desde aquí.
-      </Typography>
+    <Box component="form" onSubmit={handleSave} sx={{ maxWidth: 960 }}>
+      <PageHeader
+        titulo="Mi perfil"
+        contexto="Consulte y edite sus datos personales. El usuario y el rol no se pueden modificar desde aquí."
+      />
 
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>
@@ -179,8 +179,8 @@ const Perfil: React.FC = () => {
         </Alert>
       )}
 
-      <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 2 }}>
-        <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+      <Paper variant="outlined" sx={sectionSx}>
+        <Typography component="h2" sx={sectionTitleSx}>
           Datos de cuenta
         </Typography>
         <Grid container spacing={2}>
@@ -242,8 +242,8 @@ const Perfil: React.FC = () => {
         </Grid>
       </Paper>
 
-      <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 2 }}>
-        <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+      <Paper variant="outlined" sx={sectionSx}>
+        <Typography component="h2" sx={sectionTitleSx}>
           Datos personales
         </Typography>
         <Grid container spacing={2}>
@@ -344,8 +344,8 @@ const Perfil: React.FC = () => {
         </Grid>
       </Paper>
 
-      <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 2 }}>
-        <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+      <Paper variant="outlined" sx={sectionSx}>
+        <Typography component="h2" sx={sectionTitleSx}>
           Contacto de emergencia
         </Typography>
         <Grid container spacing={2}>
@@ -379,8 +379,8 @@ const Perfil: React.FC = () => {
         </Grid>
       </Paper>
 
-      <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 2 }}>
-        <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+      <Paper variant="outlined" sx={sectionSx}>
+        <Typography component="h2" sx={sectionTitleSx}>
           Cambiar contraseña
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>

@@ -50,7 +50,7 @@ const Recursos: React.FC = () => {
 
   if (!isAdmin) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box>
         <Alert severity="error">
           No tiene permisos para acceder a esta sección. Solo los administradores
           pueden gestionar consultorios, salas y quirófanos.
