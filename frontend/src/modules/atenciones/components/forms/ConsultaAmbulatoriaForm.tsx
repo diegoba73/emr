@@ -25,6 +25,7 @@ import { formatAvisosFrecuenciaConfirmacion } from '../../../../utils/limsRestri
 import SignosVitalesPanel from '../../../../components/clinical/SignosVitalesPanel';
 import { establecerProblemaPrincipal } from '../../../../services/pacienteProblemas';
 import { marcarAtendidoPorTurno } from '../../../../services/recepcionApi';
+import { confirmar } from '../../../../components/common/ConfirmDialog';
 
 interface ConsultaAmbulatoriaFormProps {
   atencionId: number;
@@ -336,7 +337,11 @@ const ConsultaAmbulatoriaForm: React.FC<ConsultaAmbulatoriaFormProps> = ({
           );
           if (
             avisos.length > 0 &&
-            !window.confirm(formatAvisosFrecuenciaConfirmacion(avisos))
+            !(await confirmar(formatAvisosFrecuenciaConfirmacion(avisos), {
+        titulo: 'Aviso de cobertura',
+        confirmarLabel: 'Enviar igual',
+        cancelarLabel: 'Revisar pedidos',
+      }))
           ) {
             toast.error(
               'La consulta se guardó, pero no se enviaron los pedidos de laboratorio (aviso de cobertura). Podés corregirlos y reintentar.'

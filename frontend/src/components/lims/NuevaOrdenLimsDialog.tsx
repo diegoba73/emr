@@ -116,6 +116,7 @@ import {
   agruparParaPedidoCompleto,
   particionarSeleccionPorMateriales,
 } from '../../utils/limsParticionMateriales';
+import { avisar } from '../common/ConfirmDialog';
 
 export interface DraftMicroPayload {
   items: Array<{
@@ -461,7 +462,7 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
       const exam = examenes.find((e) => e.id === id);
       const msg = mensajeBloqueoExamen(exam?.codigo, restriccionesEnsayos);
       if (msg) {
-        window.alert(msg);
+        void avisar(msg, 'Estudio no disponible');
         return;
       }
       toggleExamen(id);
@@ -478,7 +479,7 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
       const panel = paneles.find((p) => p.id === id);
       const msg = mensajeBloqueoExamen(panel?.codigo, restriccionesEnsayos);
       if (msg) {
-        window.alert(msg);
+        void avisar(msg, 'Estudio no disponible');
         return;
       }
       togglePanel(id);

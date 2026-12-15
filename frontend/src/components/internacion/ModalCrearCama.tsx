@@ -34,6 +34,7 @@ import { useData } from '../../contexts/DataContext';
 import { administracionUrl } from '../../utils/administracionUrl';
 import toast from 'react-hot-toast';
 import { CLINICAL_ACTION_ERRORS, getSafeClinicalActionMessage } from '../../utils/apiError';
+import { confirmar } from '../common/ConfirmDialog';
 
 interface ModalCrearCamaProps {
   open: boolean;
@@ -275,7 +276,7 @@ const ModalCrearCama: React.FC<ModalCrearCamaProps> = ({ open, onClose, onSucces
       return;
     }
 
-    if (!window.confirm(`¿Retirar de uso la cama "${camaSeleccionada.nombre}"? Se conservarán las internaciones y su historial.`)) {
+    if (!(await confirmar(`¿Retirar de uso la cama "${camaSeleccionada.nombre}"? Se conservarán las internaciones y su historial.`, { peligro: true, confirmarLabel: 'Retirar' }))) {
       return;
     }
 

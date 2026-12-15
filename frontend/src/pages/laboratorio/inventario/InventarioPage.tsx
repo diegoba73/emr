@@ -69,6 +69,7 @@ import {
   filterReactivosBusqueda,
   matchesSearch,
 } from './inventarioSearch';
+import { confirmar } from '../../../components/common/ConfirmDialog';
 
 /** Tablas anchas (13 columnas): scroll horizontal dentro del contenedor, nunca de la página. */
 const inventarioTableWrapSx = {
@@ -375,7 +376,7 @@ const InventarioPage: React.FC = () => {
     doDelete: () => Promise<unknown>,
     doDeactivate?: () => Promise<unknown>
   ) => {
-    if (!window.confirm(`¿Eliminar ${label}?`)) return;
+    if (!(await confirmar(`¿Eliminar ${label}?`, { peligro: true, confirmarLabel: 'Eliminar' }))) return;
     try {
       await doDelete();
       toast.success('Eliminado');
@@ -383,9 +384,7 @@ const InventarioPage: React.FC = () => {
     } catch (e) {
       if (doDeactivate && isProtectedDeleteError(e)) {
         if (
-          window.confirm(
-            'No se puede borrar porque tiene registros relacionados. ¿Desactivar en su lugar?'
-          )
+          await confirmar('No se puede borrar porque tiene registros relacionados. ¿Desactivar en su lugar?', { confirmarLabel: 'Desactivar' })
         ) {
           try {
             await doDeactivate();
@@ -402,7 +401,7 @@ const InventarioPage: React.FC = () => {
   };
 
   const quitarConsumo = async (id: number) => {
-    if (!window.confirm('¿Quitar este vínculo de consumo?')) return;
+    if (!(await confirmar('¿Quitar este vínculo de consumo?', { peligro: true, confirmarLabel: 'Quitar' }))) return;
     try {
       await deleteConsumoInsumoExamen(id);
       toast.success('Vínculo quitado');

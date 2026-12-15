@@ -90,6 +90,7 @@ import {
   filterMaterialesQcBusqueda,
   filterProductosQcBusqueda,
 } from './qcSearch';
+import { confirmar } from '../../../components/common/ConfirmDialog';
 
 const EQUIPOS_POR_ENSAYO = new Set(['VIDAS_KUBE', 'FINECARE']);
 
@@ -781,7 +782,7 @@ const QcHubPage: React.FC = () => {
     doDelete: () => Promise<unknown>,
     doDeactivate?: () => Promise<unknown>
   ) => {
-    if (!window.confirm(`¿Eliminar ${label}?`)) return;
+    if (!(await confirmar(`¿Eliminar ${label}?`, { peligro: true, confirmarLabel: 'Eliminar' }))) return;
     setSaving(true);
     try {
       await doDelete();
@@ -790,9 +791,7 @@ const QcHubPage: React.FC = () => {
     } catch (e) {
       if (doDeactivate && isProtectedDeleteError(e)) {
         if (
-          window.confirm(
-            'No se puede borrar porque tiene registros relacionados. ¿Desactivar en su lugar?'
-          )
+          await confirmar('No se puede borrar porque tiene registros relacionados. ¿Desactivar en su lugar?', { confirmarLabel: 'Desactivar' })
         ) {
           try {
             await doDeactivate();

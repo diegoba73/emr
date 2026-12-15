@@ -134,7 +134,6 @@ describe('TurnoModal motivo dialog', () => {
       message: 'Turno cancelado',
     });
     mockMarcarNoAsistioTurno.mockResolvedValue({ turno: baseTurno, message: 'OK' });
-    window.alert = jest.fn();
   });
 
   it('muestra reprogramar para secretaría/admin y no muestra actualizar', async () => {
@@ -177,7 +176,6 @@ describe('TurnoModal motivo dialog', () => {
         push_enviados: 0,
       },
     });
-    window.alert = jest.fn();
     window.open = jest.fn();
     renderTurnoModal({ onSuccess });
     await waitFor(() => {

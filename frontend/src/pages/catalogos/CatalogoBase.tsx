@@ -32,6 +32,9 @@ import {
 } from '@mui/icons-material';
 import PageHeader from '../../components/common/PageHeader';
 import { emptyStateMessageSx, filterBarSx } from '../../components/common/pageLayoutSx';
+import { confirmar } from '../../components/common/ConfirmDialog';
+import { getSafeApiErrorMessage } from '../../utils/apiError';
+import toast from 'react-hot-toast';
 
 interface CatalogoItem {
   id: number;
@@ -178,7 +181,7 @@ function CatalogoBase<T extends CatalogoItem>({
   };
 
   const handleDelete = async (id: number) => {
-    if (!window.confirm(`¿Está seguro de que desea eliminar este ${title.toLowerCase()}?`)) {
+    if (!(await confirmar(`¿Está seguro de que desea eliminar este ${title.toLowerCase()}?`, { peligro: true, confirmarLabel: 'Eliminar' }))) {
       return;
     }
 
@@ -187,7 +190,7 @@ function CatalogoBase<T extends CatalogoItem>({
       await onLoad();
     } catch (error: any) {
       console.error(`Error deleting ${title}:`, error);
-      alert(error.response?.data?.error || error.message || `Error al eliminar ${title}`);
+      toast.error(getSafeApiErrorMessage(error, `No se pudo eliminar ${title}.`));
     }
   };
 

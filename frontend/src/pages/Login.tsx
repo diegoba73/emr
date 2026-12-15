@@ -59,7 +59,7 @@ const Login: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, isLoading } = useData();
+  const { login } = useData();
   const { mode } = useThemeMode();
 
   const redirectAfterLogin = (() => {
@@ -149,7 +149,7 @@ const Login: React.FC = () => {
               autoFocus
               error={!!errors.username}
               helperText={errors.username?.message || 'Ingresa tu DNI o nombre de usuario'}
-              disabled={isSubmitting || isLoading}
+              disabled={isSubmitting}
             />
 
             <TextField
@@ -161,7 +161,7 @@ const Login: React.FC = () => {
               autoComplete="current-password"
               error={!!errors.password}
               helperText={errors.password?.message}
-              disabled={isSubmitting || isLoading}
+              disabled={isSubmitting}
               InputProps={{
                 endAdornment: (
                   <InputAdornment position="end">
@@ -169,7 +169,7 @@ const Login: React.FC = () => {
                       aria-label="toggle password visibility"
                       onClick={() => setShowPassword(!showPassword)}
                       edge="end"
-                      disabled={isSubmitting || isLoading}
+                      disabled={isSubmitting}
                     >
                       {showPassword ? <VisibilityOff /> : <Visibility />}
                     </IconButton>
@@ -183,16 +183,16 @@ const Login: React.FC = () => {
               fullWidth
               variant="contained"
               sx={{ mt: 3, mb: 2, py: 1.25, fontWeight: 600 }}
-              disabled={isSubmitting || isLoading}
+              disabled={isSubmitting}
               startIcon={
-                isSubmitting || isLoading ? (
+                isSubmitting ? (
                   <CircularProgress size={20} color="inherit" />
                 ) : (
                   <LoginIcon />
                 )
               }
             >
-              {isSubmitting || isLoading ? 'Iniciando sesión...' : 'Ingresar'}
+              {isSubmitting ? 'Iniciando sesión...' : 'Ingresar'}
             </Button>
 
             <Button
@@ -201,7 +201,7 @@ const Login: React.FC = () => {
               fullWidth
               variant="outlined"
               sx={{ mb: 2, py: 1.25 }}
-              disabled={isSubmitting || isLoading}
+              disabled={isSubmitting}
             >
               Probar demo guiada
             </Button>

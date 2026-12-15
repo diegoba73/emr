@@ -22,6 +22,7 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import AnnouncementsBanner from '../components/AnnouncementsBanner';
+import ResumenDelDia from '../components/ResumenDelDia';
 import { useData } from '../contexts/DataContext';
 import type { User } from '../types';
 import {
@@ -263,6 +264,8 @@ const Dashboard: React.FC = () => {
           </Typography>
         </Paper>
       )}
+
+      <ResumenDelDia />
     </Box>
   );
 };

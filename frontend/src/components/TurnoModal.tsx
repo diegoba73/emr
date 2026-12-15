@@ -71,6 +71,7 @@ import {
   isEstudioTipoCatalogFallbackId,
 } from '../utils/estudioTipoCatalog';
 import type { Recurso } from '../types';
+import toast from 'react-hot-toast';
 
 const getMedicoLabel = (medico?: Medico | null) => {
   if (!medico) return '';
@@ -346,10 +347,10 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
     try {
       const { turno } = await apiService.confirmarTurno(editingTurno.id);
       setTurnoEfectivo(turno);
-      alert('Turno confirmado');
+      toast.success('Turno confirmado');
       onSuccess?.();
     } catch (error: unknown) {
-      alert(getSafeClinicalActionMessage(error, CLINICAL_ACTION_ERRORS.turnoConfirmar));
+      toast.error(getSafeClinicalActionMessage(error, CLINICAL_ACTION_ERRORS.turnoConfirmar));
     } finally {
       setLoading(false);
     }
@@ -365,7 +366,7 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
         try {
           const { turno } = await apiService.cancelarTurno(editingTurno.id, motivo);
           setTurnoEfectivo(turno);
-          alert('Turno cancelado');
+          toast.success('Turno cancelado');
           onSuccess?.();
         } catch (error: unknown) {
           throw new Error(
@@ -394,11 +395,10 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
       const result = await apiService.reprogramarTurno(editingTurno.id, payload);
       setTurnoEfectivo(result.turno);
       const pideAceptacion = Boolean(result.turno?.requiere_aceptacion_paciente);
-      alert(
-        pideAceptacion
+      toast.success(pideAceptacion
           ? 'Turno reprogramado. Se avisó al paciente: debe aceptar o rechazar el nuevo horario (app o portal).'
-          : 'Turno reprogramado.'
-      );
+          : 'Turno reprogramado.',
+        { duration: pideAceptacion ? 9000 : 4000 });
       onSuccess?.();
     } catch (error: unknown) {
       throw new Error(
@@ -413,10 +413,10 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
     try {
       const { turno } = await apiService.marcarRealizadoTurno(editingTurno.id);
       setTurnoEfectivo(turno);
-      alert('Turno marcado como realizado');
+      toast.success('Turno marcado como realizado');
       onSuccess?.();
     } catch (error: unknown) {
-      alert(getSafeClinicalActionMessage(error, CLINICAL_ACTION_ERRORS.turnoRealizado));
+      toast.error(getSafeClinicalActionMessage(error, CLINICAL_ACTION_ERRORS.turnoRealizado));
     } finally {
       setLoading(false);
     }
@@ -433,7 +433,7 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
         try {
           const { turno } = await apiService.marcarNoAsistioTurno(editingTurno.id, motivo);
           setTurnoEfectivo(turno);
-          alert('No asistencia registrada');
+          toast.success('No asistencia registrada');
           onSuccess?.();
         } catch (error: unknown) {
           throw new Error(
@@ -816,7 +816,7 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
     try {
       // Validaciones básicas
       if (!formData.fecha || !formData.horaInicio) {
-        alert('Por favor, complete la fecha y hora del turno');
+        toast.error('Por favor, complete la fecha y hora del turno');
         setLoading(false);
         return;
       }
@@ -828,13 +828,13 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
           : undefined;
 
       if (!resolvedMedicoId || Number.isNaN(resolvedMedicoId) || resolvedMedicoId <= 0) {
-        alert('Por favor, seleccione un médico');
+        toast.error('Por favor, seleccione un médico');
         setLoading(false);
         return;
       }
 
       if (!formData.recurso) {
-        alert('Por favor, seleccione un recurso');
+        toast.error('Por favor, seleccione un recurso');
         setLoading(false);
         return;
       }
@@ -844,7 +844,7 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
         const pacienteId = pacienteIdRaw ? Number(pacienteIdRaw) : NaN;
         const tienePacienteValido = !Number.isNaN(pacienteId) && pacienteId > 0;
         if (!tienePacienteValido) {
-          alert('Por favor, seleccione un paciente');
+          toast.error('Por favor, seleccione un paciente');
           setLoading(false);
           return;
         }
@@ -909,7 +909,7 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
       onSuccess?.();
       onClose();
     } catch (error: unknown) {
-      alert(getSafeClinicalActionMessage(error, CLINICAL_ACTION_ERRORS.turnoGuardar));
+      toast.error(getSafeClinicalActionMessage(error, CLINICAL_ACTION_ERRORS.turnoGuardar));
     } finally {
       setLoading(false);
     }
@@ -1031,9 +1031,7 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
         setSelectedAtencionId(atencion.id);
       }
     } catch (error: unknown) {
-      alert(
-        getSafeClinicalActionMessage(error, CLINICAL_ACTION_ERRORS.turnoIniciarAtencion)
-      );
+      toast.error(getSafeClinicalActionMessage(error, CLINICAL_ACTION_ERRORS.turnoIniciarAtencion));
     }
   };
 
@@ -1042,29 +1040,29 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
   // ============================================================
   const handleOpenAtencion = async () => {
     if (!editingTurno) {
-      alert('Error: No hay turno seleccionado.');
+      toast.error('No hay turno seleccionado.');
       return;
     }
 
     const tv = turnoVista;
 
     if (!editingTurno.paciente) {
-      alert('Error: El turno debe tener un paciente asignado.');
+      toast.error('El turno debe tener un paciente asignado.');
       return;
     }
 
     if (!editingTurno.medico) {
-      alert('Error: El turno debe tener un médico asignado.');
+      toast.error('El turno debe tener un médico asignado.');
       return;
     }
 
     if (!editingTurno.recurso) {
-      alert('Error: El turno debe tener un recurso asignado.');
+      toast.error('El turno debe tener un recurso asignado.');
       return;
     }
 
     if (tv && !['CONFIRMADO', 'REALIZADO'].includes(tv.estado)) {
-      alert('El turno debe estar CONFIRMADO para crear la consulta.');
+      toast.error('El turno debe estar CONFIRMADO para crear la consulta.');
       return;
     }
 
@@ -1077,12 +1075,10 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
           queryClient.invalidateQueries({ queryKey: ['turnos'] });
           notifyTurnosChanged();
         } catch (syncError: unknown) {
-          alert(
-            getSafeClinicalActionMessage(
+          toast.error(getSafeClinicalActionMessage(
               syncError,
               CLINICAL_ACTION_ERRORS.turnoSincronizarAtencion
-            )
-          );
+            ));
           return;
         }
       }
@@ -1101,19 +1097,17 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
         }
       } catch {
       }
-      alert('El turno está realizado pero no tiene consulta asociada.');
+      toast.error('El turno está realizado pero no tiene consulta asociada.');
       return;
     }
 
     if (tv?.estado !== 'CONFIRMADO') {
-      alert('Solo se puede crear la consulta cuando el turno está CONFIRMADO.');
+      toast.error('Solo se puede crear la consulta cuando el turno está CONFIRMADO.');
       return;
     }
 
     if (isTurnoBloqueado()) {
-      alert(
-        'No se puede crear una nueva atención: el turno está finalizado o la consulta ya fue cargada.'
-      );
+      toast.error('No se puede crear una nueva atención: el turno está finalizado o la consulta ya fue cargada.');
       return;
     }
     await handleCrearConsulta();

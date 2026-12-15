@@ -49,6 +49,9 @@ import {
   deleteFirmaMedico,
   downloadFirmaMedico,
 } from '../services/apiService';
+import { confirmar } from '../components/common/ConfirmDialog';
+import { getSafeApiErrorMessage } from '../utils/apiError';
+import toast from 'react-hot-toast';
 
 const Medicos: React.FC = () => {
   const { currentUser } = useData();
@@ -280,7 +283,7 @@ const Medicos: React.FC = () => {
   };
 
   const handleDelete = async (id: number) => {
-    if (!window.confirm('¿Está seguro de que desea eliminar este médico?')) {
+    if (!(await confirmar('¿Está seguro de que desea eliminar este médico?', { peligro: true, confirmarLabel: 'Eliminar' }))) {
       return;
     }
 
@@ -289,7 +292,7 @@ const Medicos: React.FC = () => {
       await loadData();
     } catch (error: any) {
       console.error('Error deleting medico:', error);
-      alert(error.response?.data?.error || error.message || 'Error al eliminar el médico');
+      toast.error(getSafeApiErrorMessage(error, 'No se pudo eliminar el médico.'));
     }
   };
 

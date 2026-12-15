@@ -43,6 +43,7 @@ import {
 import { InformeMicrobiologiaEstadoBadge } from './MicroBadges';
 import { MotivoDialog, useMotivoDialog } from './MotivoDialog';
 import { ordenPuedeValidarObraSocial } from '../../../utils/limsObraSocial';
+import { confirmar } from '../../common/ConfirmDialog';
 
 export interface InformesMicrobiologiaPanelProps {
   estudio: EstudioMicrobiologia;
@@ -227,9 +228,7 @@ const InformesMicrobiologiaPanel: React.FC<InformesMicrobiologiaPanelProps> = ({
 
   const eliminar = async (inf: InformeMicrobiologia) => {
     if (
-      !window.confirm(
-        `¿Eliminar informe #${inf.id} (${inf.tipo}, ${inf.estado})? Esta acción no se puede deshacer.`
-      )
+      !(await confirmar(`¿Eliminar informe #${inf.id} (${inf.tipo}, ${inf.estado})? Esta acción no se puede deshacer.`, { peligro: true, confirmarLabel: 'Eliminar' }))
     ) {
       return;
     }

@@ -84,6 +84,7 @@ import {
   limsActionBtnSx,
 } from '../../utils/limsActionButtonSx';
 import EditNoteOutlined from '@mui/icons-material/EditNoteOutlined';
+import { confirmar } from '../../components/common/ConfirmDialog';
 
 const OrdenLimsDetalle: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -240,8 +241,9 @@ const OrdenLimsDetalle: React.FC = () => {
     const resultados = orden.resultados || [];
     const tieneAlertas = resultados.some((r) => r.es_patologico || r.es_critico);
     if (tieneAlertas) {
-      const ok = window.confirm(
-        'Hay resultados fuera de rango o críticos. ¿Confirmás la validación y liberación del informe?'
+      const ok = await confirmar(
+        'Hay resultados fuera de rango o críticos. ¿Confirmás la validación y liberación del informe?',
+        { titulo: 'Validar y liberar', confirmarLabel: 'Validar y liberar', cancelarLabel: 'Revisar' }
       );
       if (!ok) return;
     }
@@ -406,13 +408,6 @@ const OrdenLimsDetalle: React.FC = () => {
           Ver historial de laboratorio del paciente
         </Button>
       </Box>
-      <Typography
-        component="h1"
-        sx={{ fontSize: { xs: '1.375rem', sm: '1.5625rem' }, fontWeight: 700, lineHeight: 1.25, mb: 1 }}
-      >
-        Orden {orden.numero || orden.id}
-      </Typography>
-
       {/* Franja breve sticky: paciente + DNI + orden siempre visibles al cargar lejos del inicio. */}
       <Box
         data-testid="orden-lims-franja-paciente"
@@ -484,10 +479,15 @@ const OrdenLimsDetalle: React.FC = () => {
             }}
           />
           <Typography
-            variant="body2"
-            fontWeight={700}
+            component="h1"
             color="primary.main"
-            sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}
+            sx={{
+              fontSize: { xs: '1rem', sm: '1.125rem' },
+              fontWeight: 700,
+              lineHeight: 1.3,
+              whiteSpace: 'nowrap',
+              fontVariantNumeric: 'tabular-nums',
+            }}
           >
             Orden {orden.numero || orden.id}
           </Typography>

@@ -44,6 +44,7 @@ import { apiService } from '../services/api';
 import { getEspecialidades } from '../services/apiService';
 import { formatPacienteLabel } from '../utils/pacienteFormat';
 import { formatFechaDisplay } from '../utils/dateFieldFormat';
+import { confirmar } from '../components/common/ConfirmDialog';
 
 function mapUserManagementHttpError(status: number | undefined, fallback: string): string {
   if (status === 403) {
@@ -486,7 +487,10 @@ const GestionUsuarios: React.FC = () => {
     }
 
     const actionLabel = user.is_active ? 'desactivar' : 'activar';
-    if (!window.confirm(`¿Querés ${actionLabel} este usuario?`)) {
+    if (!(await confirmar(`¿Querés ${actionLabel} este usuario?`, {
+      peligro: user.is_active,
+      confirmarLabel: user.is_active ? 'Desactivar' : 'Activar',
+    }))) {
       return;
     }
 

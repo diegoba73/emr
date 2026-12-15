@@ -34,6 +34,7 @@ import type { Medico, Paciente } from '../../../types';
 import { formatPacienteLabel } from '../../../utils/pacienteFormat';
 import { normalizeRol } from '../../../utils/permissions';
 import PacienteLabsAccesoPanel from '../../../components/lims/PacienteLabsAccesoPanel';
+import { confirmar } from '../../../components/common/ConfirmDialog';
 
 const emptyPendingDraft = (): ConsultaPedidosDraft => ({
   solicitudesLab: [],
@@ -303,7 +304,11 @@ const GuardiaAtencionDialog: React.FC<GuardiaAtencionDialogProps> = ({
     );
     if (
       avisos.length > 0 &&
-      !window.confirm(formatAvisosFrecuenciaConfirmacion(avisos))
+      !(await confirmar(formatAvisosFrecuenciaConfirmacion(avisos), {
+        titulo: 'Aviso de cobertura',
+        confirmarLabel: 'Enviar igual',
+        cancelarLabel: 'Revisar pedidos',
+      }))
     ) {
       throw new Error(
         'Pedidos no enviados: revisá el aviso de cobertura/frecuencia de obra social.'
@@ -384,9 +389,7 @@ const GuardiaAtencionDialog: React.FC<GuardiaAtencionDialogProps> = ({
       return;
     }
     if (
-      !window.confirm(
-        '¿Cerrar esta atención de guardia? Podés seguir viendo los pedidos, pero no se podrán editar desde aquí.'
-      )
+      !(await confirmar('¿Cerrar esta atención de guardia? Podés seguir viendo los pedidos, pero no se podrán editar desde aquí.', { confirmarLabel: 'Cerrar atención' }))
     ) {
       return;
     }

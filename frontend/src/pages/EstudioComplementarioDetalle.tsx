@@ -105,6 +105,7 @@ import ArchivoMedicoPreviewDialog, {
 import { inferTipoArchivoFromFileName } from '../utils/archivoMedicoPreview';
 import { listRecursosEstudioAgenda } from '../utils/recursosEstudio';
 import { sectionSx, sectionTitleSx } from '../components/common/pageLayoutSx';
+import { confirmar } from '../components/common/ConfirmDialog';
 
 function toDatetimeLocalValue(iso: string | null | undefined): string {
   if (!iso) return '';
@@ -244,13 +245,11 @@ const EstudioComplementarioDetalle: React.FC = () => {
     });
   };
 
-  const handleQuitarArchivo = (arch: ArchivoEstudioComplementario) => {
+  const handleQuitarArchivo = async (arch: ArchivoEstudioComplementario) => {
     if (!estudio || !writeAccess || !canQuitarArchivoEstudio(currentUser, estudio)) return;
     const label = arch.titulo || arch.archivo_nombre || `#${arch.archivo_medico_id}`;
     if (
-      !window.confirm(
-        `¿Eliminar «${label}» de este estudio? Si el archivo se subió solo para el estudio, también se borrará del sistema.`
-      )
+      !(await confirmar(`¿Eliminar «${label}» de este estudio? Si el archivo se subió solo para el estudio, también se borrará del sistema.`, { peligro: true, confirmarLabel: 'Eliminar' }))
     ) {
       return;
     }

@@ -44,6 +44,7 @@ import {
   RECUENTO_BACTERIANO_OPCIONES,
   todasLecturasSinDesarrollo,
 } from '../../../utils/limsMicroCultivoNegativo';
+import { confirmar } from '../../common/ConfirmDialog';
 
 const CRECIMIENTOS = ['PENDIENTE', 'SIN_DESARROLLO', 'ESCASO', 'MODERADO', 'ABUNDANTE', 'MIXTO'];
 
@@ -195,7 +196,7 @@ const SiembrasLecturasPanel: React.FC<SiembrasLecturasPanelProps> = ({
       nLect > 0
         ? `¿Eliminar siembra #${s.id}? También se eliminarán ${nLect} lectura(s) y todo lo que cuelgue (aislados, antibiogramas, resultados). Esta acción no se puede deshacer.`
         : `¿Eliminar siembra #${s.id}? Esta acción no se puede deshacer.`;
-    if (!window.confirm(msg)) return;
+    if (!(await confirmar(msg, { peligro: true, confirmarLabel: 'Eliminar' }))) return;
     try {
       await deleteSiembraMicrobiologia(s.id);
       toast.success('Siembra eliminada');
@@ -207,9 +208,7 @@ const SiembrasLecturasPanel: React.FC<SiembrasLecturasPanelProps> = ({
 
   const eliminarLectura = async (l: LecturaCultivo) => {
     if (
-      !window.confirm(
-        `¿Eliminar lectura #${l.id}? También se eliminarán aislados, identificaciones, antibiogramas y resultados asociados. Esta acción no se puede deshacer.`
-      )
+      !(await confirmar(`¿Eliminar lectura #${l.id}? También se eliminarán aislados, identificaciones, antibiogramas y resultados asociados. Esta acción no se puede deshacer.`, { peligro: true, confirmarLabel: 'Eliminar' }))
     ) {
       return;
     }

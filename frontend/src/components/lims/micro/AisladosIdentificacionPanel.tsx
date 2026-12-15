@@ -49,6 +49,7 @@ import {
 import { todasLecturasSinDesarrollo } from '../../../utils/limsMicroCultivoNegativo';
 import { AisladoEstadoBadge } from './MicroBadges';
 import { MotivoDialog, useMotivoDialog } from './MotivoDialog';
+import { confirmar } from '../../common/ConfirmDialog';
 
 const SIGNIFICANCIAS: { value: SignificanciaAislado; label: string }[] = [
   { value: 'NO_DEFINIDA', label: 'No definida' },
@@ -236,9 +237,7 @@ const AisladosIdentificacionPanel: React.FC<AisladosIdentificacionPanelProps> = 
 
   const eliminarAislado = async (a: AisladoMicrobiologico) => {
     if (
-      !window.confirm(
-        `¿Eliminar aislado #${a.id}? También se eliminarán identificaciones, antibiogramas y resultados asociados. Esta acción no se puede deshacer.`
-      )
+      !(await confirmar(`¿Eliminar aislado #${a.id}? También se eliminarán identificaciones, antibiogramas y resultados asociados. Esta acción no se puede deshacer.`, { peligro: true, confirmarLabel: 'Eliminar' }))
     ) {
       return;
     }
@@ -253,9 +252,7 @@ const AisladosIdentificacionPanel: React.FC<AisladosIdentificacionPanelProps> = 
 
   const eliminarIdentificacion = async (ident: IdentificacionMicroorganismo) => {
     if (
-      !window.confirm(
-        `¿Eliminar identificación #${ident.id}? Esta acción no se puede deshacer.`
-      )
+      !(await confirmar(`¿Eliminar identificación #${ident.id}? Esta acción no se puede deshacer.`, { peligro: true, confirmarLabel: 'Eliminar' }))
     ) {
       return;
     }

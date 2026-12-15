@@ -162,6 +162,11 @@ La navegación web comparte las rutas y reglas de visibilidad de `components/lay
 - `components/common/PageHeader.tsx` presenta título, contexto y acciones. `components/common/pageLayoutSx.ts` comparte estilos de filtros, tablas y formularios. `emptyStateMessageSx` mantiene a la vista el mensaje de una tabla vacía en el teléfono.
 - En Órdenes LIMS y Pendientes, `components/lims/ListadoLimsRetornoProvider.tsx` conserva en memoria los filtros elegidos al abrir el detalle y volver. Descarta esa selección al salir del recorrido, cambiar de usuario o perfil efectivo, cerrar sesión o recargar. No guarda filas de la API ni escribe la búsqueda en la URL, el almacenamiento del navegador o los registros.
 - La orden se abre en una pantalla propia. La carga mantiene visibles los datos de identificación disponibles. Enter conserva el avance entre campos y el guardado de los valores editados. «Guardar avance», «Guardar e informar parcialmente» y «Validar y liberar» conservan sus condiciones según el perfil y el estado de la orden. La liberación requiere una acción explícita.
+- En la carga de resultados, `agruparBloquesCarga` une en una sola tabla los exámenes individuales consecutivos. Es solo presentación: respeta el orden del informe y el recorrido con Enter. Los paneles, el hemograma y la entrada por ticket conservan su tabla.
+- Las confirmaciones usan `confirmar` y los avisos que deben leerse usan `avisar`, ambos de `components/common/ConfirmDialog.tsx`. `ConfirmDialogHost` se monta una vez en `App.tsx`. El clic fuera del diálogo no responde y las acciones destructivas inician el foco en «Cancelar». No usar `alert`, `confirm` ni `prompt` del navegador.
+- `DataContext` inicia con la sesión en carga. `ProtectedRoute` espera esa consulta antes de redirigir al login.
+- `components/ResumenDelDia.tsx` muestra en el inicio los próximos turnos y el total de pendientes de laboratorio, según el acceso del rol.
+- La fuente Inter se sirve desde `src/assets/fonts`, sin pedidos a terceros.
 - En Paciente 360, las tarjetas de la columna lateral toman la altura de su contenido y la línea de tiempo conserva su desplazamiento.
 
 ### Rutas LIMS — UI-2 Microbiología

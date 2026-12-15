@@ -37,6 +37,7 @@ import { apiService } from '../services/api';
 import { formatFechaHoraDisplay } from '../utils/dateFieldFormat';
 import PageHeader from '../components/common/PageHeader';
 import { emptyStateMessageSx, emptyStateSx, tableSurfaceSx } from '../components/common/pageLayoutSx';
+import { confirmar } from '../components/common/ConfirmDialog';
 
 const formatDateTime = (value?: string | null) => {
   if (!value) return '—';
@@ -80,9 +81,7 @@ const GuardiaPage: React.FC = () => {
 
   const cerrarAtencion = async (atencion: Atencion) => {
     if (
-      !window.confirm(
-        '¿Cerrar esta atención de guardia? Los pedidos de laboratorio y estudios siguen su curso.'
-      )
+      !(await confirmar('¿Cerrar esta atención de guardia? Los pedidos de laboratorio y estudios siguen su curso.', { confirmarLabel: 'Cerrar atención' }))
     ) {
       return;
     }

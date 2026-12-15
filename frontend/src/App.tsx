@@ -47,6 +47,7 @@ import Cirugias from './pages/catalogos/Cirugias';
 import Medicamentos from './pages/catalogos/Medicamentos';
 import Especialidades from './pages/catalogos/Especialidades';
 import TiposDieta from './pages/catalogos/TiposDieta';
+import { ConfirmDialogHost } from './components/common/ConfirmDialog';
 import { DataProvider, useData } from './contexts/DataContext';
 import { ThemeModeProvider, useThemeMode } from './contexts/ThemeModeContext';
 import { buildAppTheme } from './theme/buildAppTheme';
@@ -998,10 +999,12 @@ const AppThemedTree: React.FC = () => {
         <DataProvider>
           <AppContent />
           <DemoTourHost />
+          <ConfirmDialogHost />
           <Toaster
             position="top-right"
             toastOptions={{
               duration: 4000,
+              error: { duration: 7000 },
               style: {
                 background: mode === 'dark' ? '#2d2d2d' : '#363636',
                 color: '#fff',

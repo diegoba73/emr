@@ -41,6 +41,7 @@ import type {
   CirugiaProcedimientoCatalogo,
 } from '../../types/estudios';
 import { canAccessCatalogosClinicos, canEditCirugiaCatalogo } from '../../utils/permissions';
+import { confirmar } from '../../components/common/ConfirmDialog';
 
 type EditKind = 'especialidad' | 'procedimiento' | 'abordaje';
 
@@ -177,7 +178,7 @@ const Cirugias: React.FC = () => {
   };
 
   const handleDelete = async (kind: EditKind, id: number) => {
-    if (!window.confirm('¿Eliminar este registro del catálogo?')) return;
+    if (!(await confirmar('¿Eliminar este registro del catálogo?', { peligro: true, confirmarLabel: 'Eliminar' }))) return;
     setError(null);
     try {
       if (kind === 'especialidad') {

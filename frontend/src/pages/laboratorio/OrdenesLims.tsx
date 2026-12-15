@@ -738,7 +738,7 @@ const OrdenesLims: React.FC = () => {
           value={filtroNumero}
           onChange={(e) => setFiltroNumero(e.target.value)}
           placeholder="130"
-          helperText="130 = año actual · 2025-00130"
+          helperText={`Otro año: ${new Date().getFullYear() - 1}-00130`}
           inputProps={{ inputMode: 'numeric', 'aria-label': 'Número de protocolo' }}
         />
         <TextField

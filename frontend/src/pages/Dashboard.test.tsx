@@ -11,6 +11,7 @@ jest.mock('react-router-dom', () => ({
 }));
 jest.mock('../contexts/DataContext', () => ({ useData: jest.fn() }));
 jest.mock('../components/AnnouncementsBanner', () => () => null);
+jest.mock('../components/ResumenDelDia', () => () => null);
 
 const renderAs = (user: Partial<User>) => {
   (useData as jest.Mock).mockReturnValue({ currentUser: user as User, isLoading: false });

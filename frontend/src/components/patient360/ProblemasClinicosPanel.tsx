@@ -20,6 +20,7 @@ import {
   type ProblemaClinico,
 } from '../../services/pacienteProblemas';
 import SectionCard from './SectionCard';
+import { confirmar } from '../common/ConfirmDialog';
 
 export interface ProblemasClinicosPanelProps {
   pacienteId: number;
@@ -92,7 +93,7 @@ const ProblemasClinicosPanel: React.FC<ProblemasClinicosPanelProps> = ({
 
   const onResolver = async (p: ProblemaClinico) => {
     if (!canEdit || saving) return;
-    if (!window.confirm(`¿Resolver «${p.display || p.texto}»?`)) return;
+    if (!(await confirmar(`¿Resolver «${p.display || p.texto}»?`, { confirmarLabel: 'Resolver' }))) return;
     setSaving(true);
     try {
       await resolverProblemaClinico(pacienteId, p.id);

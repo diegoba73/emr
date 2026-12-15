@@ -40,6 +40,9 @@ import {
   deleteProfesional,
   getEspecialidades,
 } from '../services/apiService';
+import { confirmar } from '../components/common/ConfirmDialog';
+import { getSafeApiErrorMessage } from '../utils/apiError';
+import toast from 'react-hot-toast';
 
 const Profesionales: React.FC = () => {
   const { currentUser } = useData();
@@ -145,13 +148,12 @@ const Profesionales: React.FC = () => {
   };
 
   const handleDelete = async (id: number) => {
-    if (!window.confirm('¿Eliminar este profesional?')) return;
+    if (!(await confirmar('¿Eliminar este profesional?', { peligro: true, confirmarLabel: 'Eliminar' }))) return;
     try {
       await deleteProfesional(id);
       await loadData();
     } catch (e: unknown) {
-      const ax = e as { response?: { data?: { error?: string } }; message?: string };
-      alert(ax.response?.data?.error || ax.message || 'Error al eliminar');
+      toast.error(getSafeApiErrorMessage(e, 'No se pudo eliminar el profesional.'));
     }
   };
 

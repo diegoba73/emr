@@ -266,6 +266,7 @@ Las pruebas de presentación verifican las reglas CSS y los anchos mínimos. Par
 - `buildAppTheme.test.ts` y `buildAppTheme.pagination.test.tsx` cubren el tema y la paginación en español.
 - `PageHeader.test.tsx`, `SearchAndFilters.test.tsx`, `OrdenesLimsTabla.test.tsx` y `ListadoLimsRetorno.test.tsx` cubren las acciones, la cobertura condicionada por `mostrarCobertura`, la vista compacta y el ciclo de los filtros.
 - `OrdenLimsDetalle.test.tsx`, `PatientDashboard.test.tsx`, `CargaResultadosLims.anchos.test.ts`, `SolicitudAnalisisMaterialesForm.test.tsx` y `QrAnuncioImprimible.test.tsx` revisan la identificación, las tarjetas, la carga, el resumen de selección y el QR.
+- `ConfirmDialog.test.tsx` y `no-native-dialogs-guard.test.ts` cubren el diálogo común e impiden volver a los diálogos del navegador. `CargaResultadosLims.bloques.test.ts`, `ResumenDelDia.test.tsx` y `DataContext.sesion.test.tsx` cubren la tabla unida, el resumen del inicio y la espera de sesión al recargar.
 
 **Verificación local del frontend**
 
