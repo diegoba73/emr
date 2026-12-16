@@ -21,6 +21,7 @@ import { alpha, type SxProps, type Theme } from '@mui/material/styles';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
+import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import type {
   LimsTipoExamen,
@@ -32,6 +33,7 @@ import {
   getTiposExamenMap,
   patchOrdenInformeOrden,
   postCargarResultados,
+  patchSolicitudExamenLims,
   postSugerirConclusionHemograma,
   postTallaFge,
   type IqcPrecheckResult,
@@ -48,6 +50,8 @@ import {
 import ResultadoRangoInfo from './ResultadoRangoInfo';
 import ResultadosOrdenLista from './ResultadosOrdenLista';
 import TendenciaAnalitoDialog from './TendenciaAnalitoDialog';
+import { limsActionBtnSx } from '../../utils/limsActionButtonSx';
+import ValorAnteriorCarga from './ValorAnteriorCarga';
 import AnalisisLongitudinalPanel from './AnalisisLongitudinalPanel';
 import { useHistorialAnalitos } from './useHistorialAnalitos';
 import {
@@ -116,19 +120,22 @@ export interface CargaResultadosLimsProps {
     o: SolicitudExamenLims,
     meta?: { informarParcial?: boolean }
   ) => void;
-  /** Mostrar «Validar y liberar» junto a Guardar (bioquímico/admin, lista para validar). */
+  /** Contenedor de la página donde se montan los botones de guardado; sin él van al pie. */
+  guardarSlot?: HTMLElement | null;
+  /** «Validar y liberar» es de la página: acá solo se enfoca al completar la carga. */
+  validarBtnRef?: React.RefObject<HTMLButtonElement | null>;
+  /** Franja fija de la página: los campos enfocados no deben quedar debajo. */
+  franjaRef?: React.RefObject<HTMLElement | null>;
   mostrarValidar?: boolean;
-  onValidar?: () => void;
   validando?: boolean;
   /** p.ej. obra social no autorizada en ambulatorio. */
   validarDeshabilitado?: boolean;
-  validarDeshabilitadoMotivo?: string;
 }
 
 /** Anchos fijos para que Valor/Unidad/Referencia alineen entre paneles. */
 /** La última columna («Informe», orden en el informe) alcanza para el título sin quebrarlo. */
 export const CARGA_COL_WIDTHS_STD = ['34%', '28%', '12%', '20%', '72px'] as const;
-export const CARGA_COL_WIDTHS_TICKET = ['28%', '18%', '14%', '12%', '20%', '72px'] as const;
+export const CARGA_COL_WIDTHS_TICKET = ['24%', '24%', '14%', '12%', '18%', '72px'] as const;
 /**
  * Anchos mínimos en px para pantallas angostas: Examen + Valor + Unidad entran juntos al
  * inicio (300 px) y Referencia / Informe se recorren con el scroll
@@ -315,6 +322,20 @@ export function resolveFirstEmptyCargaFocusKey(
   return null;
 }
 
+/**
+ * Deja el campo a la vista por debajo de la franja fija. El margen va en el contenedor que
+ * desplaza (un scroll-margin en el campo se recorta en el borde de cada tabla) y solo durante
+ * el cálculo: fijo, correría la página al enfocar los botones de la propia franja.
+ */
+function mostrarCampoBajoFranja(el: HTMLElement, franja?: HTMLElement | null) {
+  if (typeof el.scrollIntoView !== 'function') return;
+  const { style } = document.body;
+  const previo = style.scrollPaddingTop;
+  if (franja) style.scrollPaddingTop = `${Math.max(0, franja.getBoundingClientRect().bottom) + 16}px`;
+  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  style.scrollPaddingTop = previo;
+}
+
 function focusCargaField(key: string): boolean {
   const el = document.querySelector<HTMLElement>(`[data-carga-focus="${key}"]`);
   if (!el) return false;
@@ -326,9 +347,6 @@ function focusCargaField(key: string): boolean {
     return false;
   }
   el.focus();
-  if (typeof el.scrollIntoView === 'function') {
-    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }
   if (el instanceof HTMLInputElement && el.type !== 'hidden') {
     try {
       el.select();
@@ -351,11 +369,12 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   canOperate,
   permitirEdicion = true,
   onGuardado,
+  guardarSlot,
+  validarBtnRef,
+  franjaRef,
   mostrarValidar = false,
-  onValidar,
   validando = false,
   validarDeshabilitado = false,
-  validarDeshabilitadoMotivo,
 }) => {
   const resultados = orden.resultados || [];
   const dilucionCreatinuria = Boolean(orden.crea_u_dilucion_activa);
@@ -369,6 +388,10 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   );
   const [draft, setDraft] = useState<Record<number, DraftCargaRow>>({});
   const [observacionesOrden, setObservacionesOrden] = useState('');
+  const observacionesRef = useRef('');
+  /** Conclusión/observaciones editadas o sugeridas que el servidor todavía no tiene. */
+  const observacionesSinGuardarRef = useRef(false);
+  const observacionesOrdenIdRef = useRef(orden.id);
   const [saving, setSaving] = useState(false);
   /** Guardado en segundo plano al hacer Enter en un resultado. */
   const [autoGuardando, setAutoGuardando] = useState(false);
@@ -439,7 +462,6 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   const bloques = useMemo(() => agruparBloquesCarga(grupos, tiposExamenMap), [grupos, tiposExamenMap]);
   const focusOrder = useMemo(() => buildCargaFocusOrder(grupos, tiposExamenMap), [grupos, tiposExamenMap]);
   const guardarBtnRef = useRef<HTMLButtonElement>(null);
-  const validarBtnRef = useRef<HTMLButtonElement>(null);
   /** Tras guardar (o Enter en Guardar), saltar a Validar si la orden queda lista. */
   const pendingFocusValidarRef = useRef(false);
   /** Evita robar el foco en cada tecla: solo al abrir/cargar la orden. */
@@ -459,9 +481,9 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     if (validando || saving) return;
     pendingFocusValidarRef.current = false;
     requestAnimationFrame(() => {
-      validarBtnRef.current?.focus();
+      validarBtnRef?.current?.focus();
     });
-  }, [mostrarValidar, validarDeshabilitado, validando, saving]);
+  }, [mostrarValidar, validarDeshabilitado, validando, saving, validarBtnRef]);
 
   /** Marca foco pendiente; si el botón ya está montado y habilitado, enfoca ya. */
   const requestFocusValidar = useCallback(() => {
@@ -706,17 +728,41 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         dilucionOpts
       );
     });
-    setObservacionesOrden(orden.observaciones ?? '');
-    setSugerenciaMeta(null);
   }, [
     analisisFingerprint,
     muestrasProcesables,
     tiposExamenMap,
-    orden.observaciones,
     resultados,
     dilucionCreatinuria,
     dilucionOpts,
   ]);
+
+  /**
+   * Cada Enter guarda en segundo plano y refresca la orden: esa respuesta puede
+   * traer las observaciones de antes de escribir/sugerir la conclusión. Lo que
+   * está sin guardar en pantalla manda, salvo que se abra otra orden.
+   */
+  useEffect(() => {
+    if (observacionesOrdenIdRef.current !== orden.id) {
+      observacionesOrdenIdRef.current = orden.id;
+      observacionesSinGuardarRef.current = false;
+    }
+    if (observacionesSinGuardarRef.current) return;
+    observacionesRef.current = orden.observaciones ?? '';
+    setObservacionesOrden(observacionesRef.current);
+    setSugerenciaMeta(null);
+  }, [orden]);
+
+  const editarObservaciones = (texto: string) => {
+    observacionesRef.current = texto;
+    observacionesSinGuardarRef.current = true;
+    setObservacionesOrden(texto);
+  };
+
+  /** Solo se da por guardado si nadie lo cambió mientras viajaba el pedido. */
+  const marcarObservacionesGuardadas = (enviadas: string) => {
+    if (observacionesRef.current === enviadas) observacionesSinGuardarRef.current = false;
+  };
 
   const progreso = useMemo(() => countResultadosConValor(orden), [orden]);
 
@@ -886,7 +932,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         toast.error('No se pudo generar una conclusión con los valores actuales.');
         return false;
       }
-      setObservacionesOrden(data.texto.trim());
+      editarObservaciones(data.texto.trim());
       setSugerenciaMeta({
         fuente: data.fuente || 'reglas',
         marcado: Boolean(data.marcado_sugerencia),
@@ -989,6 +1035,24 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     return INDICES_AUTOFILL.has(codigo) && !indicesManualRef.current.has(r.id);
   };
 
+  /** Guardar sin valores nuevos: `cargar-resultados` exige filas, va por la cabecera. */
+  const guardarSoloObservaciones = async () => {
+    setSaving(true);
+    try {
+      const updated = await patchSolicitudExamenLims(orden.id, {
+        observaciones: observacionesOrden,
+      });
+      marcarObservacionesGuardadas(observacionesOrden);
+      toast.success(esHemograma ? 'Conclusión guardada' : 'Observaciones guardadas');
+      if (updated.estado === 'LISTO_PARA_VALIDAR') requestFocusValidar();
+      onGuardado(updated);
+    } catch (e) {
+      toast.error(getSafeClinicalActionMessage(e, CLINICAL_ACTION_ERRORS.limsActualizarOrden));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleGuardar = async (
     informarParcial = false,
     opts: { silencioso?: boolean; soloIds?: number[] } = {}
@@ -1027,6 +1091,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
           informar_parcial: true,
           orden_grupos_informe: ordenGrupos,
         });
+        marcarObservacionesGuardadas(observacionesOrden);
         if (updated.estado === 'INFORMADO_PARCIAL') {
           toast.success('Resultados guardados — Informe parcial');
         } else if (updated.estado === 'LISTO_PARA_VALIDAR') {
@@ -1047,6 +1112,11 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
 
     // Enter sin cambios en la fila confirmada: no guardar (ni sus derivados).
     if (silencioso && !filasAGuardar.some((r) => !soloIds || soloIds.has(r.id))) return;
+
+    if (!filasAGuardar.length && observacionesSinGuardarRef.current) {
+      await guardarSoloObservaciones();
+      return;
+    }
 
     if (iqcBloqueaCarga) {
       toast.error(
@@ -1099,6 +1169,10 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
 
     if (!filasPayload.length) {
       if (silencioso) return;
+      if (observacionesSinGuardarRef.current) {
+        await guardarSoloObservaciones();
+        return;
+      }
       if (resultadosYaCompletos) {
         toast.success(
           'Los resultados de la orden ya están completos, ya se pueden validar.'
@@ -1162,6 +1236,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         informar_parcial: informarParcial,
         orden_grupos_informe: ordenGrupos,
       });
+      marcarObservacionesGuardadas(observacionesOrden);
       if (informarParcial && updated.estado === 'INFORMADO_PARCIAL') {
         toast.success('Resultados guardados — Informe parcial');
       } else if (updated.estado === 'LISTO_PARA_VALIDAR') {
@@ -1227,29 +1302,6 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     [draft]
   );
 
-  const fechaSolicitudLabel = useMemo(() => {
-    if (!orden.fecha_solicitud) return '—';
-    return formatFechaHoraDisplay(orden.fecha_solicitud);
-  }, [orden.fecha_solicitud]);
-
-  const fechaExtraccionLabel = useMemo(() => {
-    if (orden.fecha_toma_muestra) {
-      return formatFechaHoraDisplay(orden.fecha_toma_muestra);
-    }
-    const fromMuestras = muestras
-      .map((m) => m.fecha_toma)
-      .filter((f): f is string => Boolean(f))
-      .sort()
-      .at(-1);
-    if (fromMuestras) {
-      return formatFechaHoraDisplay(fromMuestras);
-    }
-    if (orden.fecha_programada_toma) {
-      return `${formatFechaDisplay(orden.fecha_programada_toma)} (programada)`;
-    }
-    return '—';
-  }, [orden.fecha_toma_muestra, orden.fecha_programada_toma, muestras]);
-
   const fechaExtraccionPorResultado = useMemo(() => {
     const map = new Map<number, string>();
     for (const r of resultados) {
@@ -1301,6 +1353,13 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
       const showOrden = ordenOpts?.ordenRowSpan !== undefined;
       const previos = previosPorTipo.get(r.tipo_examen) || [];
       const codigoUpper = (r.tipo_examen_codigo || te?.codigo || '').toUpperCase();
+      const valorAnterior = (
+        <ValorAnteriorCarga
+          previo={previos[0]}
+          unidadFila={unidadLabel}
+          mostrarUnidad={esFormula || (dilucionCreatinuria && esCreatininuria(codigoUpper))}
+        />
+      );
       let valorDisplayExtra = '';
       if (FORMULA_LEUCO_CODIGOS.has(codigoUpper)) {
         const leucoRow = resultados.find((x) => {
@@ -1456,13 +1515,14 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
                   {row.valor || '—'}
                 </Typography>
                 <Chip size="small" variant="outlined" label={esResultadoNoCalculable(row.valor) ? 'No calculable' : 'Calculado'} sx={{ height: 22 }} />
+                {valorAnterior}
               </Box>
             </TableCell>
           ) : ticketEntry ? (
             <>
               <TableCell>
                 <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, flexWrap: 'wrap' }}>
-                  <Box sx={{ flex: '1 1 auto', minWidth: 88 }}>
+                  <Box sx={{ flex: '1 1 88px', minWidth: 88 }}>
                     <TextField
                       size="small"
                       value={row.valor_sysmex}
@@ -1491,6 +1551,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
                       </Typography>
                     ) : null}
                   </Box>
+                  {valorAnterior}
                   {mostrarIndicadorFormula && (
                     <Chip
                       size="small"
@@ -1558,6 +1619,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
                     </Typography>
                   ) : null}
                 </Box>
+                {valorAnterior}
                 {valorDisplayExtra ? (
                   <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
                     {valorDisplayExtra.replace(/^ · /, '')}
@@ -1633,8 +1695,6 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     ]
   );
 
-  const diagnosticoLabel = (orden.diagnostico || '').trim() || '—';
-
   if (resultados.length === 0) {
     return (
       <Typography color="text.secondary" sx={{ py: 2 }}>
@@ -1643,26 +1703,48 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     );
   }
 
+  // En pantallas chicas la franja es un renglón deslizable: guardar va primero.
+  const ordenBotonSx = { order: { xs: -1, md: 0 } };
+  const botonesGuardar = (
+    <>
+      <Button
+        ref={guardarBtnRef}
+        size="small"
+        variant="contained"
+        disableElevation
+        sx={{ ...limsActionBtnSx, ...ordenBotonSx } as SxProps<Theme>}
+        onClick={() => void encolarGuardado(false)}
+        disabled={saving || iqcBloqueaCarga}
+        onKeyDown={(ev) => {
+          if (ev.key === 'Enter' && !saving && !iqcBloqueaCarga) {
+            ev.preventDefault();
+            void encolarGuardado(false);
+          }
+        }}
+      >
+        Guardar avance
+      </Button>
+      <Button
+        size="small"
+        variant="outlined"
+        color="info"
+        sx={{ ...limsActionBtnSx, ...ordenBotonSx } as SxProps<Theme>}
+        onClick={() => void encolarGuardado(true)}
+        disabled={saving || !puedeInformarParcial}
+      >
+        Guardar e informar parcialmente
+      </Button>
+    </>
+  );
+
   return (
-    <Box>
-      <Box sx={{ mb: 2 }}>
-        <Typography variant="body2" color="text.secondary">
-          <strong>Fecha de solicitud:</strong> {fechaSolicitudLabel}
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          <strong>Fecha de extracción:</strong> {fechaExtraccionLabel}
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          <strong>Diagnóstico:</strong> {diagnosticoLabel}
-        </Typography>
-        {orden.fge_edad_anos_extraccion != null && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            <strong>Edad a la extracción (FGe):</strong>{' '}
-            {Number(orden.fge_edad_anos_extraccion).toFixed(1)} años
-            {orden.paciente_sexo ? ` · sexo ${orden.paciente_sexo}` : ''}
-          </Typography>
-        )}
-      </Box>
+    <Box
+      onFocus={(ev) => {
+        if (ev.target.matches('[data-carga-focus]')) {
+          mostrarCampoBajoFranja(ev.target, franjaRef?.current);
+        }
+      }}
+    >
       {(orden.fge_requiere_talla || orden.fge_ofrece_ckid_complementario) && editable && (
         <Alert
           severity={orden.fge_requiere_talla && !orden.talla_m ? 'warning' : 'info'}
@@ -1745,34 +1827,21 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
           )}
         </Alert>
       )}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-        <Typography variant="subtitle2">Resultados anteriores del paciente</Typography>
-        <Button size="small" disabled={loadingHistorial} onClick={actualizarHistorial}>
-          {loadingHistorial ? 'Consultando historial…' : 'Actualizar historial'}
-        </Button>
-      </Box>
-      {errorHistorial && <Alert severity="warning" sx={{ mb: 2 }}>{errorHistorial}</Alert>}
-      {!loadingHistorial && !errorHistorial && resultados.length > 0 &&
-        Array.from(previosPorTipo.values()).every((previos) => previos.length === 0) && (
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            No se encontraron resultados anteriores informados para los ensayos de esta orden.
-          </Typography>
-        )}
+      {errorHistorial && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" disabled={loadingHistorial} onClick={actualizarHistorial}>
+              Reintentar
+            </Button>
+          }
+        >
+          {errorHistorial}
+        </Alert>
+      )}
       {editable ? (
         <>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: 1 }}>
-            <Typography variant="h6">Resultados</Typography>
-            <Chip
-              size="small"
-              label={`${progreso.conValor}/${progreso.total} resultados`}
-              color={progreso.conValor === progreso.total ? 'success' : 'default'}
-              variant="outlined"
-            />
-          </Box>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Fuera de rango y crítico se calculan al guardar. Usá las flechas a la derecha para ordenar
-            paneles en el informe (por defecto: hemograma primero, orina al final).
-          </Typography>
           {muestrasProcesables.length === 0 && (
             <Alert severity="warning" sx={{ mb: 2 }}>
               No hay muestras listas para asociar. Usá <strong>Imprimir etiquetas</strong> y luego
@@ -1944,7 +2013,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
                       label="Conclusión / observaciones del hemograma"
                       value={observacionesOrden}
                       onChange={(ev) => {
-                        setObservacionesOrden(ev.target.value);
+                        editarObservaciones(ev.target.value);
                         if (sugerenciaMeta) {
                           setSugerenciaMeta((m) => (m ? { ...m, marcado: true } : m));
                         }
@@ -1973,7 +2042,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
               minRows={2}
               label="Observaciones de la muestra / orden"
               value={observacionesOrden}
-              onChange={(ev) => setObservacionesOrden(ev.target.value)}
+              onChange={(ev) => editarObservaciones(ev.target.value)}
               onKeyDown={(ev) => {
                 if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing) {
                   ev.preventDefault();
@@ -1987,76 +2056,15 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
             />
           )}
 
-          <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
-            <Button
-              ref={guardarBtnRef}
-              variant="contained"
-              onClick={() => void encolarGuardado(false)}
-              disabled={saving || iqcBloqueaCarga}
-              onKeyDown={(ev) => {
-                if (ev.key === 'Enter' && !saving && !iqcBloqueaCarga) {
-                  ev.preventDefault();
-                  void encolarGuardado(false);
-                }
-              }}
-            >
-              Guardar avance
-            </Button>
-            {autoGuardando && (
-              <Typography variant="caption" color="text.secondary" aria-live="polite">
-                Guardando…
-              </Typography>
-            )}
-            <Button
-              variant="outlined"
-              color="info"
-              onClick={() => void encolarGuardado(true)}
-              disabled={saving || !puedeInformarParcial}
-            >
-              Guardar e informar parcialmente
-            </Button>
-            {mostrarValidar && onValidar && (
-              <Tooltip title={validarDeshabilitado ? validarDeshabilitadoMotivo || '' : ''}>
-                <span>
-                  <Button
-                    ref={validarBtnRef}
-                    variant="contained"
-                    color="success"
-                    disabled={saving || validando || validarDeshabilitado}
-                    onClick={() => void onValidar()}
-                    onKeyDown={(ev) => {
-                      if (
-                        ev.key === 'Enter' &&
-                        !saving &&
-                        !validando &&
-                        !validarDeshabilitado
-                      ) {
-                        ev.preventDefault();
-                        void onValidar();
-                      }
-                    }}
-                  >
-                    {validando ? 'Validando…' : 'Validar y liberar'}
-                  </Button>
-                </span>
-              </Tooltip>
-            )}
-          </Box>
-          {progresoPantalla.conValor < progresoPantalla.total && (
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-            Guardá solo los valores que tengas listos. Usá{' '}
-            <strong>Guardar e informar parcialmente</strong> para marcar{' '}
-            <strong>Informe parcial</strong> (el médico lo ve en pantalla; habilita
-            descargar/enviar PDF parcial). Al completar todos los ensayos exigibles, la orden
-            pasa a <strong>Listo para validar</strong>; el informe definitivo tras{' '}
-            <strong>Validar y liberar</strong>.
-          </Typography>
+          {guardarSlot ? (
+            createPortal(botonesGuardar, guardarSlot)
+          ) : (
+            <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1 }}>{botonesGuardar}</Box>
           )}
-          {orden.estado === 'LISTO_PARA_VALIDAR' && (
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-            Orden <strong>lista para validar</strong>. Podés corregir valores; el bioquímico libera con{' '}
-            <strong>Validar y liberar</strong>.
-          </Typography>
+          {autoGuardando && (
+            <Typography variant="caption" color="text.secondary" aria-live="polite">
+              Guardando…
+            </Typography>
           )}
         </>
       ) : (
