@@ -55,17 +55,28 @@ describe('Login', () => {
     expect(screen.getByRole('button', { name: /ingresar/i })).toBeInTheDocument();
   });
 
-  it('muestra el acceso a la app móvil con QR', () => {
+  it('lleva a la app móvil en Google Play con el distintivo', () => {
     renderWithProviders(<Login />);
 
     expect(screen.getByText(/aplicación móvil/i)).toBeInTheDocument();
-    expect(
-      screen.getByAltText(/código qr para instalar synesis móvil/i)
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /descargar para android/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /en google play/i })).toHaveAttribute(
       'href',
-      expect.stringContaining('synesis-movil.apk')
+      'https://play.google.com/store/apps/details?id=net.sytes.emr.synesismovil'
     );
+    expect(screen.queryByAltText(/código qr/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['en temporada navideña', new Date(2026, 11, 16), 1],
+    ['fuera de temporada', new Date(2027, 1, 1), 0],
+  ])('guirnalda %s', (_caso, fecha, cantidad) => {
+    jest.useFakeTimers().setSystemTime(fecha);
+    try {
+      renderWithProviders(<Login />);
+      expect(screen.queryAllByTestId('guirnalda-navidad')).toHaveLength(cantidad);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('debe mostrar mensajes de validación cuando se envía el formulario vacío', async () => {

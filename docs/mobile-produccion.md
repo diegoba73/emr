@@ -83,12 +83,12 @@ Usar la clave de firma EAS existente. Descargar el APK del build (no emulador).
 | Qué | Valor |
 |-----|--------|
 | URL | `https://emr.icpueblodeluis.com.ar:8080/synesis-movil.apk` |
-| Login web | constante `MOVIL_APK_URL` + QR **embebido** (`frontend/src/assets/qr-synesis-movil.png` → bundle `/static/media/…`) |
+| Login web | distintivo de Google Play → `https://play.google.com/store/apps/details?id=net.sytes.emr.synesismovil` (constante `GOOGLE_PLAY_URL` en `Login.tsx`; ya no muestra el QR del APK) |
 | QR imprimible | `mobile/assets/qr-instalacion-synesis-movil.png` |
 | Nginx prod | `deploy/frontend-nginx.Dockerfile` + `deploy/nginx/nginx.emr.conf` (location APK) en el repo |
 
 No regenerar el QR ni cambiar la URL al publicar una versión nueva de la app.
-El QR del login ya no depende de servir `/qr-synesis-movil.png` (ese path daba 403 tras redeploys).
+El distintivo del login va embebido en el bundle (los PNG servidos como archivo daban 403 tras redeploys).
 
 ### Por qué “se pierde” al regenerar
 
