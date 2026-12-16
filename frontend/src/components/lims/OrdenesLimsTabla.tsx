@@ -115,6 +115,8 @@ const tablaSx = (compacto: boolean): SxProps<Theme> => ({
   minWidth: 860,
   '& .MuiTableCell-root': { borderBottomColor: 'divider' },
   '& tbody .MuiTableCell-root': { py: compacto ? 0.5 : 1.25, verticalAlign: 'top' },
+  // El estado se centra en la fila, alineado con el botón de acciones.
+  '& tbody td.celda-estado': { verticalAlign: 'middle' },
   // Reservar lugar a las acciones fijas sin que tapen la cobertura en tablet.
   '@media (min-width: 860px) and (max-width: 939.95px)': {
     minWidth: 0,

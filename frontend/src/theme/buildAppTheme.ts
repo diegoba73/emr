@@ -1,4 +1,20 @@
 import { alpha, createTheme, Theme } from '@mui/material/styles';
+import type {} from '@mui/material/Chip';
+
+declare module '@mui/material/styles' {
+  interface Palette {
+    enProceso: Palette['primary'];
+  }
+  interface PaletteOptions {
+    enProceso?: PaletteOptions['primary'];
+  }
+}
+
+declare module '@mui/material/Chip' {
+  interface ChipPropsColorOverrides {
+    enProceso: true;
+  }
+}
 
 /**
  * Tokens visuales «Clinical Minimal» de Synesis (claro/oscuro).
@@ -74,6 +90,10 @@ export function buildAppTheme(mode: 'light' | 'dark'): Theme {
       warning: light ? { main: '#b54708', light: '#dc6803', dark: '#93370d' } : { main: '#fdb022', light: '#fec84b', dark: '#dc6803' },
       success: light ? { main: '#067647', light: '#17b26a', dark: '#085d3a' } : { main: '#47cd89', light: '#75e0a7', dark: '#17b26a' },
       info: light ? { main: '#1f5f8b', light: '#3b82b5', dark: '#164a6d' } : { main: '#7cc4fa', light: '#a6d8fc', dark: '#4ea8e9' },
+      // Estado «En proceso»: violeta, para no confundirse con el verde de «Finalizado».
+      enProceso: light
+        ? { main: '#6941c6', light: '#9e77ed', dark: '#53389e', contrastText: '#ffffff' }
+        : { main: '#b692f6', light: '#d6bbfb', dark: '#9e77ed', contrastText: '#1d1033' },
       background: { default: t.background, paper: t.paper },
       text: { primary: t.text, secondary: t.textSecondary },
       divider: t.border,
