@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -8,7 +8,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Paper,
   Tab,
   Tabs,
   TextField,
@@ -65,6 +64,7 @@ import { MotivoDialog, useMotivoDialog } from '../../components/common/MotivoDia
 import { countResultadosConValor, ordenResultadosCompletos } from '../../utils/limsOrdenResultados';
 import CargaResultadosLims from '../../components/lims/CargaResultadosLims';
 import EstadoOrdenLimsChip from '../../components/lims/EstadoOrdenLimsChip';
+import AvisosOrdenLims, { type AvisoOrdenLims } from '../../components/lims/AvisosOrdenLims';
 import OrdenLimsResumenPanel from '../../components/lims/OrdenLimsResumenPanel';
 import MuestrasOrdenPanel from '../../components/lims/MuestrasOrdenPanel';
 import TomarMuestraOrdenDialog from '../../components/lims/TomarMuestraOrdenDialog';
@@ -230,6 +230,12 @@ const OrdenLimsDetalle: React.FC = () => {
     }
   };
 
+  /** Lugar de la franja fija donde la carga de resultados monta sus botones de guardado. */
+  const [guardarSlot, setGuardarSlot] = useState<HTMLElement | null>(null);
+  const validarBtnRef = useRef<HTMLButtonElement>(null);
+  const franjaRef = useRef<HTMLDivElement>(null);
+
+
   const handleValidar = async () => {
     if (!orden) return;
     if (!ordenPuedeValidarObraSocial(orden)) {
@@ -343,6 +349,19 @@ const OrdenLimsDetalle: React.FC = () => {
     (resultadosCompletos || e === 'EN_PROCESO' || e === 'INFORMADO_PARCIAL');
   const listaTubosRecepcionMsg = formatListaTubosPendientesRecepcion(tubosPendientesRecepcion);
 
+  const fechaTomaReal =
+    orden.fecha_toma_muestra ||
+    muestras
+      .map((m) => m.fecha_toma)
+      .filter((f): f is string => Boolean(f))
+      .sort()
+      .at(-1);
+  const fechaExtraccionLabel = fechaTomaReal
+    ? formatFechaHoraDisplay(fechaTomaReal)
+    : orden.fecha_programada_toma
+      ? `${formatFechaDisplay(orden.fecha_programada_toma)} (programada)`
+      : '—';
+
   const handleCancelarOrden = () => {
     openMotivoDialog({
       title: 'Cancelar orden de laboratorio',
@@ -366,14 +385,216 @@ const OrdenLimsDetalle: React.FC = () => {
     (r) => r.validado_por_nombre || r.fecha_validacion
   );
 
+  const marcarDerivacionEnviada = async (resultadoId: number, laboratorio?: string | null) => {
+    try {
+      await postMarcarDerivacion(orden.id, {
+        resultado_id: resultadoId,
+        estado_derivacion: 'ENVIADO',
+      });
+      const fresh = await getSolicitudExamen(orden.id);
+      setOrden(fresh);
+      toast.success(`Enviado a ${laboratorio || 'laboratorio externo'}`);
+    } catch (err) {
+      toast.error(getSafeClinicalActionMessage(err, CLINICAL_ACTION_ERRORS.limsGuardarResultado));
+    }
+  };
+
+  // Primero lo que bloquea, después lo informativo.
+  const avisos: AvisoOrdenLims[] = [];
+  if (cancelada) {
+    avisos.push({
+      key: 'cancelada',
+      nivel: 'error',
+      etiqueta: orden.motivo_cancelacion ? `Cancelada: ${orden.motivo_cancelacion}` : 'Orden cancelada',
+      detalle: (
+        <>
+          Orden cancelada
+          {orden.motivo_cancelacion ? `: ${orden.motivo_cancelacion}` : '.'}
+          {orden.fecha_cancelacion ? ` (${formatFechaHoraDisplay(orden.fecha_cancelacion)})` : ''}
+        </>
+      ),
+    });
+  }
+  if (bloqueoObraSocial) {
+    avisos.push({
+      key: 'obra-social',
+      nivel: 'warning',
+      etiqueta: 'Obra social sin autorizar',
+      detalle: (
+        <>
+          En órdenes ambulatorias la obra social tiene que estar <strong>Autorizada</strong> para
+          validar y emitir el informe. Actualizá el estado desde <strong>Órdenes LIMS</strong>{' '}
+          (Obra social → Autorizado).
+        </>
+      ),
+    });
+  }
+  const tubosPendientesExtraccion = orden.tubos_pendientes_extraccion || [];
+  if (bloqueoTubosRecepcion) {
+    const n = tubosPendientesRecepcion.length;
+    avisos.push({
+      key: 'tubos-recepcion',
+      nivel: 'warning',
+      etiqueta: n === 1 ? 'Falta recepcionar 1 tubo' : `Falta recepcionar ${n} tubos`,
+      detalle: resultadosCompletos ? (
+        <>
+          Los resultados están cargados, pero para <strong>validar</strong> hace falta{' '}
+          <strong>recepcionar</strong> {n === 1 ? 'el tubo' : 'los tubos'}: {listaTubosRecepcionMsg}.
+          Escanealos en <strong>Recepción</strong> o recibilos desde la pestaña de muestras. Al
+          recepcionar el último, la orden pasa sola a <strong>Listo para validar</strong>.
+        </>
+      ) : (
+        <>
+          Hay tubos sin recepcionar: {listaTubosRecepcionMsg}. Podés cargar resultados de los ensayos
+          cuyos tubos ya estén recibidos; para validar hay que recepcionar (o cancelar/rechazar)
+          todos los pendientes.
+        </>
+      ),
+    });
+  } else if (tubosPendientesExtraccion.length > 0) {
+    avisos.push({
+      key: 'tubos-extraccion',
+      nivel: 'warning',
+      etiqueta: 'Recepción incompleta',
+      detalle: (
+        <>
+          Recepción incompleta. Faltan escanear:{' '}
+          {tubosPendientesExtraccion
+            .map(
+              (t) =>
+                `${t.tipo_contenedor_codigo || 'Tubo'}${t.codigo_barra ? ` (${t.codigo_barra})` : ''}`
+            )
+            .join(', ')}
+          . Podés cargar resultados de los exámenes cuyos tubos ya estén recibidos.
+        </>
+      ),
+    });
+  }
+  const derivaciones = orden.derivaciones_resumen || [];
+  if (derivaciones.length > 0) {
+    const sinEnviar = derivaciones.filter((d) => d.estado_derivacion === 'PENDIENTE_ENVIO').length;
+    avisos.push({
+      key: 'derivaciones',
+      nivel: sinEnviar > 0 ? 'warning' : 'info',
+      etiqueta: `Derivados: ${derivaciones.length}${sinEnviar > 0 ? ` · ${sinEnviar} sin enviar` : ''}`,
+      detalle: (
+        <>
+          <strong>Exámenes derivados a laboratorio externo</strong>
+          <Box component="ul" sx={{ my: 0.5, pl: 2 }}>
+            {derivaciones.map((d) => (
+              <li key={d.resultado_id}>
+                {d.tipo_examen_codigo} → {d.laboratorio_codigo || '—'} ({d.estado_derivacion})
+                {canOp && d.estado_derivacion === 'PENDIENTE_ENVIO' && (
+                  <Button
+                    size="small"
+                    sx={{ ml: 1 }}
+                    onClick={() => void marcarDerivacionEnviada(d.resultado_id, d.laboratorio_codigo)}
+                  >
+                    Marcar enviado
+                  </Button>
+                )}
+              </li>
+            ))}
+          </Box>
+          Cuando el resultado llega por correo, cargalo manualmente en la pestaña Resultados.
+        </>
+      ),
+    });
+  }
+  if (canOp && e === 'PENDIENTE') {
+    avisos.push({
+      key: 'pendiente',
+      nivel: 'info',
+      etiqueta: 'Pendiente de recepción',
+      detalle: (
+        <>
+          Pendiente de recepción. <strong>Imprimir / Reimprimir etiquetas</strong> genera los tubos
+          con código de barras; confirmá el ingreso escaneando en <strong>Recepción</strong>.
+        </>
+      ),
+    });
+  }
+  if (enProceso && !resultadosCompletos) {
+    avisos.push({
+      key: 'progreso',
+      nivel: 'info',
+      etiqueta: `${progreso.conValor}/${progreso.total} resultados`,
+      detalle: informadoParcial ? (
+        <>
+          Orden en <strong>Informe parcial</strong> ({progreso.conValor} de {progreso.total}{' '}
+          resultados). Ya podés <strong>descargar o enviar el PDF parcial</strong>. Seguí completando
+          en Resultados; al completar los ensayos exigibles pasa a <strong>Listo para validar</strong>.
+        </>
+      ) : (
+        <>
+          Podés guardar resultados de a poco en Resultados. Si querés que el médico vea el avance,
+          usá <strong>Guardar e informar parcialmente</strong> (habilita PDF/envío parcial). Al
+          completar los ensayos exigibles, la orden pasa a <strong>Listo para validar</strong>; el
+          informe definitivo tras <strong>Validar y liberar</strong>.
+        </>
+      ),
+    });
+  }
+  if (listaParaValidar) {
+    avisos.push({
+      key: 'validar',
+      nivel: 'info',
+      etiqueta: 'Falta validar',
+      detalle: (
+        <>
+          Resultados completos — estado <strong>Listo para validar</strong>. Un bioquímico debe{' '}
+          <strong>Validar y liberar</strong> para el informe definitivo. Hasta entonces no hay
+          PDF/envío de informe final (el parcial, si existía, ya no aplica en este estado).
+        </>
+      ),
+    });
+  }
+  if (finalizada && resultadosCompletos) {
+    avisos.push({
+      key: 'finalizada',
+      nivel: 'info',
+      etiqueta: 'Resultados bloqueados',
+      detalle: (
+        <>
+          Resultados validados y bloqueados
+          {validadorInfo?.fecha_validacion
+            ? ` (${formatFechaHoraDisplay(validadorInfo.fecha_validacion)})`
+            : ''}
+          . Usá <strong>Enviar informe</strong> para entregar el PDF por email o WhatsApp.
+        </>
+      ),
+    });
+  }
+  if (canOp && (ordenPuedeAgregarExamenes(orden) || ordenPuedeQuitarExamenes(orden))) {
+    avisos.push({
+      key: 'agregar-quitar',
+      nivel: 'info',
+      etiqueta: 'Agregar / quitar',
+      detalle: (
+        <>
+          <strong>Agregar / quitar</strong>: sin etiquetas, libre; con etiquetas o en proceso se puede
+          agregar aunque haga falta otro tubo (queda pendiente de extracción). No se pueden quitar
+          exámenes con resultado cargado o validados, ni órdenes finalizadas.
+        </>
+      ),
+    });
+  }
+  if (!canOp) {
+    avisos.push({
+      key: 'solo-lectura',
+      nivel: 'info',
+      etiqueta: 'Solo lectura',
+      detalle:
+        'Solo lectura: las acciones de orden requieren rol laboratorio, bioquímico o administrador.',
+    });
+  }
+
   return (
     <Box
       sx={{
         width: '100%',
         minWidth: 0,
-        // Enter/autoenfoque usan scrollIntoView: que el campo no quede tapado por el menú
-        // superior + la franja sticky del paciente.
-        '& [data-carga-focus]': { scrollMarginTop: '136px', scrollMarginBottom: '24px' },
+        '& [data-carga-focus]': { scrollMarginBottom: '24px' },
       }}
       data-demo="page-lims-detalle"
       data-demo-order={orden.numero}
@@ -408,8 +629,9 @@ const OrdenLimsDetalle: React.FC = () => {
           Ver historial de laboratorio del paciente
         </Button>
       </Box>
-      {/* Franja breve sticky: paciente + DNI + orden siempre visibles al cargar lejos del inicio. */}
+      {/* Franja sticky: paciente, orden y acciones siempre visibles al cargar lejos del inicio. */}
       <Box
+        ref={franjaRef}
         data-testid="orden-lims-franja-paciente"
         sx={{
           position: 'sticky',
@@ -469,7 +691,19 @@ const OrdenLimsDetalle: React.FC = () => {
             </Typography>
           )}
         </Typography>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto' }}>
+        <AvisosOrdenLims avisos={avisos} />
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            columnGap: 1,
+            rowGap: 0.25,
+            ml: 'auto',
+            maxWidth: { xs: '100%', sm: 360 },
+          }}
+        >
           <EstadoOrdenLimsChip
             size="small"
             orden={{
@@ -491,67 +725,32 @@ const OrdenLimsDetalle: React.FC = () => {
           >
             Orden {orden.numero || orden.id}
           </Typography>
-        </Box>
-      </Box>
-
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: 2 }}>
-        {orden.estado_obra_social ? (
-          <Chip
-            size="small"
-            label={`Obra social: ${labelObraSocialConMonto(orden.estado_obra_social, orden.monto_debe_abonar)}`}
-            color={colorEstadoObraSocial(orden.estado_obra_social)}
-            variant="outlined"
-          />
-        ) : null}
-        {!resultadosCompletos && progreso.conValor > 0 && (
-          <Chip
-            size="small"
-            label={`${progreso.conValor}/${progreso.total} resultados`}
-            variant="outlined"
-          />
-        )}
-        {orden.fecha_informe_enviado && (
-          <Chip size="small" label={ultimoEnvio} color="info" variant="outlined" />
-        )}
-        {finalizada && validadorInfo?.validado_por_nombre && (
-          <Chip
-            size="small"
-            color="success"
-            variant="outlined"
-            label={`Validado por ${validadorInfo.validado_por_nombre}`}
-          />
-        )}
-        {orden.procedencia_display && (
-          <Typography variant="body2" color="text.secondary">
-            {orden.procedencia_display}
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            data-testid="orden-lims-fechas"
+            sx={{ flex: '1 1 100%', textAlign: 'right', lineHeight: 1.2 }}
+          >
+            Solicitud {orden.fecha_solicitud ? formatFechaHoraDisplay(orden.fecha_solicitud) : '—'} ·
+            Extracción {fechaExtraccionLabel}
           </Typography>
-        )}
-      </Box>
-
-      {iqcPrecheck?.aplicable && !iqcPrecheck.ok && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          IQC no vigente
-          {iqcPrecheck.equipos?.length
-            ? ` (${iqcPrecheck.equipos.map((e) => e.codigo).join(', ')})`
-            : iqcPrecheck.equipo
-              ? ` (${iqcPrecheck.equipo.codigo})`
-              : ''}
-          : {iqcPrecheck.problemas.join('; ')}. Registrá corridas ACEPTADAS en el equipo
-          correspondiente (Control de calidad) antes de cargar o liberar.
-        </Alert>
-      )}
-      {iqcPrecheck?.sin_configuracion && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          IQC no configurado para los ensayos de esta orden. Esto no significa control
-          satisfactorio: hay que asociar materiales/productos de control cuando corresponda.
-        </Alert>
-      )}
-
-      <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, mb: 2, borderRadius: '12px' }}>
-        <Typography variant="subtitle2" gutterBottom sx={{ fontWeight: 700 }}>
-          Acciones de orden
-        </Typography>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+        </Box>
+        <Box
+          role="group"
+          aria-label="Acciones de orden"
+          sx={{
+            flex: '1 1 100%',
+            minWidth: 0,
+            display: 'flex',
+            // En pantallas chicas, un solo renglón deslizable: varias filas fijas taparían la carga.
+            flexWrap: { xs: 'nowrap', md: 'wrap' },
+            overflowX: { xs: 'auto', md: 'visible' },
+            gap: 1,
+            py: 0.5,
+            '& > *, & .MuiButton-root': { flexShrink: 0, whiteSpace: 'nowrap' },
+            '@media print': { display: 'none' },
+          }}
+        >
           {/* CTA principal en EN_PROCESO (misma condición de siempre): primero y destacado. */}
           {enProceso && canOp && !resultadosCompletos && (
             <Button
@@ -623,6 +822,8 @@ const OrdenLimsDetalle: React.FC = () => {
               Corregir resultados
             </Button>
           )}
+          {/* Acá monta CargaResultadosLims «Guardar avance» y «Guardar e informar parcialmente». */}
+          <Box ref={setGuardarSlot} data-testid="orden-lims-slot-guardar" sx={{ display: 'contents' }} />
           {listaParaValidar && canValidar && (
             <Tooltip
               title={
@@ -631,8 +832,9 @@ const OrdenLimsDetalle: React.FC = () => {
                   : 'La obra social tiene que estar Autorizada para validar y emitir el informe.'
               }
             >
-              <span>
+              <Box component="span" sx={{ order: { xs: -1, md: 0 } }}>
                 <Button
+                  ref={validarBtnRef}
                   size="small"
                   variant="outlined"
                   color="success"
@@ -642,7 +844,7 @@ const OrdenLimsDetalle: React.FC = () => {
                 >
                   {validando ? 'Validando…' : 'Validar y liberar'}
                 </Button>
-              </span>
+              </Box>
             </Tooltip>
           )}
           {listaParaValidar && !canValidar && canOp && (
@@ -707,152 +909,60 @@ const OrdenLimsDetalle: React.FC = () => {
             </Button>
           )}
         </Box>
-        {canOp && (ordenPuedeAgregarExamenes(orden) || ordenPuedeQuitarExamenes(orden)) && (
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-            <strong>Agregar / quitar</strong>: sin etiquetas, libre; con etiquetas o en proceso se
-            puede agregar aunque haga falta otro tubo (queda pendiente de extracción). No se pueden
-            quitar exámenes con resultado cargado o validados, ni órdenes finalizadas.
+      </Box>
+
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: 2 }}>
+        {orden.estado_obra_social ? (
+          <Chip
+            size="small"
+            label={`Obra social: ${labelObraSocialConMonto(orden.estado_obra_social, orden.monto_debe_abonar)}`}
+            color={colorEstadoObraSocial(orden.estado_obra_social)}
+            variant="outlined"
+          />
+        ) : null}
+        {!resultadosCompletos && !enProceso && progreso.conValor > 0 && (
+          <Chip
+            size="small"
+            label={`${progreso.conValor}/${progreso.total} resultados`}
+            variant="outlined"
+          />
+        )}
+        {orden.fecha_informe_enviado && (
+          <Chip size="small" label={ultimoEnvio} color="info" variant="outlined" />
+        )}
+        {finalizada && validadorInfo?.validado_por_nombre && (
+          <Chip
+            size="small"
+            color="success"
+            variant="outlined"
+            label={`Validado por ${validadorInfo.validado_por_nombre}`}
+          />
+        )}
+        {orden.procedencia_display && (
+          <Typography variant="body2" color="text.secondary">
+            {orden.procedencia_display}
           </Typography>
         )}
-        {canOp && e === 'PENDIENTE' && (
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-            Pendiente de recepción. <strong>Imprimir / Reimprimir etiquetas</strong> genera los tubos
-            con código de barras; confirmá el ingreso escaneando en <strong>Recepción</strong>.
-          </Typography>
-        )}
-        {cancelada && (
-          <Alert severity="error" sx={{ mt: 1.5 }}>
-            Orden cancelada
-            {orden.motivo_cancelacion ? `: ${orden.motivo_cancelacion}` : '.'}
-            {orden.fecha_cancelacion
-              ? ` (${formatFechaHoraDisplay(orden.fecha_cancelacion)})`
+      </Box>
+
+      {iqcPrecheck?.aplicable && !iqcPrecheck.ok && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          IQC no vigente
+          {iqcPrecheck.equipos?.length
+            ? ` (${iqcPrecheck.equipos.map((e) => e.codigo).join(', ')})`
+            : iqcPrecheck.equipo
+              ? ` (${iqcPrecheck.equipo.codigo})`
               : ''}
-          </Alert>
-        )}
-        {bloqueoObraSocial && (
-          <Alert severity="warning" sx={{ mt: 1.5 }}>
-            En órdenes ambulatorias la obra social tiene que estar <strong>Autorizada</strong> para
-            validar y emitir el informe. Actualizá el estado desde <strong>Órdenes LIMS</strong>{' '}
-            (Obra social → Autorizado).
-          </Alert>
-        )}
-        {bloqueoTubosRecepcion && (
-          <Alert severity="warning" sx={{ mt: 1.5 }}>
-            {resultadosCompletos ? (
-              <>
-                Los resultados están cargados, pero para <strong>validar</strong> hace falta{' '}
-                <strong>recepcionar</strong> {tubosPendientesRecepcion.length === 1 ? 'el tubo' : 'los tubos'}:{' '}
-                {listaTubosRecepcionMsg}. Escanealos en <strong>Recepción</strong> o recibilos desde la
-                pestaña de muestras. Al recepcionar el último, la orden pasa sola a{' '}
-                <strong>Listo para validar</strong>.
-              </>
-            ) : (
-              <>
-                Hay tubos sin recepcionar: {listaTubosRecepcionMsg}. Podés cargar resultados de los
-                ensayos cuyos tubos ya estén recibidos; para validar hay que recepcionar (o
-                cancelar/rechazar) todos los pendientes.
-              </>
-            )}
-          </Alert>
-        )}
-        {!bloqueoTubosRecepcion &&
-          orden.tubos_pendientes_extraccion &&
-          orden.tubos_pendientes_extraccion.length > 0 && (
-          <Alert severity="warning" sx={{ mt: 1.5 }}>
-            Recepción incompleta. Faltan escanear:{' '}
-            {orden.tubos_pendientes_extraccion
-              .map(
-                (t) =>
-                  `${t.tipo_contenedor_codigo || 'Tubo'}${t.codigo_barra ? ` (${t.codigo_barra})` : ''}`
-              )
-              .join(', ')}
-            . Podés cargar resultados de los exámenes cuyos tubos ya estén recibidos.
-          </Alert>
-        )}
-        {orden.derivaciones_resumen && orden.derivaciones_resumen.length > 0 && (
-          <Alert severity="info" sx={{ mt: 1.5 }}>
-            <Typography variant="body2" fontWeight={600} gutterBottom>
-              Exámenes derivados a laboratorio externo
-            </Typography>
-            <Box component="ul" sx={{ m: 0, pl: 2 }}>
-              {orden.derivaciones_resumen.map((d) => (
-                <li key={d.resultado_id}>
-                  {d.tipo_examen_codigo} → {d.laboratorio_codigo || '—'} ({d.estado_derivacion})
-                  {canOp && d.estado_derivacion === 'PENDIENTE_ENVIO' && (
-                    <Button
-                      size="small"
-                      sx={{ ml: 1 }}
-                      onClick={() => {
-                        void (async () => {
-                          try {
-                            await postMarcarDerivacion(orden.id, {
-                              resultado_id: d.resultado_id,
-                              estado_derivacion: 'ENVIADO',
-                            });
-                            const fresh = await getSolicitudExamen(orden.id);
-                            setOrden(fresh);
-                            toast.success(`Enviado a ${d.laboratorio_codigo}`);
-                          } catch (err) {
-                            toast.error(
-                              getSafeClinicalActionMessage(err, CLINICAL_ACTION_ERRORS.limsGuardarResultado)
-                            );
-                          }
-                        })();
-                      }}
-                    >
-                      Marcar enviado
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </Box>
-            <Typography variant="caption" display="block" sx={{ mt: 1 }}>
-              Cuando el resultado llega por correo, cargalo manualmente en la pestaña Resultados.
-            </Typography>
-          </Alert>
-        )}
-        {enProceso && !resultadosCompletos && (
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-            {informadoParcial ? (
-              <>
-                Orden en <strong>Informe parcial</strong> ({progreso.conValor} de {progreso.total}{' '}
-                resultados). Ya podés <strong>descargar o enviar el PDF parcial</strong>. Seguí
-                completando en Resultados; al completar los ensayos exigibles pasa a{' '}
-                <strong>Listo para validar</strong>.
-              </>
-            ) : (
-              <>
-                Podés guardar resultados de a poco en Resultados. Si querés que el médico vea el
-                avance, usá <strong>Guardar e informar parcialmente</strong> (habilita PDF/envío
-                parcial). Al completar los ensayos exigibles, la orden pasa a{' '}
-                <strong>Listo para validar</strong>; el informe definitivo tras{' '}
-                <strong>Validar y liberar</strong>.
-              </>
-            )}
-          </Typography>
-        )}
-        {listaParaValidar && (
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-            Resultados completos — estado <strong>Listo para validar</strong>. Un bioquímico debe{' '}
-            <strong>Validar y liberar</strong> para el informe definitivo. Hasta entonces no hay
-            PDF/envío de informe final (el parcial, si existía, ya no aplica en este estado).
-          </Typography>
-        )}
-        {finalizada && resultadosCompletos && (
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-            Resultados validados y bloqueados
-            {validadorInfo?.fecha_validacion
-              ? ` (${formatFechaHoraDisplay(validadorInfo.fecha_validacion)})`
-              : ''}
-            . Usá <strong>Enviar informe</strong> para entregar el PDF por email o WhatsApp.
-          </Typography>
-        )}
-        {!canOp && (
-          <Typography variant="caption" color="text.secondary">
-            Solo lectura: las acciones de orden requieren rol laboratorio, bioquímico o administrador.
-          </Typography>
-        )}
-      </Paper>
+          : {iqcPrecheck.problemas.join('; ')}. Registrá corridas ACEPTADAS en el equipo
+          correspondiente (Control de calidad) antes de cargar o liberar.
+        </Alert>
+      )}
+      {iqcPrecheck?.sin_configuracion && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          IQC no configurado para los ensayos de esta orden. Esto no significa control
+          satisfactorio: hay que asociar materiales/productos de control cuando corresponda.
+        </Alert>
+      )}
 
       <Box sx={{ borderBottom: 1, borderColor: 'divider', pb: 1, mb: 2 }}>
         <Tabs value={tab} onChange={(_, v) => setTab(v)} aria-label="Secciones de la orden" sx={limsPillTabsSx}>
@@ -892,14 +1002,11 @@ const OrdenLimsDetalle: React.FC = () => {
             canOperate={canOp}
             permitirEdicion={(enProceso || informadoParcial) && !finalizada}
             mostrarValidar={listaParaValidar && canValidar}
-            onValidar={() => void handleValidar()}
+            guardarSlot={guardarSlot}
+            validarBtnRef={validarBtnRef}
+            franjaRef={franjaRef}
             validando={validando}
             validarDeshabilitado={!osPermiteValidar}
-            validarDeshabilitadoMotivo={
-              osPermiteValidar
-                ? undefined
-                : 'La obra social tiene que estar Autorizada para validar y emitir el informe.'
-            }
             onGuardado={async (o, meta) => {
               if (meta?.informarParcial) {
                 setOrden(o);

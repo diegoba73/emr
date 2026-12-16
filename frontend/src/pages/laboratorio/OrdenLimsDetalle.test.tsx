@@ -23,9 +23,16 @@ jest.mock('../../contexts/DataContext', () => ({
 }));
 
 // Componentes clínicos: fuera del alcance de este test (tienen sus propias pruebas).
-jest.mock('../../components/lims/CargaResultadosLims', () => () => (
-  <div data-testid="carga-resultados-stub">Carga de resultados</div>
-));
+// El stub usa el lugar de la franja fija igual que el componente real.
+jest.mock('../../components/lims/CargaResultadosLims', () => {
+  const { createPortal } = jest.requireActual('react-dom');
+  return ({ guardarSlot }: { guardarSlot?: HTMLElement | null }) => (
+    <div data-testid="carga-resultados-stub">
+      Carga de resultados
+      {guardarSlot && createPortal(<button type="button">Guardar avance</button>, guardarSlot)}
+    </div>
+  );
+});
 jest.mock('../../components/lims/OrdenLimsResumenPanel', () => () => <div>Resumen orden</div>);
 jest.mock('../../components/lims/MuestrasOrdenPanel', () => () => <div>Muestras</div>);
 jest.mock('../../components/lims/TomarMuestraOrdenDialog', () => () => null);
@@ -106,7 +113,7 @@ describe('OrdenLimsDetalle — ficha a todo el ancho', () => {
     expect(container.querySelector('[data-demo="lims-tab-1"]')).toBeInTheDocument();
     expect(container.querySelector('[data-demo="lims-content"]')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Orden 2026-00007' })).toBeInTheDocument();
-    expect(screen.getByText('Acciones de orden')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Acciones de orden' })).toBeInTheDocument();
     expect(screen.getByText('Obra social: Autorizado', { exact: false })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Secciones de laboratorio' });
     expect(within(nav).getByRole('link', { name: /Órdenes LIMS/ })).toHaveAttribute('aria-current', 'page');
@@ -117,6 +124,48 @@ describe('OrdenLimsDetalle — ficha a todo el ancho', () => {
     userEvent.click(screen.getByRole('button', { name: 'Cargar resultados' }));
     expect(screen.getByTestId('carga-resultados-stub')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Resultados' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('las acciones quedan en la franja fija, con Guardar antes de Cancelar', async () => {
+    renderDetalle();
+    const franja = await screen.findByTestId('orden-lims-franja-paciente');
+    const acciones = within(franja).getByRole('group', { name: 'Acciones de orden' });
+    const cancelar = within(acciones).getByRole('button', { name: 'Cancelar orden' });
+    expect(within(acciones).queryByRole('button', { name: 'Guardar avance' })).not.toBeInTheDocument();
+
+    userEvent.click(within(acciones).getByRole('button', { name: 'Cargar resultados' }));
+    const guardar = within(acciones).getByRole('button', { name: 'Guardar avance' });
+    expect(guardar.compareDocumentPosition(cancelar)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('fechas de solicitud y extracción junto al número de orden', async () => {
+    mockGetSolicitud.mockResolvedValue({
+      ...ORDEN,
+      fecha_solicitud: '2026-12-15T20:30:00',
+      fecha_toma_muestra: '2026-12-15T20:31:00',
+    });
+    renderDetalle();
+    const franja = await screen.findByTestId('orden-lims-franja-paciente');
+    expect(within(franja).getByTestId('orden-lims-fechas')).toHaveTextContent(
+      'Solicitud 15/12/2026 20:30 · Extracción 15/12/2026 20:31'
+    );
+  });
+
+  it('avisos: etiqueta corta siempre en la franja y detalle al tocarla', async () => {
+    mockGetSolicitud.mockResolvedValue({
+      ...ORDEN,
+      tubos_pendientes_recepcion: [{ id: 3, codigo_barra: 'MUE-1' }],
+    });
+    renderDetalle();
+    const franja = await screen.findByTestId('orden-lims-franja-paciente');
+    const avisos = within(franja).getByRole('group', { name: 'Avisos de la orden' });
+    expect(within(avisos).getByText('0/2 resultados')).toBeInTheDocument();
+    expect(screen.queryByText(/guardar resultados de a poco/)).not.toBeInTheDocument();
+
+    userEvent.click(within(avisos).getByRole('button', { name: 'Falta recepcionar 1 tubo' }));
+    const detalle = await screen.findByRole('dialog', { name: 'Falta recepcionar 1 tubo' });
+    expect(detalle).toHaveTextContent('Hay tubos sin recepcionar');
+    expect(detalle).toHaveTextContent('MUE-1');
   });
 
   it('EN_PROCESO: «Cargar resultados» es el CTA principal (contained), único y primero', async () => {

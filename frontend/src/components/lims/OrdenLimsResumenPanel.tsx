@@ -119,6 +119,13 @@ const OrdenLimsResumenPanel: React.FC<OrdenLimsResumenPanelProps> = ({ orden }) 
             </Typography>
           )}
         </Box>
+
+        <Box sx={{ gridColumn: '1 / -1' }}>
+          <Typography variant="overline" color="text.secondary" display="block">
+            Diagnóstico
+          </Typography>
+          <Typography sx={{ whiteSpace: 'pre-wrap' }}>{(orden.diagnostico || '').trim() || '—'}</Typography>
+        </Box>
       </Box>
 
       <Divider sx={{ my: 2 }} />
