@@ -226,6 +226,7 @@
 
 - FK Paciente, Cama CASCADE; FK Medico; FK DiagnosticoCIE10; fechas; `activo`
 - Lógica en `save()` que muta estado de **Cama** (disponibilidad)
+- Alta de gestión (`0011_alta_gestion`): `fecha_alta_gestion`, `alta_gestion_observacion`, `alta_gestion_registrada_por`, `alta_gestion_registrada_en`; `seguimiento_gestion` se activa en `save()` al dar el alta (False = cerrada antes de existir el circuito)
 
 ---
 

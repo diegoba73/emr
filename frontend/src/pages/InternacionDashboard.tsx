@@ -9,6 +9,8 @@ import {
   IconButton,
   Snackbar,
   Button,
+  Tab,
+  Tabs,
 } from '@mui/material';
 import { Refresh as RefreshIcon, Settings as SettingsIcon } from '@mui/icons-material';
 import { useLocation } from 'react-router-dom';
@@ -27,6 +29,7 @@ import ModalIngresarPaciente from '../components/internacion/ModalIngresarPacien
 import ModalGestionarPaciente from '../components/internacion/ModalGestionarPaciente';
 import ModalGestionarCama from '../components/internacion/ModalGestionarCama';
 import ModalCrearCama from '../components/internacion/ModalCrearCama';
+import ListadoGestionAltas from '../components/internacion/ListadoGestionAltas';
 
 const InternacionDashboard: React.FC = () => {
   const { currentUser } = useData();
@@ -38,6 +41,7 @@ const InternacionDashboard: React.FC = () => {
   } | null) ?? null;
   const [camasUCO, setCamasUCO] = useState<Cama[]>([]);
   const [camasUCE, setCamasUCE] = useState<Cama[]>([]);
+  const [vista, setVista] = useState<'camas' | 'listado'>('camas');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedCama, setSelectedCama] = useState<Cama | null>(null);
@@ -287,7 +291,7 @@ const InternacionDashboard: React.FC = () => {
         titulo="Panel de Internación"
         acciones={
           <>
-            {canManageInfra && (
+            {vista === 'camas' && canManageInfra && (
               <Button
                 variant="outlined"
                 startIcon={<SettingsIcon />}
@@ -296,17 +300,31 @@ const InternacionDashboard: React.FC = () => {
                 Administrar Infraestructura
               </Button>
             )}
-            <IconButton
-              onClick={() => loadCamas()}
-              color="primary"
-              aria-label="Actualizar camas"
-              sx={{ border: 1, borderColor: 'divider' }}
-            >
-              <RefreshIcon />
-            </IconButton>
+            {vista === 'camas' && (
+              <IconButton
+                onClick={() => loadCamas()}
+                color="primary"
+                aria-label="Actualizar camas"
+                sx={{ border: 1, borderColor: 'divider' }}
+              >
+                <RefreshIcon />
+              </IconButton>
+            )}
           </>
         }
       />
+
+      <Tabs
+        value={vista}
+        onChange={(_, value) => setVista(value)}
+        aria-label="Vistas de internación"
+        sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
+      >
+        <Tab value="camas" label="Camas" />
+        <Tab value="listado" label="Listado de pacientes" />
+      </Tabs>
+
+      {vista === 'listado' && <ListadoGestionAltas />}
 
       {derivacionPrefill?.pacienteId && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -321,6 +339,7 @@ const InternacionDashboard: React.FC = () => {
         </Alert>
       )}
 
+      {vista === 'camas' && (
       <Grid container spacing={2}>
         {/* Sección UCO */}
         <Grid item xs={12}>
@@ -394,6 +413,7 @@ const InternacionDashboard: React.FC = () => {
           </Paper>
         </Grid>
       </Grid>
+      )}
 
       {/* Modales */}
       <ModalIngresarPaciente

@@ -162,6 +162,35 @@ class Internacion(models.Model):
         verbose_name='Plan de estudio / tratamiento',
     )
     activo = models.BooleanField(default=True, verbose_name="Activa")
+
+    # --- Alta de gestión (administrativa): la otorga la obra social al cerrar el trámite.
+    # Es independiente de ``fecha_alta`` (el paciente deja la cama) y no toca cama ni HC.
+    # ``db_default``: el backend anterior puede seguir insertando durante un deploy.
+    seguimiento_gestion = models.BooleanField(
+        default=False,
+        db_default=False,
+        editable=False,
+        verbose_name="Con seguimiento de gestión",
+        help_text='Se activa al dar el alta. False en internaciones cerradas antes de existir el circuito.',
+    )
+    fecha_alta_gestion = models.DateField(
+        null=True, blank=True, verbose_name="Fecha de alta de gestión"
+    )
+    alta_gestion_observacion = models.CharField(
+        max_length=255, blank=True, default='', db_default='',
+        verbose_name="Observación del alta de gestión",
+    )
+    alta_gestion_registrada_por = models.ForeignKey(
+        'usuarios.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='altas_gestion_internacion',
+        verbose_name="Alta de gestión registrada por",
+    )
+    alta_gestion_registrada_en = models.DateTimeField(
+        null=True, blank=True, verbose_name="Alta de gestión registrada el"
+    )
     
     class Meta:
         verbose_name = "Internación"
@@ -213,6 +242,10 @@ class Internacion(models.Model):
             # Si es una actualización
             original = Internacion.objects.get(pk=self.pk)
             cama_cambio = original.cama.id != self.cama.id
+
+            # Desde que el paciente deja la cama empieza el trámite con la obra social.
+            if original.activo and (not self.activo or (self.fecha_alta and not original.fecha_alta)):
+                self.seguimiento_gestion = True
             
             # Si se está dando de alta
             if not original.fecha_alta and self.fecha_alta:

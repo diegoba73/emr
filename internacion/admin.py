@@ -39,7 +39,13 @@ class InternacionAdmin(admin.ModelAdmin):
     list_display = ['paciente', 'cama', 'medico', 'tipo_dieta', 'fecha_ingreso', 'fecha_alta', 'activo']
     list_filter = ['activo', 'cama__sector', 'tipo_dieta', 'fecha_ingreso']
     search_fields = ['paciente__nombre', 'paciente__apellido', 'diagnostico_ingreso']
-    readonly_fields = ['fecha_ingreso']
+    readonly_fields = [
+        'fecha_ingreso',
+        'fecha_alta_gestion',
+        'alta_gestion_observacion',
+        'alta_gestion_registrada_por',
+        'alta_gestion_registrada_en',
+    ]
 
 
 @admin.register(IndicacionMedica)
