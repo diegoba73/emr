@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 148.8 143.8" role="img" aria-label="Synesis">
+  <defs>
+    <linearGradient id="barra" gradientUnits="userSpaceOnUse" x1="24" y1="0" x2="119" y2="0">
+      <stop offset="0" stop-color="#9B081E"/>
+      <stop offset=".1" stop-color="#AE0B25"/>
+      <stop offset=".25" stop-color="#B9112A"/>
+      <stop offset=".5" stop-color="#D31B35"/>
+      <stop offset=".78" stop-color="#EE2C44"/>
+      <stop offset="1" stop-color="#FE3B4B"/>
+    </linearGradient>
+    <linearGradient id="curva" gradientUnits="userSpaceOnUse" x1="16" y1="22" x2="50" y2="76">
+      <stop offset="0" stop-color="#FA3549"/>
+      <stop offset=".22" stop-color="#F42E45"/>
+      <stop offset=".55" stop-color="#DD1C36"/>
+      <stop offset="1" stop-color="#BA0822"/>
+    </linearGradient>
+    <linearGradient id="lazo" gradientUnits="userSpaceOnUse" x1="54" y1="60" x2="124" y2="26">
+      <stop offset="0" stop-color="#DC1A38"/>
+      <stop offset=".35" stop-color="#E9243F"/>
+      <stop offset=".7" stop-color="#F72E45"/>
+      <stop offset="1" stop-color="#FE3B4B"/>
+    </linearGradient>
+    <g id="mitad">
+      <path fill="url(#curva)" d="M54.3 78H48A33.1 33.85 0 0 1 48 10.3V22.6A21.2 21.7 0 0 0 48 66H54.3Z"/>
+      <path fill="url(#barra)" d="M48 10.3H124L122 22.6H48A21.2 21.7 0 0 0 26.8 44.3C26.8 47 27 49.5 27.6 52C24.8 47.5 24 43 24 38C24 27 32 10.3 48 10.3Z"/>
+      <path fill="#B80822" d="M54.3 66C54.3 57 60 49.6 68.4 49.6V66ZM80.7 49.6H94.8V66H80.7Z"/>
+      <path fill="#940618" d="M54.3 66C54.3 57 60 49.6 68.4 49.6V54.1C61.5 54.1 57 58.5 54.3 66ZM80.7 49.6H94.8V54.1H80.7Z"/>
+      <path fill="url(#lazo)" d="M132.6 10.3A37.8 39.5 0 0 1 94.8 49.8H68.4C60 49.8 54.3 57 54.3 66V53C54.3 44.3 61 37.5 69.5 37.5H94.8A26.8 27.2 0 0 0 118.6 22.6L121 10.3Z"/>
+    </g>
+  </defs>
+  <use href="#mitad" xlink:href="#mitad"/>
+  <use href="#mitad" xlink:href="#mitad" transform="rotate(180 74.4 71.9)"/>
+</svg>
