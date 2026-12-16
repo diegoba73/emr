@@ -185,6 +185,13 @@ Upload en create/update: campo `adjunto_resultado` / `consentimiento_informado` 
 | `sectores` | `SectorViewSet` |
 | `camas` | `CamaViewSet` |
 | `internaciones` | `InternacionViewSet` (app `internacion`) |
+| `gestion-altas` | `GestionAltaViewSet` — listado administrativo, sin datos clínicos |
+
+`gestion-altas`:
+
+- `GET ?estado=INTERNADO|EN_TRAMITE|DE_ALTA|ANTERIOR&search=` — paginado, con conteos en `resumen`. Sin `estado` excluye `ANTERIOR`. Agrupado por sector: UCO, UCE, otros. Permiso `IsInternacionStaff`.
+- `POST {id}/alta-gestion/` — registra `fecha_alta_gestion` (entre el día en que dejó la cama y hoy) y `observacion` opcional. Permiso `IsInternacionAltaGestion`.
+- `PATCH` / `DELETE {id}/alta-gestion/` — corregir / anular; solo admin.
 
 ---
 

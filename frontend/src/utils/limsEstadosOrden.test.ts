@@ -22,6 +22,12 @@ describe('limsEstadosOrden — LISTO_PARA_VALIDAR', () => {
     expect(labelEstadoOrdenLims('INFORMADO_PARCIAL')).toBe('Informe parcial');
   });
 
+  it('En proceso, Informe parcial y Finalizado usan colores distintos', () => {
+    expect(estadoOrdenColor('EN_PROCESO')).toBe('enProceso');
+    expect(estadoOrdenColor('INFORMADO_PARCIAL')).toBe('info');
+    expect(estadoOrdenColor('FINALIZADO')).toBe('success');
+  });
+
   it('ordenListaParaValidar solo mira el estado', () => {
     expect(ordenListaParaValidar('LISTO_PARA_VALIDAR')).toBe(true);
     expect(ordenListaParaValidar('LISTO_PARA_VALIDAR', false)).toBe(true);

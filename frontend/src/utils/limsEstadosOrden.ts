@@ -77,14 +77,21 @@ export function labelEstadoOrdenGeneral(estado: EstadoSolicitudLims | string): s
   }
 }
 
-export function estadoOrdenColor(
-  estado: EstadoSolicitudLims
-): 'default' | 'primary' | 'success' | 'error' | 'warning' | 'info' {
+/** Color de chip; `enProceso` es un color propio del tema (violeta). */
+export type EstadoOrdenChipColor =
+  | 'default'
+  | 'enProceso'
+  | 'success'
+  | 'error'
+  | 'warning'
+  | 'info';
+
+export function estadoOrdenColor(estado: EstadoSolicitudLims): EstadoOrdenChipColor {
   switch (estado) {
     case 'PENDIENTE':
       return 'warning';
     case 'EN_PROCESO':
-      return 'primary';
+      return 'enProceso';
     case 'INFORMADO_PARCIAL':
       return 'info';
     case 'LISTO_PARA_VALIDAR':

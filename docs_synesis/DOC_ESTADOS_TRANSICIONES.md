@@ -47,6 +47,21 @@ Transiciones C5.9.2 **[IMPLEMENTADO]** (`turnos/turno_estado.py`):
 
 ---
 
+## Gestión de internación (app `internacion`, estado derivado)
+
+Fuente: `internacion/gestion.py`. No se guarda: se deriva de `activo`, `fecha_alta_gestion` y `seguimiento_gestion`.
+
+| Estado | Significado | Cómo se llega |
+|--------|-------------|---------------|
+| `INTERNADO` | Ocupa la cama | Ingreso |
+| `EN_TRAMITE` | Dejó la cama; falta el alta de gestión | Automático con el alta que libera la cama |
+| `DE_ALTA` | La obra social cerró la gestión (final) | `POST gestion-altas/{id}/alta-gestion/` |
+| `ANTERIOR` | Dejó la cama antes de existir el circuito | Histórico; admite registrar el alta de gestión |
+
+El alta de gestión no modifica cama, `fecha_alta` ni historia clínica. Anularla (admin) devuelve la internación a su estado pendiente. Registrar, corregir y anular quedan en auditoría.
+
+---
+
 ## Orden LIMS (`SolicitudExamen.estado`)
 
 | Conceptual | **[IMPLEMENTADO]** | Acción / transición |

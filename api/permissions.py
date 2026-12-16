@@ -5,6 +5,7 @@ from usuarios.roles import (
     ROLES_HC_MEDICO,
     ROLES_INTERNACION,
     ROLES_INTERNACION_ALTA,
+    ROLES_INTERNACION_ALTA_GESTION,
     ROLES_INTERNACION_CLINICA,
     ROLES_LIMS_CATALOG_READ,
     ROLES_LIMS_OPERADOR,
@@ -691,6 +692,23 @@ class IsInternacionAlta(permissions.BasePermission):
         if not usuario_tiene_capacidad(request.user, 'internacion_escritura'):
             return False
         return get_normalized_role(request.user) in ROLES_INTERNACION_ALTA
+
+
+class IsInternacionAltaGestion(permissions.BasePermission):
+    """Alta de gestión (administrativa) de internación: secretarías y admin.
+
+    Requiere capacidad de sede ``internacion_escritura`` (CEHTA solo lectura).
+    """
+
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated:
+            return False
+        if request.user.is_superuser:
+            return True
+        from usuarios.sedes import usuario_tiene_capacidad
+        if not usuario_tiene_capacidad(request.user, 'internacion_escritura'):
+            return False
+        return get_normalized_role(request.user) in ROLES_INTERNACION_ALTA_GESTION
 
 
 class IsInternacionHcMedico(permissions.BasePermission):

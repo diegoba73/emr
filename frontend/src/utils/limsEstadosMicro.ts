@@ -1,5 +1,5 @@
 import type { EstadoEstudioMicrobiologia } from '../types/lims';
-import { estadoOrdenColor } from './limsEstadosOrden';
+import { estadoOrdenColor, type EstadoOrdenChipColor } from './limsEstadosOrden';
 
 /** Etiquetas técnicas (filtros / lab). No usar en chips de UI clínica. */
 export const ESTADO_ESTUDIO_MICRO_LABEL_TECNICO: Record<EstadoEstudioMicrobiologia, string> = {
@@ -76,14 +76,14 @@ export function labelEstadoMicroGeneral(
 /**
  * Colores iguales a lab clínico (`estadoOrdenColor`):
  * Pendiente / listo para validar → warning;
- * En proceso (etapas técnicas) → primary;
+ * En proceso (etapas técnicas) → enProceso (violeta);
  * Finalizado (validado/informado) → success;
  * Cancelado → error;
  * Informe parcial (solo vía general + opts) → info.
  */
 export function estadoEstudioMicroColor(
   estado: EstadoEstudioMicrobiologia | string
-): 'default' | 'primary' | 'success' | 'error' | 'warning' | 'info' {
+): EstadoOrdenChipColor {
   switch (estado) {
     case 'PENDIENTE':
       return estadoOrdenColor('PENDIENTE');
@@ -109,7 +109,7 @@ export function estadoEstudioMicroColor(
 export function estadoMicroGeneralColor(
   estado: string,
   opts?: { tieneInformePreliminar?: boolean; tieneInformeFinal?: boolean }
-): 'default' | 'primary' | 'success' | 'error' | 'warning' | 'info' {
+): EstadoOrdenChipColor {
   if (opts?.tieneInformeFinal || estado === 'VALIDADO' || estado === 'INFORMADO') {
     return estadoOrdenColor('FINALIZADO');
   }
@@ -117,7 +117,7 @@ export function estadoMicroGeneralColor(
   if (opts?.tieneInformePreliminar) return estadoOrdenColor('INFORMADO_PARCIAL');
   if (estado === 'PENDIENTE') return estadoOrdenColor('PENDIENTE');
   // Misma etiqueta general "En proceso"; color warning como LISTO clínico detallado
-  // o primary como EN_PROCESO — usamos warning para LISTO (compartido).
+  // o enProceso como EN_PROCESO — usamos warning para LISTO (compartido).
   if (estado === 'LISTO_PARA_VALIDAR') return estadoOrdenColor('LISTO_PARA_VALIDAR');
   return estadoOrdenColor('EN_PROCESO');
 }
