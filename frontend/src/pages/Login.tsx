@@ -1,5 +1,7 @@
 import Logo from '../components/Logo';
 import InstitutionalLogos from '../components/InstitutionalLogos';
+import { esTemporadaNavidad } from '../components/GorroNavidad';
+import GuirnaldaNavidad, { ALTO_GUIRNALDA } from '../components/GuirnaldaNavidad';
 import React, { useState } from 'react';
 import {
   Box,
@@ -32,13 +34,12 @@ import { useThemeMode } from '../contexts/ThemeModeContext';
 import ThemeModeToggle from '../components/ThemeModeToggle';
 import { authPageSx, authThemeToggleSx } from '../theme/buildAppTheme';
 import { consumeDemoPrefillUsername } from '../demo/demoStorage';
-// Data URI inline: no pide /qr-*.png ni /static/media (evita 403/caché de nginx).
-import qrSynesisMovilPng from '../assets/qrSynesisMovilDataUri';
+// Data URI inline: no pide /static/media (evita 403/caché de nginx).
+import googlePlayBadge from '../assets/googlePlayBadgeDataUri';
 
-/** Descarga pública del APK (Android). Sobrescribible por env en builds. */
-const MOVIL_APK_URL =
-  process.env.REACT_APP_MOVIL_APK_URL ||
-  'https://emr.icpueblodeluis.com.ar:8080/synesis-movil.apk';
+/** Ficha pública de «SYNESIS EMR/LIMS» en Google Play. */
+const GOOGLE_PLAY_URL =
+  'https://play.google.com/store/apps/details?id=net.sytes.emr.synesismovil';
 
 // Esquema de validación con Yup
 const loginSchema = yup.object({
@@ -57,6 +58,7 @@ const isDemoMode = process.env.REACT_APP_DEMO_MODE === 'true';
 
 const Login: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
+  const conGuirnalda = !isDemoMode && esTemporadaNavidad();
   const navigate = useNavigate();
   const location = useLocation();
   const { login } = useData();
@@ -105,8 +107,17 @@ const Login: React.FC = () => {
   };
 
   return (
-    <Box sx={authPageSx(mode)}>
-      <Box sx={authThemeToggleSx}>
+    <Box sx={{ ...authPageSx(mode), ...(conGuirnalda && { pt: `${ALTO_GUIRNALDA + 8}px` }) }}>
+      {conGuirnalda && <GuirnaldaNavidad />}
+      <Box
+        sx={[
+          authThemeToggleSx,
+          // Fondo opaco: sin esto el ícono se pierde entre las hojas.
+          conGuirnalda && {
+            '& .MuiIconButton-root, & .MuiIconButton-root:hover': { bgcolor: '#0B3B38' },
+          },
+        ]}
+      >
         <ThemeModeToggle inverse />
       </Box>
       <Container maxWidth="sm">
@@ -233,25 +244,16 @@ const Login: React.FC = () => {
               >
                 <Box
                   component="a"
-                  href={MOVIL_APK_URL}
+                  href={GOOGLE_PLAY_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="Descargar aplicación móvil SYNESIS para Android"
-                  sx={{
-                    flexShrink: 0,
-                    p: 1,
-                    borderRadius: 2,
-                    bgcolor: 'common.white',
-                    border: 1,
-                    borderColor: 'divider',
-                    lineHeight: 0,
-                  }}
+                  sx={{ flexShrink: 0, lineHeight: 0, borderRadius: 1 }}
                 >
                   <Box
                     component="img"
-                    src={qrSynesisMovilPng}
-                    alt="Código QR para instalar SYNESIS móvil"
-                    sx={{ width: 120, height: 120, display: 'block' }}
+                    src={googlePlayBadge}
+                    alt="Descargar SYNESIS EMR/LIMS en Google Play"
+                    sx={{ width: 180, height: 'auto', display: 'block' }}
                   />
                 </Box>
                 <Box sx={{ flex: 1 }}>
@@ -269,20 +271,10 @@ const Login: React.FC = () => {
                     Aplicación móvil
                   </Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                    Escaneá el código QR con tu teléfono Android para descargar e instalar
-                    SYNESIS. Luego abrí la app, ingresá el código de clínica{' '}
-                    <strong>ICPL</strong> o <strong>CEHTA</strong> y utilizá las mismas
-                    credenciales de acceso.
+                    Instalá <strong>SYNESIS EMR/LIMS</strong> en tu teléfono Android. Luego
+                    abrí la app, ingresá el código de clínica <strong>ICPL</strong> o{' '}
+                    <strong>CEHTA</strong> y utilizá las mismas credenciales de acceso.
                   </Typography>
-                  <MuiLink
-                    href={MOVIL_APK_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    variant="body2"
-                    sx={{ display: 'inline-block', mt: 1 }}
-                  >
-                    Descargar para Android
-                  </MuiLink>
                 </Box>
               </Box>
             </>
