@@ -58,6 +58,7 @@ import { ESTADOS_ORDEN_LIMS, labelEstadoOrdenLims } from '../../utils/limsEstado
 import { withNavBack } from '../../utils/navBack';
 import {
   estadosMicroDesdeFiltroLab,
+  microCoincideFiltroLab,
   mapLabToPendiente,
   mapMicroToPendiente,
   sortPedidosPorNumero,
@@ -108,16 +109,6 @@ const MICRO_EN_BANDEJA = new Set([
   'LISTO_PARA_VALIDAR',
   'VALIDADO',
   'INFORMADO',
-]);
-
-/** Micro abiertas (equivalente a no FINALIZADO lab). */
-const MICRO_ABIERTAS = new Set([
-  'RECIBIDO',
-  'SEMBRADO',
-  'LECTURA_PRELIMINAR',
-  'IDENTIFICACION',
-  'ANTIBIOGRAMA',
-  'LISTO_PARA_VALIDAR',
 ]);
 
 const MICRO_CERRADAS = new Set(['VALIDADO', 'INFORMADO', 'CANCELADO']);
@@ -254,6 +245,14 @@ const OrdenesLims: React.FC = () => {
     [allowed, vistaLimitada]
   );
 
+  // Sin texto, Búsqueda solo admite estados abiertos: no dejar elegido uno que no se aplica.
+  useEffect(() => {
+    if (!modoBusqueda || hayBusquedaTexto) return;
+    setEstadoFiltro((prev) =>
+      prev && !ESTADOS_ABIERTAS.includes(prev as (typeof ESTADOS_ABIERTAS)[number]) ? '' : prev
+    );
+  }, [modoBusqueda, hayBusquedaTexto]);
+
   const load = useCallback(async () => {
     if (!allowed) return;
     const seq = ++loadSeqRef.current;
@@ -290,15 +289,13 @@ const OrdenesLims: React.FC = () => {
             busquedaPorDeterminacion
               ? Promise.resolve([])
               : listEstudiosMicrobiologia(
-                  {
-                    numero: interpNumero.numero,
-                    estado: estadoFiltro || undefined,
-                  },
+                  { numero: interpNumero.numero },
                   signal
                 ).catch(() => []),
           ]);
           labs = labsRes;
-          micros = microsRes;
+          // El estado de lab no existe tal cual en micro: se filtra por equivalencia.
+          micros = microsRes.filter((e) => microCoincideFiltroLab(e, estadoFiltro));
           await commitRows(
             sortPedidosPorNumero([
               ...labs.map(mapLabToPendiente),
@@ -330,13 +327,9 @@ const OrdenesLims: React.FC = () => {
           ]);
           labs = labsRes;
           micros = microsRes;
-          let microRows = micros.map(mapMicroToPendiente);
-          if (estadoFiltro) {
-            const allowedMicro = estadosMicroDesdeFiltroLab(estadoFiltro);
-            if (allowedMicro) {
-              microRows = microRows.filter((r) => allowedMicro.includes(r.estado));
-            }
-          }
+          const microRows = micros
+            .filter((e) => microCoincideFiltroLab(e, estadoFiltro))
+            .map(mapMicroToPendiente);
           await commitRows(
             sortPedidosPorNumero([...labs.map(mapLabToPendiente), ...microRows])
           );
@@ -363,13 +356,11 @@ const OrdenesLims: React.FC = () => {
           ]);
           labs = labsRes;
           micros = microsRes;
-          let microRows = micros.map(mapMicroToPendiente);
-          if (microEstadosFiltro) {
-            microRows = microRows.filter((r) => microEstadosFiltro.includes(r.estado));
-          } else {
-            microRows = microRows.filter((r) => MICRO_ABIERTAS.has(r.estado));
-          }
-          microRows = microRows.filter((r) => !MICRO_CERRADAS.has(r.estado));
+          const microRows = micros
+            .filter(
+              (e) => !MICRO_CERRADAS.has(e.estado) && microCoincideFiltroLab(e, estadoAbierto)
+            )
+            .map(mapMicroToPendiente);
           await commitRows(
             sortPedidosPorNumero([
               ...labs
@@ -409,25 +400,13 @@ const OrdenesLims: React.FC = () => {
       ]);
       labs = labsRes;
       micros = microsRes;
-      let microRows = micros
-        .filter((e) => MICRO_EN_BANDEJA.has(e.estado))
+      const estadoDia = vistaLimitada ? 'FINALIZADO' : estadoFiltro;
+      const microRows = micros
+        .filter((e) =>
+          // Los cancelados solo se listan al pedirlos con el filtro.
+          estadoDia ? microCoincideFiltroLab(e, estadoDia) : MICRO_EN_BANDEJA.has(e.estado)
+        )
         .map(mapMicroToPendiente);
-      if (vistaLimitada) {
-        microRows = microRows.filter((r) =>
-          r.estado === 'VALIDADO' || r.estado === 'INFORMADO'
-        );
-      } else if (estadoFiltro) {
-        if (estadoFiltro === 'FINALIZADO') {
-          microRows = microRows.filter(
-            (r) => r.estado === 'VALIDADO' || r.estado === 'INFORMADO'
-          );
-        } else {
-          const allowedMicro = estadosMicroDesdeFiltroLab(estadoFiltro);
-          microRows = allowedMicro
-            ? microRows.filter((r) => allowedMicro.includes(r.estado))
-            : [];
-        }
-      }
       await commitRows(
         sortPedidosPorNumero([...labs.map(mapLabToPendiente), ...microRows])
       );

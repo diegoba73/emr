@@ -1,4 +1,8 @@
-import type { EstudioMicrobiologia, SolicitudExamenLims } from '../types/lims';
+import type {
+  EstadoSolicitudLims,
+  EstudioMicrobiologia,
+  SolicitudExamenLims,
+} from '../types/lims';
 
 export type TipoPedidoPendiente = 'LAB_CLINICO' | 'MICROBIOLOGIA';
 
@@ -14,6 +18,8 @@ export interface PendientePedidoRow {
   origen_solicitud_display?: string | null;
   procedencia_display?: string | null;
   estado: string;
+  /** Estado en términos de Lab. Clínico (en micro, el equivalente). */
+  estado_lab: EstadoSolicitudLims;
   estado_obra_social?: string | null;
   monto_debe_abonar?: string | number | null;
   fecha_solicitud?: string | null;
@@ -49,6 +55,7 @@ export function mapLabToPendiente(r: SolicitudExamenLims): PendientePedidoRow {
     origen_solicitud_display: r.origen_solicitud_display,
     procedencia_display: r.procedencia_display,
     estado: r.estado,
+    estado_lab: r.estado,
     estado_obra_social: r.estado_obra_social || '',
     monto_debe_abonar: r.monto_debe_abonar ?? null,
     fecha_solicitud: r.fecha_solicitud,
@@ -68,34 +75,59 @@ export function mapLabToPendiente(r: SolicitudExamenLims): PendientePedidoRow {
   };
 }
 
+type MicroEstadoInput = Pick<
+  EstudioMicrobiologia,
+  'estado' | 'tiene_informe_preliminar' | 'tiene_informe_final'
+>;
+
 /**
- * El filtro de estado de Lab. Clínico no coincide 1:1 con microbiología
- * (no existe FINALIZADO; el cierre es VALIDADO / INFORMADO).
+ * Estado de Lab. Clínico que corresponde a un estudio de microbiología.
+ * Única fuente para el chip del listado, el filtro de estado y los contadores.
+ */
+export function estadoLabEquivalenteMicro(e: MicroEstadoInput): EstadoSolicitudLims {
+  switch (e.estado) {
+    case 'PENDIENTE':
+    case 'LISTO_PARA_VALIDAR':
+    case 'CANCELADO':
+      return e.estado;
+    case 'VALIDADO':
+    case 'INFORMADO':
+      return 'FINALIZADO';
+    default:
+      return e.tiene_informe_preliminar && !e.tiene_informe_final
+        ? 'INFORMADO_PARCIAL'
+        : 'EN_PROCESO';
+  }
+}
+
+/** «En proceso» agrupa también lo listo para validar en micro (DOC_FLUJOS_LIMS). */
+export function microCoincideFiltroLab(e: MicroEstadoInput, estadoLab: string): boolean {
+  const filtro = (estadoLab || '').trim();
+  if (!filtro) return true;
+  const equivalente = estadoLabEquivalenteMicro(e);
+  if (filtro === 'EN_PROCESO' && equivalente === 'LISTO_PARA_VALIDAR') return true;
+  return equivalente === filtro;
+}
+
+const MICRO_ETAPAS_EN_CURSO = [
+  'RECIBIDO',
+  'SEMBRADO',
+  'LECTURA_PRELIMINAR',
+  'IDENTIFICACION',
+  'ANTIBIOGRAMA',
+];
+
+/**
+ * Estados técnicos de micro a pedir a la API para un filtro de Lab. Clínico.
+ * «Informe parcial» no es un estado de micro (depende del preliminar emitido):
+ * el resultado siempre se completa con `microCoincideFiltroLab`.
  */
 export function estadosMicroDesdeFiltroLab(estadoLab: string): string[] | null {
   const estado = (estadoLab || '').trim();
   if (!estado) return null;
   if (estado === 'FINALIZADO') return ['VALIDADO', 'INFORMADO'];
-  // Informe parcial micro: etapas con preliminar posible (no proxy a solo LECTURA_PRELIMINAR).
-  if (estado === 'INFORMADO_PARCIAL') {
-    return [
-      'LECTURA_PRELIMINAR',
-      'IDENTIFICACION',
-      'ANTIBIOGRAMA',
-      'LISTO_PARA_VALIDAR',
-    ];
-  }
-  if (estado === 'EN_PROCESO' || estado === 'LISTO_PARA_VALIDAR') {
-    return [
-      'RECIBIDO',
-      'SEMBRADO',
-      'LECTURA_PRELIMINAR',
-      'IDENTIFICACION',
-      'ANTIBIOGRAMA',
-      'LISTO_PARA_VALIDAR',
-    ];
-  }
-  if (estado === 'PENDIENTE') return [estado];
+  if (estado === 'INFORMADO_PARCIAL') return [...MICRO_ETAPAS_EN_CURSO];
+  if (estado === 'EN_PROCESO') return [...MICRO_ETAPAS_EN_CURSO, 'LISTO_PARA_VALIDAR'];
   return [estado];
 }
 
@@ -127,6 +159,7 @@ export function mapMicroToPendiente(e: EstudioMicrobiologia): PendientePedidoRow
     origen_solicitud_display: e.origen_solicitud_display,
     procedencia_display: e.procedencia_display,
     estado: e.estado,
+    estado_lab: estadoLabEquivalenteMicro(e),
     estado_obra_social: e.estado_obra_social || '',
     monto_debe_abonar: e.monto_debe_abonar ?? null,
     fecha_solicitud: e.created_at,

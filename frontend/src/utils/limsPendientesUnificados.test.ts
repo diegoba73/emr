@@ -1,9 +1,12 @@
 import {
+  estadoLabEquivalenteMicro,
   estadosMicroDesdeFiltroLab,
   mapMicroToPendiente,
+  microCoincideFiltroLab,
   sortPedidosPorNumero,
 } from './limsPendientesUnificados';
-import type { EstudioMicrobiologia } from '../types/lims';
+import { ESTADOS_ORDEN_LIMS } from './limsEstadosOrden';
+import type { EstadoEstudioMicrobiologia, EstudioMicrobiologia } from '../types/lims';
 
 describe('estadosMicroDesdeFiltroLab', () => {
   it('Todos no filtra microbiología', () => {
@@ -12,6 +15,61 @@ describe('estadosMicroDesdeFiltroLab', () => {
 
   it('Finalizado de lab corresponde a validado/informado en micro', () => {
     expect(estadosMicroDesdeFiltroLab('FINALIZADO')).toEqual(['VALIDADO', 'INFORMADO']);
+  });
+});
+
+describe('filtro de estado de lab aplicado a microbiología', () => {
+  const ESTADOS: EstadoEstudioMicrobiologia[] = [
+    'PENDIENTE',
+    'RECIBIDO',
+    'SEMBRADO',
+    'LECTURA_PRELIMINAR',
+    'IDENTIFICACION',
+    'ANTIBIOGRAMA',
+    'LISTO_PARA_VALIDAR',
+    'VALIDADO',
+    'INFORMADO',
+    'CANCELADO',
+  ];
+  const EN_CURSO = ESTADOS.slice(1, 6);
+  const coinciden = (filtro: string, preliminar: boolean) =>
+    ESTADOS.filter((estado) =>
+      microCoincideFiltroLab({ estado, tiene_informe_preliminar: preliminar }, filtro)
+    );
+
+  it.each([
+    ['PENDIENTE', ['PENDIENTE'], ['PENDIENTE']],
+    ['EN_PROCESO', [...EN_CURSO, 'LISTO_PARA_VALIDAR'], ['LISTO_PARA_VALIDAR']],
+    ['INFORMADO_PARCIAL', [], EN_CURSO],
+    ['LISTO_PARA_VALIDAR', ['LISTO_PARA_VALIDAR'], ['LISTO_PARA_VALIDAR']],
+    ['FINALIZADO', ['VALIDADO', 'INFORMADO'], ['VALIDADO', 'INFORMADO']],
+    ['CANCELADO', ['CANCELADO'], ['CANCELADO']],
+  ])('%s: sin preliminar %j, con preliminar %j', (filtro, sin, con) => {
+    expect(coinciden(filtro, false)).toEqual(sin);
+    expect(coinciden(filtro, true)).toEqual(con);
+  });
+
+  it('sin filtro coincide todo', () => {
+    expect(coinciden('', false)).toEqual(ESTADOS);
+  });
+
+  it('los estados pedidos a la API cubren todo lo que el filtro acepta', () => {
+    for (const filtro of ESTADOS_ORDEN_LIMS) {
+      const pedidos = estadosMicroDesdeFiltroLab(filtro) ?? [];
+      for (const estado of [...coinciden(filtro, false), ...coinciden(filtro, true)]) {
+        expect(pedidos).toContain(estado);
+      }
+    }
+  });
+
+  it('con informe final el preliminar deja de contar', () => {
+    expect(
+      estadoLabEquivalenteMicro({
+        estado: 'ANTIBIOGRAMA',
+        tiene_informe_preliminar: true,
+        tiene_informe_final: true,
+      })
+    ).toBe('EN_PROCESO');
   });
 });
 
