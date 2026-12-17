@@ -6,7 +6,8 @@ from movil.recordatorios import preparar_recordatorios, enviar_pendientes, consu
 class Command(BaseCommand):
     help = (
         'Procesa recordatorios móviles: confirmación de turno (RESERVADO lejanos), '
-        'asistencia (~48 hs antes, CONFIRMADO; si cae finde → viernes) '
+        'asistencia (~48 hs antes, CONFIRMADO; si cae finde → viernes), '
+        'asistencia del día anterior (10 a 21 hs) '
         'y aviso Estoy en sala (~1 h antes). Ejecutar periódicamente (cada 5 minutos).'
     )
 

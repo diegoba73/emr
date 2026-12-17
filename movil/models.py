@@ -28,6 +28,7 @@ class DispositivoPush(models.Model):
 class RecordatorioTurno(models.Model):
     class Tipo(models.TextChoices):
         ASISTENCIA = 'ASISTENCIA', 'Confirmar asistencia'
+        ASISTENCIA_VISPERA = 'ASISTENCIA_VISPERA', 'Confirmar asistencia (día anterior)'
         CONFIRMAR_TURNO = 'CONFIRMAR_TURNO', 'Confirmar turno'
         ESTOY_EN_SALA = 'ESTOY_EN_SALA', 'Aviso estoy en sala (1 h)'
 

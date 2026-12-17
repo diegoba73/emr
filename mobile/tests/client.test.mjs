@@ -166,3 +166,17 @@ test('push errors hide Firebase technical text from patients',()=>{
  );
  assert.match(pushErrorMessage({}), /No se pudieron activar/i);
 });
+const { turnoMananaSinRespuesta } = await source('../src/lib/turnoManana.ts');
+test('pregunta asistencia solo por el turno de mañana sin respuesta',()=>{
+ const now=new Date(2026,11,31,9,0).getTime();
+ const turno=(id,dia,hora,extra={})=>({id,estado:'CONFIRMADO',tipo:'CONSULTA',asistencia_confirmada_en:null,
+  requiere_aceptacion_paciente:false,fecha_hora_inicio:new Date(2026,11,dia,hora).toISOString(),...extra});
+ const pregunta=(...t)=>turnoMananaSinRespuesta(t,now)?.id;
+ assert.equal(pregunta(turno(1,31,18),turno(2,33,8)),undefined);
+ assert.equal(pregunta(turno(1,32,23),turno(2,32,0)),2);
+ assert.equal(pregunta(turno(1,32,10,{estado:'RESERVADO'})),1);
+ assert.equal(pregunta(turno(1,32,10,{estado:'RESERVADO',tipo:'ESTUDIO'})),undefined);
+ assert.equal(pregunta(turno(1,32,10,{estado:'CANCELADO'})),undefined);
+ assert.equal(pregunta(turno(1,32,10,{asistencia_confirmada_en:'2026-12-30T10:00:00Z'})),undefined);
+ assert.equal(pregunta(turno(1,32,10,{requiere_aceptacion_paciente:true})),undefined);
+});

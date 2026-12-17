@@ -6,6 +6,8 @@ Tipos:
 - CONFIRMAR_TURNO: turnos RESERVADO a más de 1 día (paciente debe confirmar estado).
 - ASISTENCIA: turnos CONFIRMADO ~48 hs antes (¿venís?), con adelanto a viernes
   si las 48 hs caen sábado o domingo (p. ej. turno lunes).
+- ASISTENCIA_VISPERA: turnos CONFIRMADO sin asistencia confirmada, el día anterior
+  (incluso sábado o domingo) entre las 10 y las 21 hs.
 - ESTOY_EN_SALA: ~1 h antes del turno (RESERVADO/CONFIRMADO): avisar llegada en sala.
 """
 from datetime import datetime, time as dtime, timedelta
@@ -20,12 +22,16 @@ EXPO_SEND = 'https://exp.host/--/api/v2/push/send'
 EXPO_RECEIPTS = 'https://exp.host/--/api/v2/push/getReceipts'
 
 TIPO_ASISTENCIA = RecordatorioTurno.Tipo.ASISTENCIA
+TIPO_ASISTENCIA_VISPERA = RecordatorioTurno.Tipo.ASISTENCIA_VISPERA
 TIPO_CONFIRMAR = RecordatorioTurno.Tipo.CONFIRMAR_TURNO
 TIPO_ESTOY_EN_SALA = RecordatorioTurno.Tipo.ESTOY_EN_SALA
 
 # Horizonte de búsqueda: 48 hs + hasta 2 días de adelanto (domingo→viernes).
 _HORIZONTE_ASISTENCIA = timedelta(days=5)
 VENTANA_ESTOY_EN_SALA = timedelta(hours=1)
+# Franja local de envío del aviso del día anterior.
+VISPERA_DESDE = dtime(10, 0)
+VISPERA_HASTA = dtime(21, 0)
 
 
 def headers():
@@ -93,6 +99,53 @@ def preparar_recordatorios_asistencia(now=None):
     return count
 
 
+def preparar_recordatorios_asistencia_vispera(now=None):
+    """Push el día anterior para CONFIRMADO que sigue sin asistencia confirmada.
+
+    Si el aviso de 48 hs salió hoy mismo (turno reservado o confirmado hace un
+    rato), no se manda un segundo aviso igual en el día.
+    """
+    now = now or timezone.now()
+    local = timezone.localtime(now)
+    if not VISPERA_DESDE <= local.time() < VISPERA_HASTA:
+        return 0
+    hoy = local.date()
+    inicio_hoy, inicio_manana, fin_manana = (
+        timezone.make_aware(datetime.combine(hoy + timedelta(days=d), dtime.min))
+        for d in (0, 1, 2)
+    )
+    turnos = Turno.objects.filter(
+        estado=Turno.Estado.CONFIRMADO,
+        fecha_hora_inicio__gte=inicio_manana,
+        fecha_hora_inicio__lt=fin_manana,
+        asistencia_confirmada_en__isnull=True,
+        paciente__user__isnull=False,
+    ).select_related('paciente')
+    count = 0
+    for turno in turnos.iterator():
+        for dispositivo in _dispositivos_paciente(turno.paciente.user_id, now):
+            # proximo_intento queda en el momento del envío (los recibos no lo
+            # modifican); actualizado_en no sirve porque cambia con cada recibo.
+            if RecordatorioTurno.objects.filter(
+                turno=turno,
+                dispositivo=dispositivo,
+                fecha_turno=turno.fecha_hora_inicio,
+                tipo=TIPO_ASISTENCIA,
+                estado__in=['PENDIENTE', 'ACEPTADO', 'ENTREGADO'],
+                proximo_intento__gte=inicio_hoy,
+            ).exists():
+                continue
+            _, created = RecordatorioTurno.objects.get_or_create(
+                turno=turno,
+                dispositivo=dispositivo,
+                fecha_turno=turno.fecha_hora_inicio,
+                tipo=TIPO_ASISTENCIA_VISPERA,
+                defaults={'proximo_intento': now},
+            )
+            count += created
+    return count
+
+
 def preparar_recordatorios_confirmacion(now=None):
     """Push para turnos RESERVADO desde pasado mañana (confirmar estado en la app)."""
     now = now or timezone.now()
@@ -142,10 +195,11 @@ def preparar_recordatorios_estoy_en_sala(now=None):
 
 
 def preparar_recordatorios(now=None):
-    """Prepara los tres tipos de recordatorio. Compatibilidad con el comando periódico."""
+    """Prepara todos los tipos de recordatorio. Compatibilidad con el comando periódico."""
     now = now or timezone.now()
     return (
         preparar_recordatorios_asistencia(now)
+        + preparar_recordatorios_asistencia_vispera(now)
         + preparar_recordatorios_confirmacion(now)
         + preparar_recordatorios_estoy_en_sala(now)
     )
@@ -168,6 +222,11 @@ def vigente(recordatorio, turno, dispositivo, now):
         return turno.estado == Turno.Estado.RESERVADO
     if tipo == TIPO_ESTOY_EN_SALA:
         return turno.estado in (Turno.Estado.RESERVADO, Turno.Estado.CONFIRMADO)
+    if tipo == TIPO_ASISTENCIA_VISPERA:
+        # El texto dice «mañana»: un reintento pasada la medianoche ya no vale.
+        manana = timezone.localdate(now) + timedelta(days=1)
+        if timezone.localdate(turno.fecha_hora_inicio) != manana:
+            return False
     return (
         turno.estado == Turno.Estado.CONFIRMADO
         and not turno.asistencia_confirmada_en
@@ -194,6 +253,17 @@ def _cuerpo_y_data(recordatorio, turno):
                 'turno_id': turno.pk,
                 'institucion': settings.MOBILE_INSTITUTION_CODE,
                 'tipo': 'estoy_en_sala',
+            },
+        )
+    if tipo == TIPO_ASISTENCIA_VISPERA:
+        hora = timezone.localtime(turno.fecha_hora_inicio).strftime('%H:%M')
+        return (
+            f'Mañana a las {hora} tenés un turno. Abrí la app para confirmar tu asistencia. '
+            'Si no podés ir, contactá a secretaría.',
+            {
+                'turno_id': turno.pk,
+                'institucion': settings.MOBILE_INSTITUTION_CODE,
+                'tipo': 'asistencia',
             },
         )
     return (

@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, AppState, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSession } from '../lib/session';
 import { allPages, api } from '../lib/api';
@@ -22,7 +22,11 @@ import {
 import { formatHoraDisplay } from '../utils/dateFieldFormat';
 import { estadoTurno, fechaLarga, modalidadLabel } from '../lib/turnoEstado';
 import { enVentanaEstoyEnSala } from '../lib/estoyEnSala';
+import { turnoMananaSinRespuesta } from '../lib/turnoManana';
 import type { AnnouncementAudience } from '../lib/announcements';
+
+/** Turnos por los que ya se preguntó: una vez por apertura de la app. */
+const asistenciaPreguntada = new Set<number>();
 
 /** Turnos futuros activos (pendientes de atención / confirmación). */
 function countTurnosPendientes(turnos: Turno[], nowMs: number): number {
@@ -75,14 +79,20 @@ export default function Home() {
     return 'all';
   }, [user?.rol]);
 
-  const refreshHome = useCallback(async () => {
+  const refreshHome = useCallback(async (): Promise<Turno[]> => {
+    let cargados: Turno[] = [];
     setNow(Date.now());
     setError('');
     setLoadingHome(true);
     try {
       const tasks: Array<Promise<void>> = [];
       if (puedeTurnos) {
-        tasks.push(allPages<Turno>('/turnos/').then(setTurnos));
+        tasks.push(
+          allPages<Turno>('/turnos/').then((lista) => {
+            cargados = lista;
+            setTurnos(lista);
+          })
+        );
       } else {
         setTurnos([]);
       }
@@ -98,12 +108,62 @@ export default function Home() {
       setNow(Date.now());
       setLoadingHome(false);
     }
+    return cargados;
   }, [puedeTurnos, rol]);
+
+  const confirmarAsistencia = useCallback(
+    async (turno: Turno) => {
+      let fallo = '';
+      try {
+        if (turno.estado === 'RESERVADO') await api(`/turnos/${turno.id}/confirmar/`, 'POST', {});
+        await api(`/turnos/${turno.id}/asistencia/`, 'POST', {});
+        Alert.alert('¡Gracias!', 'Tu asistencia quedó confirmada.');
+      } catch (e) {
+        fallo = e instanceof Error ? e.message : 'No se pudo confirmar la asistencia.';
+      }
+      await refreshHome();
+      if (fallo) setError(fallo);
+    },
+    [refreshHome]
+  );
+
+  const preguntarAsistencia = useCallback(
+    (lista: Turno[]) => {
+      const turno = turnoMananaSinRespuesta(lista, Date.now());
+      if (!turno || asistenciaPreguntada.has(turno.id)) return;
+      asistenciaPreguntada.add(turno.id);
+      const hora = formatHoraDisplay(new Date(turno.fecha_hora_inicio));
+      const con = turno.medico_nombre ? ` con ${turno.medico_nombre}` : '';
+      Alert.alert('Mañana tenés un turno', `A las ${hora} h${con}. ¿Vas a asistir?`, [
+        { text: 'Ahora no', style: 'cancel' },
+        {
+          text: 'No puedo ir',
+          onPress: () =>
+            Alert.alert('No puedo ir', 'Comunicate con secretaría para liberar o cambiar el horario.'),
+        },
+        { text: 'Sí, voy a asistir', onPress: () => void confirmarAsistencia(turno) },
+      ]);
+    },
+    [confirmarAsistencia]
+  );
 
   useFocusEffect(
     useCallback(() => {
-      void refreshHome();
-    }, [refreshHome])
+      let enfocada = true;
+      const actualizar = () =>
+        void refreshHome().then((lista) => {
+          if (enfocada && esPaciente) preguntarAsistencia(lista);
+        });
+      actualizar();
+      // La app puede quedar abierta en segundo plano desde que se sacó el turno.
+      const sub = AppState.addEventListener('change', (estado) => {
+        if (estado === 'active') actualizar();
+      });
+      return () => {
+        enfocada = false;
+        sub.remove();
+      };
+    }, [refreshHome, preguntarAsistencia, esPaciente])
   );
 
   const badgeTurnos = countTurnosPendientes(turnos, now);

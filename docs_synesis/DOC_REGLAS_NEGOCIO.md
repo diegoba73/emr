@@ -95,6 +95,7 @@ Además: **superuser**, **staff** Django, y **grupos** nombrados en permisos (`S
 - **App móvil — políticas sin cobro [IMPLEMENTADO]:**
   - El paciente **no cancela** turnos normales desde la app; solo puede **rechazar** un horario con `requiere_aceptacion_paciente` (reprogramación de secretaría).
   - El paciente puede **reprogramar 1 vez** un turno de **consulta** si faltan **≥ 48 h** (`Turno.reprogramaciones_paciente`); no aplica a estudios. Self-reprogram no pide aceptación.
+  - **Avisos de asistencia** (`movil/recordatorios.py`, turno `CONFIRMADO` sin asistencia confirmada): push ~48 h antes (si cae sábado o domingo, se adelanta al viernes) y otro el **día anterior**, entre las 10 y las 21 h, incluso en fin de semana; no se manda el segundo si el de 48 h salió ese mismo día. Además, el día anterior la app pregunta al abrirse; responder que sí a un turno de consulta `RESERVADO` también lo confirma. No responder no cancela el turno.
   - Al reservar / registrarse: si obra social ≠ `PARTICULAR`, exigir **número de afiliado** y **plan** (`Paciente.plan_obra_social` / `PacienteAfiliacion.plan`).
   - **Pago/garantía preparado, apagado:** `MOBILE_PAGO_RESERVA_ENABLED=False` (default); modelo `movil.PagoReservaTurno` + helper `movil.pago_reserva.assert_reserva_pago_ok` (no-op con flag off; con flag on bloquea hasta integración MP/transferencia).
 - PATCH/PUT directo de `estado`: bloqueado para **todos** los roles (400). Creación: no permitir `REALIZADO` ni `CANCELADO` en POST genérico.
