@@ -25,6 +25,7 @@ function fila(overrides: Partial<PendientePedidoRow> = {}): PendientePedidoRow {
     origen_solicitud_display: 'Ambulatorio',
     procedencia_display: 'Consultorio de prueba',
     estado: 'EN_PROCESO',
+    estado_lab: 'EN_PROCESO',
     estado_obra_social: 'AUTORIZADO',
     monto_debe_abonar: null,
     fecha_toma_muestra: '2026-12-14T08:10:00',
@@ -43,6 +44,17 @@ afterEach(() => {
 });
 
 describe('OrdenesLimsTabla — datos de la fila', () => {
+  it('micro con preliminar emitido se muestra como Informe parcial', () => {
+    render(
+      <OrdenesLimsTabla
+        rows={[fila({ tipo: 'MICROBIOLOGIA', estado: 'SEMBRADO', estado_lab: 'INFORMADO_PARCIAL' })]}
+        emptyMessage="vacío"
+        onVer={jest.fn()}
+      />
+    );
+    expect(within(getFila()).getByText('Informe parcial')).toBeInTheDocument();
+  });
+
   it('muestra número, tipo, muestra, paciente+DNI, extracción, médico, origen, estado, cobertura e IQC', () => {
     render(
       <OrdenesLimsTabla
