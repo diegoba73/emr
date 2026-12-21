@@ -129,17 +129,24 @@ export function isSecretariaEntregaLab(_user: User | null): boolean {
 
 /**
  * Ver valores de resultados en portal clínico.
- * Secretaría y enfermería pueden consultar los valores.
+ * Laboratorio: siempre. El resto: solo informe parcial o definitivo
+ * (espejo de `usuario_puede_ver_resultados_lims`).
  */
 export function canSeeResultadosClinicos(
   user: User | null,
-  _estado?: string | null
+  estado?: string | null
 ): boolean {
   if (!user) return false;
   if (isSecretariaEntregaLab(user)) return false;
   if (canAccessLimsModule(user)) return true;
-  return canAccessAnalisisClinicoLab(user);
+  if (!canAccessAnalisisClinicoLab(user)) return false;
+  const e = String(estado || '').toUpperCase();
+  return e === 'INFORMADO_PARCIAL' || e === 'FINALIZADO';
 }
+
+/** Aviso cuando la orden existe pero el laboratorio aún no informó resultados. */
+export const MSG_RESULTADOS_SIN_INFORMAR =
+  'El laboratorio todavía no informó los resultados de esta orden.';
 
 /** Roles que pueden PDF/enviar informe parcial (no paciente ni enfermería). */
 function rolInformeParcial(user: User | null): boolean {

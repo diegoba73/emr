@@ -68,7 +68,7 @@ Además: **superuser**, **staff**, grupos Django (`Secretarias`, `Médicos`, `Pa
 | Etiqueta ZPL micro (mismos actions bajo `microbiologia/estudios`) | Igual que lab clínico (`ROLES_LIMS_WRITE`); **no** médico |
 | Listado sidebar Microbiología (`/laboratorio/microbiologia/estudios`) | admin, laboratorio, bioquímico, secretaria_lab (todos los estados). **Médico sin menú/listado operativo**: ve micro junto con lab clínico en **Laboratorio** (`/solicitudes`), todos los estados, y puede **pedir** desde portal clínico / ficha; sin catálogos ni ops técnicas |
 | Operación técnica Microbiología (iniciar, cancelar, siembras, lecturas, aislados, antibiograma, etiquetas) | `ROLES_LIMS_WRITE` (admin, laboratorio, bioquímico, **secretaria_lab**); `desvalidar` solo `ROLES_LIMS_VALIDAR`. `LimsMicrobiologiaPermission` |
-| Lectura de estudios Microbiología (API `microbiologia/estudios` list/retrieve/historial) | `ROLES_LIMS_WRITE`, médico, enfermería y **secretaría institucional** (todos los estados). Médico: también el detalle (siembras, lecturas, aislados, antibiograma, informes) de **cualquier** estudio, sin exigir ser solicitante ni vínculo con el paciente — misma lectura que órdenes de lab clínico (`laboratorio.access.filtrar_lectura_micro_medico`). Secretaría institucional: **solo** lectura + PDF/envío con informe FINAL VALIDADO; sin siembras/lecturas/aislados/antibiograma ni operación |
+| Lectura de estudios Microbiología (API `microbiologia/estudios` list/retrieve/historial) | `ROLES_LIMS_WRITE`, médico, enfermería y **secretaría institucional** (todos los estados). Médico: también el detalle (siembras, lecturas, aislados, antibiograma, informes) de **cualquier** estudio **ya informado** (PRELIMINAR emitido o FINAL validado), sin exigir ser solicitante ni vínculo con el paciente (`laboratorio.access.filtrar_lectura_micro_medico`). Ver «Resultados fuera del laboratorio». Secretaría institucional: **solo** lectura + PDF/envío con informe FINAL VALIDADO; sin siembras/lecturas/aislados/antibiograma ni operación |
 | Últimos resultados del paciente (`lab/pacientes/{id}/ultimos-resultados/`) | `ROLES_LIMS_WRITE`, médico, enfermería, **ambas secretarías** (`ROLES_SECRETARIA_ENTREGA_INFORME`); paciente solo los propios |
 | Validar orden LIMS | admin, bioquímico (`ROLES_LIMS_VALIDAR`) |
 | Override IQC al cerrar | admin / superuser + motivo |
@@ -256,6 +256,24 @@ Menú principal: Inicio, Pacientes, Turnos, Guardia, Internación, Laboratorio,
 Atenciones Clínicas, Estudios complementarios, Archivos. Cada rol ve sus opciones
 habilitadas en ese orden; Indicadores permanece después de Archivos.
 
+
+## Resultados fuera del laboratorio — 17 de diciembre de 2026
+
+Por instrucción del responsable del sistema, médico, enfermería, secretaría
+institucional y paciente ven **valores** de laboratorio solo cuando el laboratorio
+ya los informó. Lo guardado sin informar (`EN_PROCESO`, `LISTO_PARA_VALIDAR`) no se expone.
+
+- **Lab clínico:** orden `INFORMADO_PARCIAL` o `FINALIZADO` (`usuario_puede_ver_resultados_lims`).
+- **Microbiología:** estudio `VALIDADO`/`INFORMADO`, o con informe PRELIMINAR `EMITIDO`
+  o FINAL `VALIDADO` (`usuario_puede_ver_resultados_micro`). Incluye orina y examen en fresco.
+- La orden, lo pedido y su estado se siguen viendo; la API marca `resultados_visibles: false`
+  y no envía valores ni las observaciones de la orden (conclusión del laboratorio).
+- Alcanza detalle, análisis/historial/interpretación, historia clínica, contexto de revista
+  y filtros avanzados/Excel.
+- La visibilidad sigue el **estado actual**: una orden parcial que pasa a
+  `LISTO_PARA_VALIDAR` deja de mostrar valores hasta validarse.
+- `ROLES_LIMS_WRITE` (admin, laboratorio, bioquímico, secretaria_lab) ve todo.
+- PDF y envío no cambian (parcial o definitivo, según rol).
 
 ## Historial importado LIMS — 17 de septiembre de 2026
 

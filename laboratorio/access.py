@@ -74,16 +74,23 @@ def filtrar_lectura_micro_medico(
     *,
     estudio_path: str = "",
 ) -> QuerySet:
-    """Lectura del detalle de micro por el médico: sin filtro de vínculo.
+    """Detalle de micro para el médico: sin filtro de vínculo, solo si está informado.
 
-    Misma audiencia que las órdenes de lab clínico
-    (``usuario_puede_ver_solicitud_lims`` / ``usuario_puede_ver_estudio_micro``):
-    el médico lee siembras, lecturas, aislados, antibiogramas e informes de
-    cualquier estudio, igual que los resultados de cualquier orden. Antes se
-    exigía médico solicitante o paciente vinculado y el médico veía el estudio
-    en el listado pero no su informe.
+    Misma regla que los resultados de lab clínico
+    (``usuario_puede_ver_resultados_lims``): lee siembras, lecturas, aislados,
+    antibiogramas e informes de cualquier estudio con informe PRELIMINAR emitido
+    o FINAL validado. Lo cargado sin informar no se expone.
     """
-    return queryset
+    from laboratorio.models_microbiologia import EstudioMicrobiologia, InformeMicrobiologia
+
+    con_informe = InformeMicrobiologia.objects.filter(
+        Q(tipo="PRELIMINAR", estado="EMITIDO") | Q(tipo="FINAL", estado="VALIDADO")
+    ).values("estudio_id")
+    informados = EstudioMicrobiologia.objects.filter(
+        Q(estado__in=("VALIDADO", "INFORMADO")) | Q(pk__in=con_informe)
+    ).values("pk")
+    campo = f"{estudio_path}__in" if estudio_path else "pk__in"
+    return queryset.filter(**{campo: informados})
 
 
 

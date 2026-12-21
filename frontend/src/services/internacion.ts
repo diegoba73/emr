@@ -264,6 +264,7 @@ export interface RevistaLabItem {
   fecha_programada_toma?: string | null;
   es_de_hoy: boolean;
   tiene_resultados: boolean;
+  resultados_visibles?: boolean;
   examenes: string[];
   paneles: string[];
   tipos_examen?: number[];

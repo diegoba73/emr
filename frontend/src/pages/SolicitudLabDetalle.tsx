@@ -22,6 +22,7 @@ import {
   canDownloadInformeClinicoPdf,
   canEnviarInformeLims,
   canSeeResultadosClinicos,
+  MSG_RESULTADOS_SIN_INFORMAR,
   isSecretariaEntregaLab,
 } from '../utils/limsAccess';
 import { formatLimsPdfDownloadError } from '../utils/limsDownload';
@@ -220,7 +221,7 @@ const SolicitudLabDetalle: React.FC = () => {
             </Typography>
             {!puedeVerResultados ? (
               <Alert severity="info">
-                No tiene permiso para ver los resultados de esta orden.
+                {MSG_RESULTADOS_SIN_INFORMAR}
               </Alert>
             ) : resultados.length === 0 ? (
               <Typography color="text.secondary">Resultados pendientes.</Typography>

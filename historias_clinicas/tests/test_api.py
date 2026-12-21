@@ -238,6 +238,7 @@ class TestConsultaAPI(APITestCase):
             valor_obtenido='',
             es_patologico=False,
         )
+        SolicitudExamen.objects.filter(pk=solicitud.pk).update(estado='INFORMADO_PARCIAL')
 
         response = self.client.get(f'/api/consultas/{consulta.id}/')
         assert response.status_code == status.HTTP_200_OK
@@ -314,6 +315,15 @@ class TestConsultaAPI(APITestCase):
             es_patologico=False,
         )
 
+        # Cargado sin informar: la orden aparece, los valores no.
+        SolicitudExamen.objects.filter(pk=solicitud.pk).update(estado='LISTO_PARA_VALIDAR')
+        sin_informar = self.client.get(
+            f'/api/consultas/{consulta.id}/'
+        ).data['solicitudes_laboratorio'][0]
+        assert sin_informar['resultados'] == []
+        assert sin_informar['resultados_visibles'] is False
+
+        SolicitudExamen.objects.filter(pk=solicitud.pk).update(estado='FINALIZADO')
         response = self.client.get(f'/api/consultas/{consulta.id}/')
         assert response.status_code == status.HTTP_200_OK
         sol_data = response.data['solicitudes_laboratorio'][0]

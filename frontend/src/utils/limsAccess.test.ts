@@ -254,10 +254,12 @@ describe('canSeeResultadosClinicos / canDownloadInformeClinicoPdf', () => {
   });
 
   it('médico/secretaría: PDF en FINALIZADO o INFORMADO_PARCIAL; enfermería/paciente no parcial', () => {
-    expect(canSeeResultadosClinicos(medUser, 'EN_PROCESO')).toBe(true);
+    expect(canSeeResultadosClinicos(medUser, 'EN_PROCESO')).toBe(false);
+    expect(canSeeResultadosClinicos(medUser, 'LISTO_PARA_VALIDAR')).toBe(false);
     expect(canSeeResultadosClinicos(medUser, 'INFORMADO_PARCIAL')).toBe(true);
     expect(canSeeResultadosClinicos(medUser, 'FINALIZADO')).toBe(true);
-    expect(canSeeResultadosClinicos(secUser, 'EN_PROCESO')).toBe(true);
+    expect(canSeeResultadosClinicos(secUser, 'EN_PROCESO')).toBe(false);
+    expect(canSeeResultadosClinicos(secUser, 'INFORMADO_PARCIAL')).toBe(true);
     expect(canSeeResultadosClinicos(secUser, 'FINALIZADO')).toBe(true);
     expect(isSecretariaEntregaLab(secUser)).toBe(false);
     expect(isSecretariaEntregaLab(medUser)).toBe(false);

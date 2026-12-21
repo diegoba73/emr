@@ -148,14 +148,53 @@ def es_secretaria_entrega_lab(user) -> bool:
     return False
 
 
+# Estados en los que el laboratorio ya comunicó resultados (parcial o definitivo).
+ESTADOS_RESULTADOS_INFORMADOS = ('INFORMADO_PARCIAL', 'FINALIZADO')
+
+
+def usuario_ve_resultados_sin_informar(user) -> bool:
+    """Personal de laboratorio (``ROLES_LIMS_WRITE``) y superusuario.
+
+    El resto de los roles solo ve valores ya informados por el laboratorio.
+    """
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    return bool(user.is_superuser) or get_normalized_role(user) in ROLES_LIMS_WRITE
+
+
 def usuario_puede_ver_resultados_lims(user, solicitud) -> bool:
     """True si el usuario puede ver valores de resultados / análisis longitudinal.
 
-    Quien puede ver la orden puede ver sus resultados, incluida secretaría.
+    Laboratorio: siempre. Fuera del laboratorio (médico, enfermería, secretaría
+    institucional, paciente): solo con la orden INFORMADO_PARCIAL o FINALIZADO;
+    lo guardado sin informar no se expone.
     """
     if es_secretaria_entrega_lab(user):
         return False
-    return usuario_puede_ver_solicitud_lims(user, solicitud)
+    if not usuario_puede_ver_solicitud_lims(user, solicitud):
+        return False
+    return (
+        usuario_ve_resultados_sin_informar(user)
+        or getattr(solicitud, 'estado', None) in ESTADOS_RESULTADOS_INFORMADOS
+    )
+
+
+def usuario_puede_ver_resultados_micro(user, estudio) -> bool:
+    """Datos de resultado de micro (orina, fresco, cultivo) del estudio.
+
+    Laboratorio: siempre. Resto: estudio VALIDADO/INFORMADO, o con informe
+    PRELIMINAR emitido o FINAL validado.
+    """
+    if not usuario_puede_ver_estudio_micro(user, estudio):
+        return False
+    if usuario_ve_resultados_sin_informar(user):
+        return True
+    if estudio.estado in ('VALIDADO', 'INFORMADO'):
+        return True
+    return any(
+        (inf.tipo, inf.estado) in (('PRELIMINAR', 'EMITIDO'), ('FINAL', 'VALIDADO'))
+        for inf in estudio.informes.all()
+    )
 
 
 # Roles que pueden descargar/enviar informe parcial (clínica) o preliminar (micro).
