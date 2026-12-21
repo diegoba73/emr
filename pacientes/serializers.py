@@ -15,13 +15,36 @@ from .obras_sociales import codigo_obra_social, resolve_obra_social
 from .validacion_identidad import (
     dni_dudoso,
     mensaje_dni_dudoso,
+    mensaje_nombre_control_invalido,
     mensaje_nombre_invalido,
+    nombre_control_ambiental_valido,
     nombre_o_apellido_valido,
 )
 
 _DNI_UNIQUE_MSG = (
     "Ya existe un paciente con este DNI. Usá la ficha existente en lugar de crear otra."
 )
+
+
+def _flag_verdadero(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() in {"1", "true", "si", "sí", "on"}
+
+
+def generar_dni_control_ambiental() -> str:
+    """Código interno único para el DNI de un control ambiental (``AMB-000001``)."""
+    ultimo = 0
+    for dni in Paciente.objects.filter(dni__startswith="AMB-").values_list("dni", flat=True):
+        sufijo = dni[4:]
+        if sufijo.isdigit():
+            ultimo = max(ultimo, int(sufijo))
+    candidato = ultimo + 1
+    while Paciente.objects.filter(dni=f"AMB-{candidato:06d}").exists():
+        candidato += 1
+    return f"AMB-{candidato:06d}"
 
 
 def _normalize_name(value):
@@ -180,6 +203,7 @@ class PacienteLightSerializer(serializers.ModelSerializer):
             "numero_afiliado",
             "plan_obra_social",
             "afiliaciones",
+            "es_control_ambiental",
         ]
         read_only_fields = fields
 
@@ -235,6 +259,7 @@ class PacienteSerializer(serializers.ModelSerializer):
             "observaciones",
             "antecedentes_personales",
             "antecedentes_familiares",
+            "es_control_ambiental",
             "fecha_registro",
             "ultima_actualizacion",
             "creado_por",
@@ -258,6 +283,10 @@ class PacienteSerializer(serializers.ModelSerializer):
                     )
                 ],
                 "error_messages": {"unique": _DNI_UNIQUE_MSG},
+                # Controles ambientales pueden omitirlo (se genera AMB-xxxxxx);
+                # para personas ``validate`` lo sigue exigiendo al crear.
+                "required": False,
+                "allow_blank": True,
             }
         }
 
@@ -280,21 +309,38 @@ class PacienteSerializer(serializers.ModelSerializer):
             return None
         return obj.modificado_por.username
 
-    def validate_nombre(self, value):
+    def _es_control_ambiental(self) -> bool:
+        """Flag efectivo: el de la ficha al editar, el enviado al crear."""
+        if self.instance is not None:
+            return bool(getattr(self.instance, "es_control_ambiental", False))
+        data = getattr(self, "initial_data", None) or {}
+        return _flag_verdadero(data.get("es_control_ambiental"))
+
+    def _validar_nombre_o_apellido(self, value, campo):
         normalized = _normalize_name(value)
         if normalized is None or (isinstance(normalized, str) and not normalized.strip()):
             return normalized
-        if not nombre_o_apellido_valido(normalized):
-            raise serializers.ValidationError(mensaje_nombre_invalido("nombre"))
+        if self._es_control_ambiental():
+            if not nombre_control_ambiental_valido(normalized):
+                raise serializers.ValidationError(mensaje_nombre_control_invalido(campo))
+        elif not nombre_o_apellido_valido(normalized):
+            raise serializers.ValidationError(mensaje_nombre_invalido(campo))
         return normalized
 
+    def validate_nombre(self, value):
+        return self._validar_nombre_o_apellido(value, "nombre")
+
     def validate_apellido(self, value):
-        normalized = _normalize_name(value)
-        if normalized is None or (isinstance(normalized, str) and not normalized.strip()):
-            return normalized
-        if not nombre_o_apellido_valido(normalized):
-            raise serializers.ValidationError(mensaje_nombre_invalido("apellido"))
-        return normalized
+        return self._validar_nombre_o_apellido(value, "apellido")
+
+    def validate_es_control_ambiental(self, value):
+        # Solo se define al crear: convertir una persona en control (o al revés)
+        # mezclaría historia clínica con muestras ambientales.
+        if self.instance is not None and bool(value) != bool(self.instance.es_control_ambiental):
+            raise serializers.ValidationError(
+                "No se puede cambiar si la ficha es un control ambiental una vez creada."
+            )
+        return value
 
     def validate_direccion(self, value):
         return normalizar_texto_paciente(value)
@@ -306,11 +352,19 @@ class PacienteSerializer(serializers.ModelSerializer):
         # Rechaza vacío y placeholders obvios (11111, todos iguales, muy corto).
         # No impone un único formato (DNI/pasaporte) para no romper docs reales.
         # Unicidad: UniqueValidator (mensaje ES).
+        es_control = self._es_control_ambiental()
         if value is None:
+            if es_control and self.instance is None:
+                return ""
             raise serializers.ValidationError("El DNI es obligatorio.")
         text = str(value).strip()
         if not text:
+            if es_control and self.instance is None:
+                return ""
             raise serializers.ValidationError("El DNI no puede estar vacío.")
+        if es_control:
+            # Código interno libre (no es un documento): solo unicidad.
+            return text.upper()
         if dni_dudoso(text):
             raise serializers.ValidationError(mensaje_dni_dudoso())
         return text
@@ -346,7 +400,13 @@ class PacienteSerializer(serializers.ModelSerializer):
         if self.instance is not None:
             return attrs
 
+        if attrs.get("es_control_ambiental"):
+            return self._validar_alta_control_ambiental(attrs, os_provided)
+
         errors = {}
+        if not (attrs.get("dni") or "").strip():
+            errors["dni"] = "El DNI es obligatorio."
+
         nombre = attrs.get("nombre")
         if nombre is None or (isinstance(nombre, str) and not nombre.strip()):
             errors["nombre"] = "El nombre es obligatorio al crear un paciente."
@@ -371,6 +431,28 @@ class PacienteSerializer(serializers.ModelSerializer):
 
         if errors:
             raise serializers.ValidationError(errors)
+        return attrs
+
+    def _validar_alta_control_ambiental(self, attrs, os_provided):
+        """Alta de control ambiental: solo exige nombre; el resto se completa."""
+        errors = {}
+        nombre = attrs.get("nombre")
+        if nombre is None or (isinstance(nombre, str) and not nombre.strip()):
+            errors["nombre"] = "El nombre es obligatorio (ej. UCO 4)."
+        elif not nombre_control_ambiental_valido(nombre):
+            errors["nombre"] = mensaje_nombre_control_invalido("nombre")
+        apellido = attrs.get("apellido")
+        if apellido and not nombre_control_ambiental_valido(apellido):
+            errors["apellido"] = mensaje_nombre_control_invalido("apellido")
+        if errors:
+            raise serializers.ValidationError(errors)
+
+        if not (attrs.get("dni") or "").strip():
+            attrs["dni"] = generar_dni_control_ambiental()
+        if not os_provided or not attrs.get("obra_social"):
+            particular = resolve_obra_social("PARTICULAR")
+            if particular is not None:
+                attrs["obra_social"] = particular
         return attrs
 
     def create(self, validated_data):

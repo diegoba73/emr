@@ -195,6 +195,9 @@ const Pacientes: React.FC = () => {
         <Typography variant="caption" color="text.secondary">
           ID: {paciente.id}
         </Typography>
+        {paciente.es_control_ambiental && (
+          <Chip size="small" color="info" variant="outlined" label="Control ambiental" sx={{ ml: 1 }} />
+        )}
       </Box>
     </Box>
   );

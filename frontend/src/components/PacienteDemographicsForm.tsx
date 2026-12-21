@@ -51,6 +51,8 @@ export interface PacienteDemographicsFormProps {
   requireObraSocial?: boolean;
   /** Si true, no muestra OS/afiliado (se gestionan aparte con multi-afiliación). */
   hideObraSocial?: boolean;
+  /** Ficha de control ambiental (UCO 4 / BOX): admite números y no exige DNI real. */
+  controlAmbiental?: boolean;
 }
 
 /** Sección visual del formulario (solo presentación; el orden de campos no cambia). */
@@ -81,31 +83,40 @@ const PacienteDemographicsForm: React.FC<PacienteDemographicsFormProps> = ({
   requireBirthDate = false,
   requireObraSocial = false,
   hideObraSocial = false,
+  controlAmbiental = false,
 }) => (
   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, mt: 1 }}>
     <FormSection titulo="Identificación">
       {/* `required` agrega el asterisco; el label no lo repite. */}
       <TextField
-        label="Nombre"
+        label={controlAmbiental ? 'Nombre del lugar' : 'Nombre'}
         value={values.nombre}
         onChange={(e) => onChange({ nombre: e.target.value })}
         required
+        helperText={controlAmbiental ? 'Ej. UCO 4' : undefined}
         sx={{ flex: '1 1 200px' }}
       />
       <TextField
-        label="Apellido"
+        label={controlAmbiental ? 'Detalle' : 'Apellido'}
         value={values.apellido}
         onChange={(e) => onChange({ apellido: e.target.value })}
-        required
+        required={!controlAmbiental}
+        helperText={controlAmbiental ? 'Ej. BOX (opcional)' : undefined}
         sx={{ flex: '1 1 200px' }}
       />
       <TextField
-        label="DNI"
+        label={controlAmbiental ? 'Código interno' : 'DNI'}
         value={values.dni}
         onChange={(e) => onChange({ dni: e.target.value })}
-        required
+        required={!controlAmbiental}
         disabled={dniReadOnly}
-        helperText={dniReadOnly ? 'El DNI no se modifica desde aquí' : undefined}
+        helperText={
+          dniReadOnly
+            ? 'El DNI no se modifica desde aquí'
+            : controlAmbiental
+              ? 'Opcional: si lo dejás vacío se genera AMB-000001'
+              : undefined
+        }
         sx={{ flex: '1 1 150px' }}
       />
       <TextField

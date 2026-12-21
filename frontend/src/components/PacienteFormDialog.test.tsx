@@ -111,3 +111,17 @@ it('no permite guardar una edición si falla la lectura de la ficha completa', a
   expect(screen.getByRole('button', { name: 'Guardar Cambios' })).toBeDisabled();
   expect(updatePaciente).not.toHaveBeenCalled();
 });
+it('crea un control ambiental solo con el nombre del lugar', async () => {
+  const saved = { id: 90, nombre: 'UCO 4', apellido: 'BOX', dni: 'AMB-000001', es_control_ambiental: true } as Paciente;
+  (createPaciente as jest.Mock).mockResolvedValue(saved);
+  const onSaved = jest.fn();
+  render(<PacienteFormDialog open mode="create" onSaved={onSaved} onClose={jest.fn()} />);
+  fireEvent.click(screen.getByLabelText(/control ambiental/i));
+  fireEvent.change(screen.getByLabelText(/^Nombre del lugar\s\*$/i), { target: { value: 'uco 4' } });
+  fireEvent.change(screen.getByLabelText(/^Detalle$/i), { target: { value: 'box' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Crear control ambiental' }));
+  await waitFor(() => expect(createPaciente).toHaveBeenCalled());
+  const payload = (createPaciente as jest.Mock).mock.calls[0][0];
+  expect(payload).toMatchObject({ nombre: 'UCO 4', apellido: 'BOX', es_control_ambiental: true, dni: '' });
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
+});
