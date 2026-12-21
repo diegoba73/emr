@@ -49,6 +49,7 @@ class Paciente(models.Model):
     dni = models.CharField(max_length=20, unique=True, verbose_name="DNI / Documento")
     es_control_ambiental = models.BooleanField(
         default=False,
+        db_default=False,
         db_index=True,
         verbose_name="Control ambiental",
         help_text=(

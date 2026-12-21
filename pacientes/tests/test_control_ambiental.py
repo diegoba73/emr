@@ -110,6 +110,37 @@ class TestAltaControlAmbiental:
         assert not resp.data["sexo"] and not resp.data["fecha_nacimiento"]
 
 
+def _duplicar_sin_flag(origen, dni):
+    """INSERT ... SELECT que omite PK y ``es_control_ambiental``, como un backend anterior."""
+    from django.db import connection
+
+    q = connection.ops.quote_name
+    columnas = [
+        f.column for f in Paciente._meta.concrete_fields
+        if not f.primary_key and f.name not in {"es_control_ambiental", "dni"}
+    ]
+    lista = ", ".join(q(c) for c in columnas)
+    tabla, pk = q(Paciente._meta.db_table), q(Paciente._meta.pk.column)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"INSERT INTO {tabla} ({q('dni')}, {lista}) SELECT %s, {lista} FROM {tabla} WHERE {pk} = %s",
+            [dni, origen.pk],
+        )
+    return Paciente.objects.get(dni=dni)
+
+
+@pytest.mark.django_db
+def test_insert_sin_columna_usa_default_de_bd_y_conserva_true_explicito():
+    persona = Paciente.objects.create(nombre="ANA", apellido="PRUEBA", dni="TEST-DBDEF-1")
+    sitio = Paciente.objects.create(nombre="UCO 4", dni="TEST-DBDEF-2", es_control_ambiental=True)
+
+    copia = _duplicar_sin_flag(sitio, "TEST-DBDEF-3")
+    assert copia.es_control_ambiental is False
+    assert copia.pk not in {persona.pk, sitio.pk}
+    assert _duplicar_sin_flag(persona, "TEST-DBDEF-4").es_control_ambiental is False
+    assert Paciente.objects.get(pk=sitio.pk).es_control_ambiental is True
+
+
 @pytest.mark.django_db
 class TestConversionAmbiental:
     def setup_method(self):
