@@ -38,3 +38,16 @@ def test_dni_real_ok():
     assert not dni_dudoso("30111222")
     assert not dni_dudoso("12.345.678")
     assert not dni_dudoso("AB123456")
+
+
+def test_nombre_control_ambiental():
+    from pacientes.validacion_identidad import nombre_control_ambiental_valido
+
+    assert nombre_control_ambiental_valido("UCO 4")
+    assert nombre_control_ambiental_valido("BOX")
+    assert nombre_control_ambiental_valido("QUIROFANO 2-B")
+    assert nombre_control_ambiental_valido("HELADERA 3/A")
+    assert not nombre_control_ambiental_valido("")
+    assert not nombre_control_ambiental_valido("...")
+    assert not nombre_control_ambiental_valido("UCO_4")
+    assert not nombre_control_ambiental_valido("UCO <4>")

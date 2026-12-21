@@ -20,6 +20,7 @@ import { Close } from '@mui/icons-material';
 import { pacientesService } from '../services/pacientes';
 import type { Paciente } from '../types';
 import {
+  convertirControlAmbiental,
   createPaciente,
   getCandidatosDuplicadoPaciente,
   updatePaciente,
@@ -55,12 +56,20 @@ function pacienteToFormValues(p: Paciente): PacienteDemographicsFormValues {
   };
 }
 
-function formToPayload(values: PacienteDemographicsFormValues): Record<string, string | null> {
+function formToPayload(values: PacienteDemographicsFormValues, esSitio: boolean): Record<string, string | null> {
   const upper = (s: string) => s.trim().toUpperCase();
-  const payload: Record<string, string | null> = {
+  const comunes = {
     nombre: upper(values.nombre),
     apellido: upper(values.apellido),
     dni: values.dni.trim(),
+    observaciones: values.observaciones.trim(),
+  };
+  // Omitir los datos personales conserva los de fichas anteriores y permite el alta sin cobertura.
+  if (esSitio) return comunes;
+  return {
+    ...comunes,
+    fecha_nacimiento: values.fecha_nacimiento || null,
+    sexo: values.sexo || '',
     telefono: values.telefono.trim(),
     email: values.email.trim(),
     direccion: upper(values.direccion),
@@ -72,11 +81,7 @@ function formToPayload(values: PacienteDemographicsFormValues): Record<string, s
     familiar_telefono: values.familiar_telefono.trim(),
     antecedentes_personales: values.antecedentes_personales.trim(),
     antecedentes_familiares: values.antecedentes_familiares.trim(),
-    observaciones: values.observaciones.trim(),
   };
-  payload.fecha_nacimiento = values.fecha_nacimiento || null;
-  payload.sexo = values.sexo || '';
-  return payload;
 }
 
 function labelCandidato(p: Paciente): string {
@@ -90,6 +95,7 @@ export interface PacienteFormDialogProps {
   open: boolean;
   mode: 'create' | 'edit';
   paciente?: Paciente | null;
+  puedeConvertir?: boolean;
   onClose: () => void;
   /** Tras guardar: recibe la ficha creada/editada (útil para seleccionarla en agenda). */
   onSaved: (paciente?: Paciente) => void | Promise<void>;
@@ -103,6 +109,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
   open,
   mode,
   paciente,
+  puedeConvertir = false,
   onClose,
   onSaved,
   onUseExisting,
@@ -120,6 +127,12 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
   const [candidatos, setCandidatos] = useState<PacienteDuplicadoCandidato[]>([]);
   const [bloqueaAlta, setBloqueaAlta] = useState(false);
   const [confirmDistinct, setConfirmDistinct] = useState(false);
+  // Control ambiental (UCO 4 / BOX): se elige al crear; en edición viene de la ficha.
+  const [esControlAmbiental, setEsControlAmbiental] = useState(false);
+  const [confirmarConversion, setConfirmarConversion] = useState(false);
+  const [edicionPendiente, setEdicionPendiente] = useState(false);
+  const mostrarConversion = mode === 'edit' && puedeConvertir && !esControlAmbiental && detailsReady && !loadingDetails;
+  const convirtiendo = mostrarConversion && confirmarConversion;
 
   useEffect(() => {
     if (!open) return;
@@ -128,7 +141,10 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
     setCandidatos([]);
     setBloqueaAlta(false);
     setConfirmDistinct(false);
+    setConfirmarConversion(false);
+    setEdicionPendiente(false);
     setDetailsReady(mode === 'create');
+    setEsControlAmbiental(Boolean(mode === 'edit' && paciente?.es_control_ambiental));
     setValues({
       ...emptyPacienteFormValues(),
       ...(mode === 'create' && initialValues ? initialValues : {}),
@@ -139,6 +155,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
       pacientesService.getById(paciente.id).then((full) => {
         if (cancelled) return;
         setValues(pacienteToFormValues(full));
+        setEsControlAmbiental(Boolean(full.es_control_ambiental));
         setDetailsReady(true);
       }).catch((e: unknown) => {
         if (!cancelled) setError(getSafeApiErrorMessage(e, 'No se pudo cargar la ficha completa. Cerrá y volvé a intentar.'));
@@ -157,7 +174,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
     const apellido = values.apellido.trim();
     const fecha_nacimiento = values.fecha_nacimiento.trim();
     const canCheckDni = dni.length >= 3;
-    const canCheckIdentidad = Boolean(nombre && apellido && fecha_nacimiento);
+    const canCheckIdentidad = !esControlAmbiental && Boolean(nombre && apellido && fecha_nacimiento);
     if (!canCheckDni && !canCheckIdentidad) {
       setCandidatos([]);
       setBloqueaAlta(false);
@@ -201,6 +218,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
     values.nombre,
     values.apellido,
     values.fecha_nacimiento,
+    esControlAmbiental,
   ]);
 
   const handlePrincipalChange = useCallback(
@@ -230,17 +248,34 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
   };
 
   const handleSave = async () => {
-    if (!detailsReady || loadingDetails) return;
+    if (!detailsReady || loadingDetails || saving) return;
     setError('');
-    if (mode === 'create' && !values.fecha_nacimiento) {
-      setError('La fecha de nacimiento es obligatoria para crear el paciente');
+    if (convirtiendo && paciente && !edicionPendiente) {
+      setSaving(true);
+      try {
+        const sitio = await convertirControlAmbiental(paciente.id);
+        await onSaved(sitio);
+        onClose();
+      } catch (e: unknown) {
+        setError(getSafeApiErrorMessage(e, 'No se pudo convertir la ficha en sitio de control ambiental.'));
+      } finally {
+        setSaving(false);
+      }
       return;
     }
-    if (!values.nombre.trim() || !values.apellido.trim() || !values.dni.trim()) {
+    if (esControlAmbiental) {
+      if (!values.nombre.trim()) {
+        setError('El nombre del lugar es obligatorio (ej. UCO 4)');
+        return;
+      }
+    } else if (mode === 'create' && !values.fecha_nacimiento) {
+      setError('La fecha de nacimiento es obligatoria para crear el paciente');
+      return;
+    } else if (!values.nombre.trim() || !values.apellido.trim() || !values.dni.trim()) {
       setError('Nombre, apellido y DNI son obligatorios');
       return;
     }
-    if (mode === 'create' && !values.obra_social.trim()) {
+    if (mode === 'create' && !esControlAmbiental && !values.obra_social.trim()) {
       setError('La obra social es obligatoria para crear el paciente');
       return;
     }
@@ -254,7 +289,10 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
     }
     setSaving(true);
     try {
-      const payload = formToPayload(values);
+      const payload: Record<string, string | boolean | null> = formToPayload(values, esControlAmbiental);
+      if (mode === 'create' && esControlAmbiental) {
+        payload.es_control_ambiental = true;
+      }
       let saved: Paciente | undefined;
       if (mode === 'create') {
         saved = await createPaciente(payload as Partial<Paciente>);
@@ -270,7 +308,9 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
     }
   };
 
-  const title = mode === 'create' ? 'Nuevo Paciente' : 'Editar Paciente';
+  const title = esControlAmbiental
+    ? mode === 'create' ? 'Nuevo control ambiental' : 'Editar control ambiental'
+    : mode === 'create' ? 'Nuevo Paciente' : 'Editar Paciente';
 
   return (
     <Dialog
@@ -285,7 +325,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
       <DialogTitle id="paciente-form-dialog-title" component="div" sx={{ borderBottom: 1, borderColor: 'divider' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
           <Typography component="h2" sx={{ fontSize: '1.125rem', fontWeight: 600 }}>
-            {title}
+            {convirtiendo ? 'Convertir en sitio de control ambiental' : title}
           </Typography>
           <IconButton onClick={onClose} disabled={saving} aria-label="Cerrar" sx={{ color: 'text.secondary' }}>
             <Close />
@@ -355,16 +395,67 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
           </Typography>
         )}
         {loadingDetails && <CircularProgress aria-label="Cargando ficha" size={24} />}
-        {detailsReady && (
+        {convirtiendo && (
+          <Alert severity="warning">
+            Confirmá que esta ficha corresponde a un lugar de toma de muestras.
+            Se conservarán el código, los datos y las órdenes existentes.
+            No podrás deshacer la conversión desde esta pantalla.
+          </Alert>
+        )}
+        {detailsReady && !convirtiendo && (
           <>
+            {mostrarConversion && (
+              <Box sx={{ mb: 1 }}>
+                <Button
+                  variant="outlined"
+                  disabled={saving || edicionPendiente}
+                  onClick={() => {
+                    setError('');
+                    setConfirmarConversion(true);
+                  }}
+                >
+                  Convertir en sitio de control ambiental
+                </Button>
+                {edicionPendiente && (
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                    Guardá o descartá los cambios antes de convertir la ficha.
+                  </Typography>
+                )}
+              </Box>
+            )}
+            {mode === 'create' && (
+              <FormControlLabel
+                sx={{ mb: 1 }}
+                control={
+                  <Checkbox
+                    checked={esControlAmbiental}
+                    disabled={saving}
+                    onChange={(e) => {
+                      setError('');
+                      setEsControlAmbiental(e.target.checked);
+                    }}
+                  />
+                }
+                label="Agregar Sitio de toma de muestra Ambiental (ej. UCO 4 / BOX)"
+              />
+            )}
+            {mode === 'edit' && esControlAmbiental && (
+              <Alert severity="info" sx={{ mb: 1 }}>
+                Esta ficha corresponde a un sitio de control ambiental.
+              </Alert>
+            )}
             <PacienteDemographicsForm
               values={values}
-              onChange={(patch) => setValues((prev) => ({ ...prev, ...patch }))}
-              requireBirthDate={mode === 'create'}
-              requireObraSocial={mode === 'create'}
+              onChange={(patch) => {
+                setEdicionPendiente(true);
+                setValues((prev) => ({ ...prev, ...patch }));
+              }}
+              requireBirthDate={mode === 'create' && !esControlAmbiental}
+              requireObraSocial={mode === 'create' && !esControlAmbiental}
               hideObraSocial={mode === 'edit'}
+              controlAmbiental={esControlAmbiental}
             />
-            {mode === 'edit' && paciente && (
+            {mode === 'edit' && paciente && !esControlAmbiental && (
               <PacienteAfiliacionesEditor
                 pacienteId={paciente.id}
                 obraSocialForm={values.obra_social}
@@ -384,15 +475,23 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
           '& > .MuiButton-root': { flex: { xs: '1 1 140px', sm: '0 0 auto' } },
         }}
       >
-        <Button onClick={onClose} disabled={saving} variant="outlined">
-          Cancelar
+        <Button
+          onClick={convirtiendo ? () => { setError(''); setConfirmarConversion(false); } : onClose}
+          disabled={saving}
+          variant="outlined"
+        >
+          {convirtiendo ? 'Volver' : 'Cancelar'}
         </Button>
         <Button
           variant="contained"
           disabled={saving || loadingDetails || !detailsReady || createBlocked || dupLoading}
           onClick={handleSave}
         >
-          {saving ? 'Guardando…' : mode === 'create' ? 'Crear Paciente' : 'Guardar Cambios'}
+          {convirtiendo ? (saving ? 'Convirtiendo…' : 'Confirmar conversión') : saving
+            ? 'Guardando…'
+            : mode === 'create'
+              ? esControlAmbiental ? 'Crear control ambiental' : 'Crear Paciente'
+              : 'Guardar Cambios'}
         </Button>
       </DialogActions>
     </Dialog>

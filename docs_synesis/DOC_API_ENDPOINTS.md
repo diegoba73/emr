@@ -214,6 +214,7 @@ Upload en create/update: campo `adjunto_resultado` / `consentimiento_informado` 
 | Ruta aproximada | Método | Descripción |
 |-----------------|--------|-------------|
 | `/api/pacientes/buscar/` | GET | Búsqueda `q` |
+| `/api/pacientes/{id}/convertir-control-ambiental/` | POST | Solo rol `admin` activo. Cuerpo único `{"confirmar": true}`. Devuelve la ficha con `es_control_ambiental=true` y audita el cambio. Rechaza datos adicionales (400), cuentas vinculadas y sitios ya convertidos (409). |
 | `/api/pacientes/fusion/sospechosos/` | GET | Grupos con mismo apellido+nombre (admin, secretaría lab) |
 | `/api/pacientes/fusion/previsualizar/` | GET | `conservar_id`, `duplicado_id` → registros, bloqueos, campos completables (no escribe) |
 | `/api/pacientes/fusion/ejecutar/` | POST | Fusiona y borra la duplicada; `confirmar_dni_duplicado`, `completar_datos`, `usar_dni_duplicado`; 409 con `bloqueos` |

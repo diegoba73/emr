@@ -85,6 +85,8 @@ export interface PacienteAfiliacion {
 }
 
 export interface Paciente extends BaseModel {
+  /** Ficha de control ambiental (UCO 4 / BOX), no una persona. */
+  es_control_ambiental?: boolean;
   nombre: string;
   apellido: string;
   fecha_nacimiento: string;

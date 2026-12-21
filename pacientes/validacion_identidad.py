@@ -13,6 +13,9 @@ _SOLO_DIGITOS = re.compile(r"^\d+$")
 # Solo letras unicode y espacios entre palabras (sin puntos, guiones, dígitos).
 _NOMBRE_PERMITIDO = re.compile(r"^[^\W\d_]+(?:\s+[^\W\d_]+)*$", re.UNICODE)
 
+# Controles ambientales (``Paciente.es_control_ambiental``): "UCO 4", "BOX 2-B".
+_NOMBRE_CONTROL_PERMITIDO = re.compile(r"^[\w][\w .\-/]*$", re.UNICODE)
+
 # Placeholders frecuentes de carga de prueba / “para salir del paso”.
 # Solo placeholders cortos / obvios. No listar DNI de 7–8 dígitos “bonitos”
 # (pueden ser reales). Los de un solo dígito repetido los atrapa ``len(set)==1``.
@@ -76,6 +79,29 @@ def nombre_o_apellido_valido(value: Any) -> bool:
         if not _SOLO_LETRAS.match(palabra):
             return False
     return True
+
+
+def mensaje_nombre_control_invalido(campo: str = "nombre") -> str:
+    return (
+        f"El {campo} del control ambiental solo admite letras, números, "
+        f"espacios, guiones, puntos y barras (ej. UCO 4)."
+    )
+
+
+def nombre_control_ambiental_valido(value: Any) -> bool:
+    """Nombre/apellido de un control ambiental: letras, dígitos, espacios y ``- . /``.
+
+    Acepta ``UCO 4``, ``BOX``, ``QUIROFANO 2-B``. Rechaza vacío o solo símbolos.
+    """
+    text = _as_text(value)
+    if not text:
+        return False
+    compact = " ".join(text.split())
+    if len(compact) > 100:
+        return False
+    if "_" in compact:
+        return False
+    return bool(_NOMBRE_CONTROL_PERMITIDO.match(compact))
 
 
 def dni_dudoso(value: Any) -> bool:

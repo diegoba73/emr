@@ -47,6 +47,17 @@ class Paciente(models.Model):
     nombre = models.CharField(max_length=100, verbose_name="Nombre", null=True, blank=True)
     apellido = models.CharField(max_length=100, verbose_name="Apellido", null=True, blank=True)
     dni = models.CharField(max_length=20, unique=True, verbose_name="DNI / Documento")
+    es_control_ambiental = models.BooleanField(
+        default=False,
+        db_default=False,
+        db_index=True,
+        verbose_name="Control ambiental",
+        help_text=(
+            "Ficha que no es una persona (p. ej. UCO 4 / BOX) usada para pedir "
+            "cultivos ambientales. Admite números en el nombre y no exige DNI real "
+            "ni fecha de nacimiento."
+        ),
+    )
     fecha_nacimiento = models.DateField(blank=True, null=True, verbose_name="Fecha de Nacimiento")
     sexo = models.CharField(
         max_length=1,

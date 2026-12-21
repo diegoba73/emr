@@ -15,6 +15,7 @@ Reglas de negocio aplicadas:
 """
 import logging
 
+from django.db import transaction
 from django.db.models import Case, IntegerField, Prefetch, Q, When
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
@@ -469,6 +470,11 @@ class PacienteViewSet(viewsets.ModelViewSet):
         else:
             return queryset.none()
 
+        if action in ("convertir_control_ambiental", "update", "partial_update"):
+            # Serializar la edición con la conversión para que un guardado concurrente
+            # no reponga el tipo anterior. Los joins de usuario son opcionales.
+            base_queryset = base_queryset.select_for_update(of=("self",))
+
         if action in ("list", "buscar"):
             base_queryset = base_queryset.defer(
                 "antecedentes_personales",
@@ -543,6 +549,7 @@ class PacienteViewSet(viewsets.ModelViewSet):
                 'Los pacientes no pueden modificar datos demográficos.'
             )
 
+    @transaction.atomic
     def update(self, request, *args, **kwargs):
         self._deny_operativo_solo_lectura()
         self._deny_paciente_mutations()
@@ -554,6 +561,47 @@ class PacienteViewSet(viewsets.ModelViewSet):
         self._deny_paciente_mutations()
         self._deny_si_no_puede_editar_paciente()
         return super().partial_update(request, *args, **kwargs)
+
+    @action(detail=True, methods=["post"], url_path="convertir-control-ambiental")
+    @transaction.atomic
+    def convertir_control_ambiental(self, request, pk=None):
+        """Reclasifica un sitio cargado como persona sin editar la ficha ni sus órdenes."""
+        from auditoria.audit_service import log_event
+
+        if _user_rol(request.user) != "admin" or not request.user.is_active:
+            raise PermissionDenied("Solo el administrador puede convertir una ficha en sitio ambiental.")
+        if (
+            not isinstance(request.data, dict)
+            or set(request.data) != {"confirmar"}
+            or request.data["confirmar"] is not True
+        ):
+            return Response(
+                {"detail": "Confirmá la conversión sin enviar otros cambios."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        paciente = self.get_object()
+        if paciente.es_control_ambiental:
+            return Response({"detail": "La ficha ya es un sitio ambiental."}, status=status.HTTP_409_CONFLICT)
+        if paciente.user_id is not None:
+            return Response(
+                {"detail": "No se puede convertir una ficha vinculada a una cuenta de usuario."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        # No pasar por la edición demográfica: se conservan cobertura, sexo, fecha e historial.
+        paciente.es_control_ambiental = True
+        paciente.modificado_por = request.user
+        paciente.save(update_fields=["es_control_ambiental", "modificado_por", "ultima_actualizacion"])
+        log_event(
+            action="UPDATE",
+            module="pacientes",
+            actor=request.user,
+            entity=paciente,
+            before={"es_control_ambiental": False},
+            after={"es_control_ambiental": True},
+            metadata={"accion": "convertir_control_ambiental"},
+        )
+        return Response(self.get_serializer(paciente).data)
 
     def perform_create(self, serializer):
         self._deny_paciente_mutations()

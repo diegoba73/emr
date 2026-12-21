@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PacienteFormDialog from './PacienteFormDialog';
 import {
+  convertirControlAmbiental,
   createPaciente,
   getCandidatosDuplicadoPaciente,
   updatePaciente,
@@ -10,11 +11,14 @@ import { pacientesService } from '../services/pacientes';
 import type { Paciente } from '../types';
 
 jest.mock('../services/apiService', () => ({
+  convertirControlAmbiental: jest.fn(),
   createPaciente: jest.fn(),
   updatePaciente: jest.fn(),
   getCandidatosDuplicadoPaciente: jest.fn().mockResolvedValue({ bloquea_alta: false, resultados: [] }),
 }));
 jest.mock('../services/pacientes', () => ({ pacientesService: { getById: jest.fn() } }));
+jest.mock('../services/obrasSociales', () => ({ listObrasSociales: async () => [] }));
+jest.mock('./PacienteAfiliacionesEditor', () => () => <div>Afiliaciones de la persona</div>);
 const patient = { id: 8, nombre: 'ANA', apellido: 'TEST', dni: '123', fecha_nacimiento: '1990-01-01' } as Paciente;
 beforeEach(() => {
   jest.resetAllMocks();
@@ -110,4 +114,88 @@ it('no permite guardar una edición si falla la lectura de la ficha completa', a
   await screen.findByRole('alert');
   expect(screen.getByRole('button', { name: 'Guardar Cambios' })).toBeDisabled();
   expect(updatePaciente).not.toHaveBeenCalled();
+});
+
+const etiquetaSitio = 'Agregar Sitio de toma de muestra Ambiental (ej. UCO 4 / BOX)';
+const convertir = 'Convertir en sitio de control ambiental';
+
+function verificarSoloSitio() {
+  expect(screen.getByLabelText(/^Nombre del lugar\s\*$/i)).toBeInTheDocument();
+  expect(screen.getByLabelText('Detalle')).toBeInTheDocument();
+  expect(screen.getByLabelText('Código interno')).toBeInTheDocument();
+  expect(screen.getByLabelText('Observaciones')).toBeInTheDocument();
+  expect(screen.getAllByRole('textbox')).toHaveLength(4);
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/fecha de nacimiento/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/contacto|cobertura|complementarios|antecedentes|afiliaciones|sexo/i)).not.toBeInTheDocument();
+}
+
+it('permite alternar el alta y no envía datos ocultos ni una cobertura vacía', async () => {
+  const saved = { id: 90, nombre: 'UCO 4', apellido: 'BOX', dni: 'AMB-000001', es_control_ambiental: true } as Paciente;
+  (createPaciente as jest.Mock).mockResolvedValue(saved);
+  const onSaved = jest.fn();
+  render(<PacienteFormDialog open mode="create" onSaved={onSaved} onClose={jest.fn()} />);
+  fireEvent.change(screen.getByLabelText('Teléfono'), { target: { value: '123' } });
+  fireEvent.click(screen.getByLabelText(etiquetaSitio));
+  verificarSoloSitio();
+  fireEvent.click(screen.getByLabelText(etiquetaSitio));
+  expect(screen.getByLabelText('Teléfono')).toHaveValue('123');
+  expect(screen.getByText('Cobertura')).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText(etiquetaSitio));
+  fireEvent.change(screen.getByLabelText(/^Nombre del lugar\s\*$/i), { target: { value: 'uco 4' } });
+  fireEvent.change(screen.getByLabelText(/^Detalle$/i), { target: { value: 'box' } });
+  fireEvent.change(screen.getByLabelText('Observaciones'), { target: { value: '  Puerta  ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Crear control ambiental' }));
+  await waitFor(() => expect(createPaciente).toHaveBeenCalled());
+  const payload = (createPaciente as jest.Mock).mock.calls[0][0];
+  expect(payload).toEqual({
+    nombre: 'UCO 4', apellido: 'BOX', es_control_ambiental: true, dni: '', observaciones: 'Puerta',
+  });
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
+});
+
+it('edita un sitio sin exponer datos de persona ni cambiar su tipo o afiliaciones', async () => {
+  const sitio = { ...patient, nombre: 'SALA 1', es_control_ambiental: true, telefono: '123', obra_social: 'TEST' };
+  (pacientesService.getById as jest.Mock).mockResolvedValue(sitio);
+  render(<PacienteFormDialog open mode="edit" paciente={patient} puedeConvertir onSaved={jest.fn()} onClose={jest.fn()} />);
+  await screen.findByDisplayValue('SALA 1');
+  verificarSoloSitio();
+  expect(screen.queryByRole('button', { name: convertir })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Observaciones'), { target: { value: 'Nota' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar Cambios' }));
+  await waitFor(() => expect(updatePaciente).toHaveBeenCalledWith(patient.id, {
+    nombre: 'SALA 1', apellido: 'TEST', dni: '123', observaciones: 'Nota',
+  }));
+});
+
+it('no ofrece convertir sin permiso ni mientras haya cambios pendientes', async () => {
+  (pacientesService.getById as jest.Mock).mockResolvedValue(patient);
+  const props = { paciente: patient, onSaved: jest.fn(), onClose: jest.fn() };
+  const view = render(<PacienteFormDialog open mode="edit" {...props} />);
+  await screen.findByDisplayValue('ANA');
+  expect(screen.queryByRole('button', { name: convertir })).not.toBeInTheDocument();
+  view.rerender(<PacienteFormDialog open mode="edit" puedeConvertir {...props} />);
+  fireEvent.change(screen.getByLabelText('Observaciones'), { target: { value: 'Sin guardar' } });
+  expect(screen.getByRole('button', { name: convertir })).toBeDisabled();
+  expect(convertirControlAmbiental).not.toHaveBeenCalled();
+});
+
+it('convierte solo al confirmar, conserva el formulario al volver y refresca la ficha', async () => {
+  const sitio = { ...patient, es_control_ambiental: true };
+  (pacientesService.getById as jest.Mock).mockResolvedValue(patient);
+  (convertirControlAmbiental as jest.Mock).mockResolvedValue(sitio);
+  const onSaved = jest.fn();
+  const onClose = jest.fn();
+  render(<PacienteFormDialog open mode="edit" paciente={patient} puedeConvertir onSaved={onSaved} onClose={onClose} />);
+  fireEvent.click(await screen.findByRole('button', { name: convertir }));
+  expect(screen.getByText(/se conservarán/i)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
+  expect(screen.getByDisplayValue('ANA')).toBeInTheDocument();
+  expect(convertirControlAmbiental).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: convertir }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar conversión' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(sitio));
+  expect(convertirControlAmbiental).toHaveBeenCalledWith(patient.id);
+  expect(updatePaciente).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledTimes(1);
 });

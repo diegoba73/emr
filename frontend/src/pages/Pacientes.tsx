@@ -31,7 +31,7 @@ import { useData } from '../contexts/DataContext';
 import { Paciente } from '../types';
 import SearchAndFilters from '../components/SearchAndFilters';
 import PacienteFormDialog from '../components/PacienteFormDialog';
-import { canCreatePaciente, canUpdatePacienteDemographics } from '../utils/permissions';
+import { canConvertirControlAmbiental, canCreatePaciente, canUpdatePacienteDemographics } from '../utils/permissions';
 import { apiService } from '../services/api';
 import { formatFechaDisplay } from '../utils/dateFieldFormat';
 import PageHeader from '../components/common/PageHeader';
@@ -195,6 +195,9 @@ const Pacientes: React.FC = () => {
         <Typography variant="caption" color="text.secondary">
           ID: {paciente.id}
         </Typography>
+        {paciente.es_control_ambiental && (
+          <Chip size="small" color="info" variant="outlined" label="Control ambiental" sx={{ ml: 1 }} />
+        )}
       </Box>
     </Box>
   );
@@ -402,6 +405,7 @@ const Pacientes: React.FC = () => {
         open={formOpen}
         mode={formMode}
         paciente={editingPaciente}
+        puedeConvertir={canConvertirControlAmbiental(currentUser)}
         onClose={() => setFormOpen(false)}
         onSaved={handleSaved}
         onUseExisting={(p) => {

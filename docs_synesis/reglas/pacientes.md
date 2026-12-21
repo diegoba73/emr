@@ -24,7 +24,11 @@ Ver `DOC_INVARIANTES.md` (P1–P5). **[RECTOR]**
 | Regla | Etiqueta |
 |-------|----------|
 | DNI único en base de datos. | **[IMPLEMENTADO]** |
-| **Creación API** exige `dni`, `nombre`, `apellido`, `fecha_nacimiento`, `obra_social` (`PacienteSerializer.validate`). | **[IMPLEMENTADO]** C2 (+ OS) |
+| **Creación de personas por API** exige `dni`, `nombre`, `apellido`, `fecha_nacimiento`, `obra_social` (`PacienteSerializer.validate`). | **[IMPLEMENTADO]** C2 (+ OS) |
+| Un sitio ambiental se crea con `es_control_ambiental=true`. En la web solo se muestran nombre del lugar, detalle, código interno y observaciones. Solo el nombre es obligatorio. La API asigna un código `AMB-` correlativo si falta y usa PARTICULAR del catálogo al omitir cobertura. | **[IMPLEMENTADO]** |
+| `es_control_ambiental` es NOT NULL e indexado. Tiene `default=False` en Python y `DEFAULT false` en la BD desde la migración `0017` (`db_default`). Si un backend anterior que no conoce el campo hace un INSERT sin esa columna (mientras se compila la web o tras volver a una imagen previa), la ficha queda como persona (`false`). Los sitios siempre se crean con `true` explícito. Si `0016` y `0017` están pendientes, entre ambas hay un intervalo breve sin default en la BD. Conviene aplicarlas juntas antes de exponer el backend anterior. | **[IMPLEMENTADO]** |
+| En Pacientes y en la ficha 360, solo el rol `admin` activo puede confirmar la conversión de una ficha sin cuenta vinculada. Se conservan identidad, cobertura, datos anteriores y órdenes. Se registra el cambio de tipo en auditoría. La edición común no permite invertirlo. | **[IMPLEMENTADO]** |
+| Un sitio no se vincula automáticamente por DNI ni correo. La fusión entre una persona y un sitio queda bloqueada. | **[IMPLEMENTADO]** |
 | BD aún permite `NULL` en nombre/apellido/fecha (pacientes legacy). | **[DEUDA]** migración NOT NULL / limpieza futura |
 | PATCH parcial no exige completar identidad legacy vacía. | **[IMPLEMENTADO]** C2 |
 | Búsqueda: numérico → DNI; texto → nombre/apellido con prioridad. | **[IMPLEMENTADO]** `buscar` |
