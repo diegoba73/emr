@@ -334,11 +334,10 @@ class PacienteSerializer(serializers.ModelSerializer):
         return self._validar_nombre_o_apellido(value, "apellido")
 
     def validate_es_control_ambiental(self, value):
-        # Solo se define al crear: convertir una persona en control (o al revés)
-        # mezclaría historia clínica con muestras ambientales.
+        # La conversión tiene su propia acción administrativa con auditoría.
         if self.instance is not None and bool(value) != bool(self.instance.es_control_ambiental):
             raise serializers.ValidationError(
-                "No se puede cambiar si la ficha es un control ambiental una vez creada."
+                "La edición de datos no permite cambiar el tipo de ficha."
             )
         return value
 
@@ -371,6 +370,9 @@ class PacienteSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        es_sitio = attrs.get("es_control_ambiental", getattr(self.instance, "es_control_ambiental", False))
+        if es_sitio and attrs.get("user") is not None:
+            raise serializers.ValidationError({"user": "Un sitio ambiental no admite una cuenta de usuario."})
         raw_id = attrs.pop('obra_social_id', serializers.empty)
         raw_code = attrs.pop('obra_social', serializers.empty)
         os_provided = raw_id is not serializers.empty or raw_code is not serializers.empty

@@ -156,6 +156,9 @@ def planificar_fusion(conservar: Paciente, duplicado: Paciente) -> PlanFusion:
     if conservar.pk == duplicado.pk:
         plan.bloqueos.append("Elegí dos fichas distintas.")
         return plan
+    if conservar.es_control_ambiental != duplicado.es_control_ambiental:
+        plan.bloqueos.append("No se puede fusionar una persona con un sitio de control ambiental.")
+        return plan
 
     for rel in relaciones_paciente():
         manager = rel.modelo._base_manager

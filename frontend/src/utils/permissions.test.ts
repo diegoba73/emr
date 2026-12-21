@@ -18,6 +18,7 @@ import {
   canWriteHcEnfermeria,
   canWriteHcKinesiologia,
   canCreatePaciente,
+  canConvertirControlAmbiental,
   canFusionarPacientes,
   canCreateMedico,
   canAccessMedicos,
@@ -76,6 +77,14 @@ describe('canAccessPacientes', () => {
   it('permite staff aunque rol no sea admin', () => {
     expect(canAccessPacientes(user({ rol: 'MEDICO', is_staff: true }))).toBe(true);
   });
+});
+
+it('solo el rol administrador activo puede convertir una ficha en sitio ambiental', () => {
+  expect(canConvertirControlAmbiental(user({ rol: 'ADMIN' }))).toBe(true);
+  expect(canConvertirControlAmbiental(user({ rol: 'ADMIN', is_active: false }))).toBe(false);
+  expect(canConvertirControlAmbiental(user({ rol: 'SECRETARIA_LAB', is_staff: true }))).toBe(false);
+  expect(canConvertirControlAmbiental(user({ rol: 'MEDICO', is_superuser: true }))).toBe(false);
+  expect(canConvertirControlAmbiental(null)).toBe(false);
 });
 
 describe('canFusionarPacientes', () => {
