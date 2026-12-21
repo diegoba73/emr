@@ -1,4 +1,4 @@
-"""Visibilidad clínica de resultados LIMS: quien ve la orden ve los valores."""
+"""Visibilidad de resultados LIMS: fuera del laboratorio, solo lo ya informado."""
 from __future__ import annotations
 
 import uuid
@@ -88,15 +88,52 @@ class TestResultadosClinicosVisibilidad:
     def _url(self):
         return f"/api/lab/solicitudes/{self.sol.pk}/"
 
-    def test_medico_ve_resultados_aunque_no_finalizado(self):
-        self.client.force_authenticate(self.med_user)
+    def _poner_estado(self, estado):
+        SolicitudExamen.objects.filter(pk=self.sol.pk).update(
+            estado=estado, observaciones="Conclusión del laboratorio"
+        )
+
+    @pytest.mark.parametrize("rol", ["medico", "enfermeria", "secretaria", "paciente"])
+    @pytest.mark.parametrize(
+        "estado,visible",
+        [
+            ("EN_PROCESO", False),
+            ("LISTO_PARA_VALIDAR", False),
+            ("INFORMADO_PARCIAL", True),
+            ("FINALIZADO", True),
+        ],
+    )
+    def test_fuera_del_laboratorio_solo_informado(self, rol, estado, visible):
+        user = User.objects.create_user(
+            username=f"ext_{rol}_{self.suf}", email=f"e{rol}{self.suf}@t.invalid",
+            password="x", rol=rol,
+        )
+        if rol == "paciente":
+            Paciente.objects.filter(pk=self.paciente.pk).update(user=user)
+        self._poner_estado(estado)
+        self.client.force_authenticate(user)
         r = self.client.get(self._url())
-        assert r.status_code == status.HTTP_200_OK
+        # La orden y su estado se ven siempre; los valores, solo si se informaron.
+        assert r.status_code == status.HTTP_200_OK, r.content
         body = r.json()
-        assert body["estado"] == "EN_PROCESO"
-        assert len(body["resultados"]) == 1
+        assert body["estado"] == estado
+        assert body["resultados_visibles"] is visible
+        assert ("99.9" in r.content.decode()) is visible
+        assert bool(body["observaciones"]) is visible
+        esperado = status.HTTP_200_OK if visible else status.HTTP_403_FORBIDDEN
+        for accion in ("analisis-longitudinal", "historial-analitos"):
+            assert self.client.get(f"{self._url()}{accion}/").status_code == esperado
+
+    @pytest.mark.parametrize("rol", ["laboratorio", "bioquimico", "secretaria_lab", "admin"])
+    def test_laboratorio_ve_lo_guardado_sin_informar(self, rol):
+        user = User.objects.create_user(
+            username=f"int_{rol}_{self.suf}", email=f"i{rol}{self.suf}@t.invalid",
+            password="x", rol=rol,
+        )
+        self.client.force_authenticate(user)
+        body = self.client.get(self._url()).json()
         assert body["resultados"][0]["valor_obtenido"] == "99.9"
-        assert body.get("resultados_visibles") is True
+        assert body["resultados_visibles"] is True
 
     def test_medico_ve_resultados_si_finalizado(self):
         self.sol.estado = "FINALIZADO"
@@ -140,7 +177,8 @@ class TestResultadosClinicosVisibilidad:
         assert any(row["id"] == self.sol.pk for row in results)
 
     def test_secretaria_institucional_detalle_ve_resultados(self):
-        """Regla vigente (b695c8a): quien puede ver la orden ve sus resultados, incluida secretaría."""
+        """Secretaría institucional lee los valores ya informados."""
+        self._poner_estado("FINALIZADO")
         self.client.force_authenticate(self.sec_inst)
         r = self.client.get(self._url())
         assert r.status_code == status.HTTP_200_OK
@@ -159,6 +197,7 @@ class TestResultadosClinicosVisibilidad:
 
     def test_secretaria_institucional_lee_analisis_longitudinal(self):
         """Misma regla que el detalle: lectura clínica habilitada (usuario_puede_ver_resultados_lims)."""
+        self._poner_estado("FINALIZADO")
         self.client.force_authenticate(self.sec_inst)
         r = self.client.get(f"/api/lab/solicitudes/{self.sol.pk}/analisis-longitudinal/")
         assert r.status_code == status.HTTP_200_OK

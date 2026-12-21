@@ -37,7 +37,7 @@
 5. **Médico/secretaría:** no `POST /lab/solicitudes/`, no `agregar-examenes`, no micro create/batch. Lab/bio/admin: create granular con anti-dup; **agregar/quitar** en cualquier estado no terminal (`PENDIENTE`…`LISTO_PARA_VALIDAR`).
 6. **Calculados multi-material (p. ej. clearance):** en la orden de orina/clearance se incluyen insumos de suero necesarios (`CREATI`) para cargar a mano, calcular e **informar** juntos.
 7. **Activación:** desplegar BE + FE juntos; no hay flush secuencial médico como fallback.
-8. **Estados generales UI:** Pendiente | En proceso (`EN_PROCESO`+`LISTO_PARA_VALIDAR`) | Informe parcial | Finalizado. Micro: FINAL prevalece sobre preliminar.
+8. **Estados generales UI:** Pendiente | En proceso (`EN_PROCESO`+`LISTO_PARA_VALIDAR`) | Informe parcial | Finalizado. Micro: FINAL prevalece sobre preliminar. **Listados (Órdenes LIMS / Solicitudes):** chip, filtro y contadores de micro usan `estadoLabEquivalenteMicro` (`limsPendientesUnificados.ts`): `RECIBIDO`…`ANTIBIOGRAMA` = En proceso, o Informe parcial si hay preliminar emitido sin final; `LISTO_PARA_VALIDAR` se muestra como tal y el filtro «En proceso» también lo incluye, pero «Listo para validar» no trae los que siguen en proceso.
 
 ### Ambulatorio unificado (SANGRE + ORINA + MATERIA_FECAL) [VIGENTE]
 

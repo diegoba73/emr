@@ -16,6 +16,7 @@ import {
   canDownloadInformeClinicoPdf,
   canDownloadInformeMicroPdf,
   canOpenDetalleOrdenLab,
+  MSG_RESULTADOS_SIN_INFORMAR,
   pathDetalleEstudioMicro,
   pathDetalleOrdenLab,
 } from '../../utils/limsAccess';
@@ -311,7 +312,9 @@ const InternacionLaboratorioPanel: React.FC<InternacionLaboratorioPanelProps> = 
                         />
                       ) : (
                         <Typography variant="body2" color="text.secondary">
-                          Sin resultados cargados todavía.
+                          {lab.resultados_visibles === false
+                            ? MSG_RESULTADOS_SIN_INFORMAR
+                            : 'Sin resultados cargados todavía.'}
                         </Typography>
                       )}
                     </Box>

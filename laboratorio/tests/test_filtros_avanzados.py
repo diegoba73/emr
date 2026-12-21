@@ -123,6 +123,21 @@ class TestCohortesFiltros(TestCase):
         self.assertIn("spreadsheetml", r2["Content-Type"])
         self.assertGreater(len(r2.content), 100)
 
+    def test_medico_no_recibe_ordenes_sin_informar(self):
+        admin = User.objects.create_user(username="adm_fa", password="x", rol="admin")
+        for user, pacientes in ((self.med, 0), (admin, 1)):
+            client = APIClient()
+            client.force_authenticate(user=user)
+            r = client.post(
+                "/api/lab/filtros-avanzados/preview/",
+                {"codigos": ["CREATI"], "modo": "all"},
+                format="json",
+            )
+            self.assertEqual(r.data["pacientes"], pacientes)
+        ids = {self.p_none.id}
+        self.assertEqual(filas_ancho(["CREATI"], ids, solo_informados=True), [])
+        self.assertEqual(len(filas_ancho(["CREATI"], ids)), 1)
+
     def test_laboratorio_tecnico_no_accede_filtros(self):
         client = APIClient()
         client.force_authenticate(user=self.lab)

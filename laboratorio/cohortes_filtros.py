@@ -12,6 +12,9 @@ Excel: una fila por orden que cumpla los códigos de filtro de fila
 (todos los seleccionados en modo all; los obligatorios en modo any;
 cualquiera de los códigos si any sin obligatorios). Columnas = todos los
 códigos seleccionados (vacío si esa orden no tiene el examen).
+
+``solo_informados``: fuera del laboratorio solo cuentan órdenes ya informadas
+(parcial o definitivo).
 """
 from __future__ import annotations
 
@@ -22,6 +25,7 @@ from typing import Any, Iterable, Literal
 from django.db.models import Count
 from django.utils import timezone
 
+from api.permissions import ESTADOS_RESULTADOS_INFORMADOS
 from laboratorio.models import ResultadoExamen, TipoExamen
 
 ModoFiltro = Literal["all", "any"]
@@ -67,10 +71,14 @@ def resolver_examenes(codigos: list[str]) -> list[dict[str, Any]]:
     ]
 
 
-def _qs_con_valor(codigos: list[str], *, desde: date | None, hasta: date | None):
+def _qs_con_valor(
+    codigos: list[str], *, desde: date | None, hasta: date | None, solo_informados: bool = False
+):
     qs = ResultadoExamen.objects.exclude(valor_obtenido="").filter(
         tipo_examen__codigo__in=codigos
     )
+    if solo_informados:
+        qs = qs.filter(solicitud__estado__in=ESTADOS_RESULTADOS_INFORMADOS)
     if desde is not None:
         qs = qs.filter(solicitud__fecha_solicitud__date__gte=desde)
     if hasta is not None:
@@ -78,11 +86,13 @@ def _qs_con_valor(codigos: list[str], *, desde: date | None, hasta: date | None)
     return qs
 
 
-def _ids_con_todos(codigos: list[str], *, desde: date | None, hasta: date | None) -> set[int]:
+def _ids_con_todos(
+    codigos: list[str], *, desde: date | None, hasta: date | None, solo_informados: bool = False
+) -> set[int]:
     if not codigos:
         return set()
     cov = (
-        _qs_con_valor(codigos, desde=desde, hasta=hasta)
+        _qs_con_valor(codigos, desde=desde, hasta=hasta, solo_informados=solo_informados)
         .values("solicitud__paciente_id")
         .annotate(n_codigos=Count("tipo_examen__codigo", distinct=True))
         .filter(n_codigos__gte=len(codigos))
@@ -90,11 +100,13 @@ def _ids_con_todos(codigos: list[str], *, desde: date | None, hasta: date | None
     return {row["solicitud__paciente_id"] for row in cov}
 
 
-def _ids_con_alguno(codigos: list[str], *, desde: date | None, hasta: date | None) -> set[int]:
+def _ids_con_alguno(
+    codigos: list[str], *, desde: date | None, hasta: date | None, solo_informados: bool = False
+) -> set[int]:
     if not codigos:
         return set()
     return set(
-        _qs_con_valor(codigos, desde=desde, hasta=hasta)
+        _qs_con_valor(codigos, desde=desde, hasta=hasta, solo_informados=solo_informados)
         .values_list("solicitud__paciente_id", flat=True)
         .distinct()
     )
@@ -107,20 +119,21 @@ def paciente_ids_por_filtro(
     obligatorios: Iterable[str] | None = None,
     desde: date | None = None,
     hasta: date | None = None,
+    solo_informados: bool = False,
 ) -> set[int]:
     codigos = _norm_codigos(codigos)
     if not codigos:
         return set()
 
     if modo == "all":
-        return _ids_con_todos(codigos, desde=desde, hasta=hasta)
+        return _ids_con_todos(codigos, desde=desde, hasta=hasta, solo_informados=solo_informados)
 
     # Algunos: solo los obligatorios definen la cohorte; el resto es solo columna.
     req = _norm_codigos(obligatorios or [])
     req = [c for c in req if c in set(codigos)]
     if req:
-        return _ids_con_todos(req, desde=desde, hasta=hasta)
-    return _ids_con_alguno(codigos, desde=desde, hasta=hasta)
+        return _ids_con_todos(req, desde=desde, hasta=hasta, solo_informados=solo_informados)
+    return _ids_con_alguno(codigos, desde=desde, hasta=hasta, solo_informados=solo_informados)
 
 
 def resumen_filtro(
@@ -130,12 +143,14 @@ def resumen_filtro(
     obligatorios: Iterable[str] | None = None,
     desde: date | None = None,
     hasta: date | None = None,
+    solo_informados: bool = False,
 ) -> dict[str, Any]:
     codigos = _norm_codigos(codigos)
     obl = _norm_codigos(obligatorios or [])
     obl = [c for c in obl if c in set(codigos)]
     ids = paciente_ids_por_filtro(
-        codigos, modo=modo, obligatorios=obl, desde=desde, hasta=hasta
+        codigos, modo=modo, obligatorios=obl, desde=desde, hasta=hasta,
+        solo_informados=solo_informados,
     )
     examenes = resolver_examenes(codigos)
     for e in examenes:
@@ -159,6 +174,7 @@ def filas_ancho(
     requeridos: Iterable[str] | None = None,
     desde: date | None = None,
     hasta: date | None = None,
+    solo_informados: bool = False,
 ) -> list[dict[str, Any]]:
     """
     Filas para Excel/JSON: una por solicitud del paciente.
@@ -184,6 +200,8 @@ def filas_ancho(
         .select_related("solicitud", "solicitud__paciente", "tipo_examen")
         .order_by("solicitud__paciente_id", "solicitud_id", "tipo_examen__codigo")
     )
+    if solo_informados:
+        qs = qs.filter(solicitud__estado__in=ESTADOS_RESULTADOS_INFORMADOS)
     if desde is not None:
         qs = qs.filter(solicitud__fecha_solicitud__date__gte=desde)
     if hasta is not None:

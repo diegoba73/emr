@@ -152,9 +152,13 @@ class InternacionClinicalService:
         }
 
     @staticmethod
-    def construir_contexto_revista(internacion) -> dict:
-        """Insumos de revista de sala: evoluciones SOAP, labs y estudios del episodio."""
+    def construir_contexto_revista(internacion, *, user=None) -> dict:
+        """Insumos de revista de sala: evoluciones SOAP, labs y estudios del episodio.
+
+        Los valores de laboratorio dependen de ``user``; sin usuario no se incluyen.
+        """
         from django.db.models import Q
+        from api.permissions import usuario_puede_ver_resultados_lims
         from estudios.models import EstudioComplementario
         from laboratorio.models import SolicitudExamen
         from laboratorio.models_microbiologia import EstudioMicrobiologia
@@ -235,8 +239,9 @@ class InternacionClinicalService:
             fecha_local = timezone.localtime(fecha).date() if fecha else None
             examenes = list(sol.tipos_examen.values_list('nombre', flat=True))
             paneles = list(sol.paneles.values_list('nombre', flat=True))
+            visibles = usuario_puede_ver_resultados_lims(user, sol)
             resultados = []
-            for res in sol.resultados.all():
+            for res in sol.resultados.all() if visibles else ():
                 if not (res.valor_obtenido or '').strip():
                     continue
                 resultados.append(resultado_resumen_informe(res))
@@ -256,7 +261,9 @@ class InternacionClinicalService:
                 'es_de_hoy': (
                     (fecha_prog == hoy) if fecha_prog is not None else (fecha_local == hoy)
                 ),
-                'tiene_resultados': sol.estado in estados_con_resultado or bool(resultados),
+                'tiene_resultados': visibles
+                and (sol.estado in estados_con_resultado or bool(resultados)),
+                'resultados_visibles': visibles,
                 'examenes': examenes,
                 'paneles': paneles,
                 'tipos_examen': list(sol.tipos_examen.values_list('id', flat=True)),

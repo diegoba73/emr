@@ -103,3 +103,32 @@ class TestMedicoLeeMicroSinSolicitud(TestCase):
         self.assertEqual(len(self._ids("siembras")), 1)
         self.assertEqual(len(self._ids("aislados")), 1)
         self.assertEqual(self._ids("informes"), [self.informe.pk])
+
+    def _estado_estudio(self, estado, *, tipo, estado_informe):
+        EstudioMicrobiologia.objects.filter(pk=self.estudio.pk).update(
+            estado=estado, examen_orina={"tira": {"leucocitos": "+++"}}
+        )
+        InformeMicrobiologia.objects.filter(pk=self.informe.pk).update(
+            tipo=tipo, estado=estado_informe
+        )
+
+    def test_medico_no_ve_lo_cargado_sin_informar(self):
+        """Estudio visible, pero sin siembras, lecturas, aislados ni informe."""
+        for tipo, estado_informe in (("PRELIMINAR", "BORRADOR"), ("FINAL", "EMITIDO")):
+            with self.subTest(tipo=tipo):
+                self._estado_estudio("LISTO_PARA_VALIDAR", tipo=tipo, estado_informe=estado_informe)
+                self.client.force_authenticate(self.med_user)
+                for recurso in ("siembras", "lecturas", "aislados", "informes"):
+                    self.assertEqual(self._ids(recurso), [])
+                r = self.client.get(f"{BASE}/estudios/{self.estudio.pk}/")
+                self.assertEqual(r.status_code, status.HTTP_200_OK)
+                self.assertIs(r.json()["resultados_visibles"], False)
+                self.assertNotIn("+++", r.content.decode())
+
+    def test_medico_ve_con_preliminar_emitido(self):
+        self._estado_estudio("LECTURA_PRELIMINAR", tipo="PRELIMINAR", estado_informe="EMITIDO")
+        self.client.force_authenticate(self.med_user)
+        self.assertEqual(len(self._ids("aislados")), 1)
+        self.assertEqual(self._ids("informes"), [self.informe.pk])
+        r = self.client.get(f"{BASE}/estudios/{self.estudio.pk}/")
+        self.assertIs(r.json()["resultados_visibles"], True)

@@ -327,6 +327,19 @@ export function canDarAltaInternacion(user: User | null | undefined): boolean {
   return normalizeRol(user) === 'medico';
 }
 
+/** Alta de gestión (administrativa, obra social): secretarías y admin. Requiere escritura de sede. */
+export function canRegistrarAltaGestion(user: User | null | undefined): boolean {
+  if (!user) return false;
+  if (user.is_superuser || normalizeRol(user) === 'admin') return true;
+  if (!userHasCapacidad(user, 'internacion_escritura')) return false;
+  return isSecretariaEmrRole(normalizeRol(user));
+}
+
+/** Corregir o anular un alta de gestión ya registrada: solo admin. */
+export function canCorregirAltaGestion(user: User | null | undefined): boolean {
+  return Boolean(user && (user.is_superuser || normalizeRol(user) === 'admin'));
+}
+
 /** Hojas médicas de internación (indicaciones, medicación, ingreso, SOAP). */
 export function canWriteHcMedico(user: User | null | undefined): boolean {
   if (!user) return false;

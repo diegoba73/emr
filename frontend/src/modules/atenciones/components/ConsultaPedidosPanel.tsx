@@ -52,6 +52,7 @@ import { useData } from '../../../contexts/DataContext';
 import {
   canDownloadInformeClinicoPdf,
   canDownloadInformeMicroPdf,
+  MSG_RESULTADOS_SIN_INFORMAR,
 } from '../../../utils/limsAccess';
 import { formatLimsPdfDownloadError } from '../../../utils/limsDownload';
 import { formatFechaHoraDisplay } from '../../../utils/dateFieldFormat';
@@ -809,7 +810,9 @@ const ConsultaPedidosPanel: React.FC<ConsultaPedidosPanelProps> = ({
                   />
                 ) : (
                   <Typography variant="body2" color="text.secondary">
-                    Resultados pendientes.
+                    {sol.resultados_visibles === false
+                      ? MSG_RESULTADOS_SIN_INFORMAR
+                      : 'Resultados pendientes.'}
                   </Typography>
                 )}
               </Box>

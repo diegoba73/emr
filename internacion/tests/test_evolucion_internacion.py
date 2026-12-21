@@ -260,6 +260,15 @@ class EvolucionInternacionTestCase(APITestCase):
         )
         self.assertIn('orden_grupos_informe', lab)
         self.assertIn('paneles_resumen', lab)
+        self.assertTrue(lab['resultados_visibles'])
+        # Cargado sin informar: el médico ve la orden, no los valores.
+        SolicitudExamen.objects.filter(pk=solicitud.pk).update(estado='LISTO_PARA_VALIDAR')
+        sin_informar = {
+            item['id']: item for item in self.client.get(url).data['laboratorio']
+        }[solicitud.pk]
+        self.assertEqual(sin_informar['resultados'], [])
+        self.assertFalse(sin_informar['tiene_resultados'])
+        self.assertFalse(sin_informar['resultados_visibles'])
         self.assertIn('tipos_examen', lab)
         self.assertEqual(len(lab['resultados']), 1)
         self.assertEqual(lab['resultados'][0]['tipo_examen'], tipo_examen.id)

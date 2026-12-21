@@ -605,7 +605,7 @@ class InternacionViewSet(viewsets.ModelViewSet):
             'tipo_dieta',
             'atencion_origen',
         ).get(pk=internacion.pk)
-        return Response(InternacionClinicalService.construir_contexto_revista(internacion))
+        return Response(InternacionClinicalService.construir_contexto_revista(internacion, user=request.user))
 
     @action(detail=True, methods=['post'], url_path='iniciar-evolucion')
     def iniciar_evolucion(self, request, pk=None):

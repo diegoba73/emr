@@ -2,7 +2,7 @@
  * Servicio para gestión de infraestructura de internación (Sectores y Camas)
  */
 import { api } from './apiService';
-import { fetchAllItems } from './pagination';
+import { fetchAllItems, toPageResult, type PageResult } from './pagination';
 import { Sector, Cama, InternacionCama, TipoDieta } from '../types';
 
 // Tipo para respuestas paginadas de la API
@@ -264,6 +264,7 @@ export interface RevistaLabItem {
   fecha_programada_toma?: string | null;
   es_de_hoy: boolean;
   tiene_resultados: boolean;
+  resultados_visibles?: boolean;
   examenes: string[];
   paneles: string[];
   tipos_examen?: number[];
@@ -382,3 +383,66 @@ export async function deleteHcResource(internacionId: number, resource: string, 
   await api.delete(internacionHc(internacionId, `${resource.replace(/\/$/, '')}/${id}`));
 }
 
+
+// ============================================================================
+// ALTA DE GESTIÓN (administrativa, la otorga la obra social)
+// ============================================================================
+
+export type EstadoGestion = 'INTERNADO' | 'EN_TRAMITE' | 'DE_ALTA' | 'ANTERIOR';
+
+export interface GestionAltaItem {
+  id: number;
+  numero_internacion: string | null;
+  paciente: number;
+  paciente_nombre: string;
+  paciente_dni: string | null;
+  obra_social: string | null;
+  numero_afiliado: string | null;
+  cama_nombre: string;
+  sector_nombre: string;
+  fecha_ingreso: string;
+  /** Cuándo dejó la cama. */
+  fecha_alta: string | null;
+  /** YYYY-MM-DD */
+  fecha_alta_gestion: string | null;
+  alta_gestion_observacion: string;
+  alta_gestion_registrada_en: string | null;
+  registrada_por_nombre: string | null;
+  estado_gestion: EstadoGestion;
+  estado_gestion_display: string;
+  dias_tramite: number | null;
+}
+
+export interface GestionAltaPage extends PageResult<GestionAltaItem> {
+  resumen: Partial<Record<EstadoGestion, number>>;
+}
+
+export const getGestionAltas = async (params: {
+  estado?: EstadoGestion;
+  search?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<GestionAltaPage> => {
+  const response = await api.get('/internacion/gestion-altas/', { params });
+  const resumen = (response.data as { resumen?: GestionAltaPage['resumen'] })?.resumen ?? {};
+  return { ...toPageResult<GestionAltaItem>(response.data), resumen };
+};
+
+const altaGestionUrl = (id: number) => `/internacion/gestion-altas/${id}/alta-gestion/`;
+
+export interface AltaGestionInput {
+  fecha_alta_gestion: string;
+  observacion: string;
+}
+
+export const registrarAltaGestion = async (id: number, data: AltaGestionInput): Promise<void> => {
+  await api.post(altaGestionUrl(id), data);
+};
+
+export const corregirAltaGestion = async (id: number, data: AltaGestionInput): Promise<void> => {
+  await api.patch(altaGestionUrl(id), data);
+};
+
+export const anularAltaGestion = async (id: number): Promise<void> => {
+  await api.delete(altaGestionUrl(id));
+};

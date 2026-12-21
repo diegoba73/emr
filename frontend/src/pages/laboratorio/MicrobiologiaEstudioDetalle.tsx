@@ -31,6 +31,7 @@ import {
   canEnviarInformeMicro,
   canMarcarMicroEstudioInformado,
   canOperateInformeMicro,
+  MSG_RESULTADOS_SIN_INFORMAR,
   canOperateMicrobiologia,
   canOperateMicroEstudioTecnico,
   canValidarInformeMicro,
@@ -513,6 +514,12 @@ const MicrobiologiaEstudioDetalle: React.FC = () => {
           {canOpInforme
             ? ' En Informes podés crear el informe final («No se obtuvo desarrollo bacteriano»).'
             : ' El bioquímico puede emitir el informe final en la pestaña Informes.'}
+        </Alert>
+      )}
+
+      {estudio.resultados_visibles === false && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {MSG_RESULTADOS_SIN_INFORMAR}
         </Alert>
       )}
 

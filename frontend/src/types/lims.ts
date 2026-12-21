@@ -520,6 +520,8 @@ export interface MedioCultivo {
 
 export interface EstudioMicrobiologia {
   id: number;
+  /** false: el laboratorio aún no informó (fuera del laboratorio no llegan valores). */
+  resultados_visibles?: boolean;
   numero?: string | null;
   solicitud?: number | null;
   solicitud_numero?: string | null;

@@ -189,6 +189,20 @@ const OrdenLimsDetalle: React.FC = () => {
     loadAll();
   }, [loadAll]);
 
+  // Tubos recibidos desde otra ventana: actualizarlos sin recargar la página.
+  const ordenIdActual = orden?.id;
+  const ordenNumeroActual = orden?.numero;
+  useEffect(() => {
+    if (ordenIdActual == null) return undefined;
+    const alVolver = () => {
+      listMuestrasPorSolicitud(ordenIdActual, ordenNumeroActual ?? undefined)
+        .then(setMuestras)
+        .catch(() => undefined);
+    };
+    window.addEventListener('focus', alVolver);
+    return () => window.removeEventListener('focus', alVolver);
+  }, [ordenIdActual, ordenNumeroActual]);
+
   const handleDownloadPdf = async () => {
     if (!orden) return;
     setDownloadingPdf(true);
@@ -1000,6 +1014,7 @@ const OrdenLimsDetalle: React.FC = () => {
             orden={orden}
             muestras={muestras}
             canOperate={canOp}
+            usuarioId={currentUser?.id}
             permitirEdicion={(enProceso || informadoParcial) && !finalizada}
             mostrarValidar={listaParaValidar && canValidar}
             guardarSlot={guardarSlot}

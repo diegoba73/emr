@@ -13,10 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import { alpha, type SxProps, type Theme } from '@mui/material/styles';
-import {
-  estadoEstudioMicroColor,
-  labelEstadoEstudioMicro,
-} from '../../utils/limsEstadosMicro';
+import { estadoOrdenColor, labelEstadoOrdenLims } from '../../utils/limsEstadosOrden';
 import { limsActionBtnSoftSx, limsActionBtnSx } from '../../utils/limsActionButtonSx';
 import type { PendientePedidoRow } from '../../utils/limsPendientesUnificados';
 import OrigenProcedenciaCellView from './OrigenProcedenciaCell';
@@ -115,6 +112,8 @@ const tablaSx = (compacto: boolean): SxProps<Theme> => ({
   minWidth: 860,
   '& .MuiTableCell-root': { borderBottomColor: 'divider' },
   '& tbody .MuiTableCell-root': { py: compacto ? 0.5 : 1.25, verticalAlign: 'top' },
+  // El estado se centra en la fila, alineado con el botón de acciones.
+  '& tbody td.celda-estado': { verticalAlign: 'middle' },
   // Reservar lugar a las acciones fijas sin que tapen la cobertura en tablet.
   '@media (min-width: 860px) and (max-width: 939.95px)': {
     minWidth: 0,
@@ -372,8 +371,8 @@ const OrdenesLimsTabla: React.FC<OrdenesLimsTablaProps> = ({
                     {r.tipo === 'MICROBIOLOGIA' ? (
                       <Chip
                         size="small"
-                        label={labelEstadoEstudioMicro(r.estado)}
-                        color={estadoEstudioMicroColor(r.estado)}
+                        label={labelEstadoOrdenLims(r.estado_lab)}
+                        color={estadoOrdenColor(r.estado_lab)}
                       />
                     ) : (
                       <EstadoOrdenLimsChip

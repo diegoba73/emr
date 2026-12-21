@@ -669,6 +669,7 @@ export interface ConsultaSolicitudLabResumen {
   paneles_resumen?: ConsultaPanelLabResumen[];
   orden_grupos_informe?: string[];
   resultados: ConsultaResultadoLabResumen[];
+  resultados_visibles?: boolean;
 }
 
 export interface ConsultaEstudioMicroResumen {

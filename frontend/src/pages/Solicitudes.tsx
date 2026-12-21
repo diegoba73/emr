@@ -45,6 +45,7 @@ import {
 import { withNavBack } from '../utils/navBack';
 import {
   estadosMicroDesdeFiltroLab,
+  microCoincideFiltroLab,
   mapLabToPendiente,
   mapMicroToPendiente,
   sortPedidosPorNumero,
@@ -198,14 +199,14 @@ const Solicitudes: React.FC = () => {
 
     if (gen !== loadGen.current) return;
 
-    let microFiltrados = micros;
+    let microFiltrados = micros.filter((e) => microCoincideFiltroLab(e, filtroEstado));
     if (modoBusqueda && !hayBusquedaTexto && !filtroEstado) {
       // Cola abiertas: excluir cerrados/cancelados en micro.
-      microFiltrados = micros.filter(
+      microFiltrados = microFiltrados.filter(
         (e) => !['VALIDADO', 'INFORMADO', 'CANCELADO'].includes(e.estado)
       );
     } else if (!modoBusqueda) {
-      microFiltrados = micros.filter(
+      microFiltrados = microFiltrados.filter(
         (e) => fechaLocalIso(e.fecha_inicio || e.created_at) === fechaApi
       );
     }
@@ -255,7 +256,7 @@ const Solicitudes: React.FC = () => {
     for (const r of rows) {
       if (r.tipo === 'MICROBIOLOGIA') micro += 1;
       else lab += 1;
-      if (counts[r.estado] !== undefined) counts[r.estado] += 1;
+      if (counts[r.estado_lab] !== undefined) counts[r.estado_lab] += 1;
     }
     return { counts, lab, micro };
   }, [rows]);

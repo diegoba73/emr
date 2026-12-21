@@ -70,6 +70,7 @@ import { formatFechaDisplay, formatFechaHoraDisplay } from '../utils/dateFieldFo
 import {
   canDownloadInformeClinicoPdf,
   canDownloadInformeMicroPdf,
+  MSG_RESULTADOS_SIN_INFORMAR,
   pathDetalleEstudioMicro,
 } from '../utils/limsAccess';
 import { pacienteFichaAnalisisPath, withNavBack } from '../utils/navBack';
@@ -1308,7 +1309,7 @@ const PatientIntegratedView: React.FC<PatientIntegratedViewProps> = ({
                     </Box>
                   ) : selectedAnalisis.resultados_visibles === false ? (
                     <Alert severity="info">
-                      No hay resultados visibles para esta orden.
+                      {MSG_RESULTADOS_SIN_INFORMAR}
                     </Alert>
                   ) : resultadosDetallados.length > 0 ? (
                     <ResultadosOrdenLista

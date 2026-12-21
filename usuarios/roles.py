@@ -136,6 +136,12 @@ ROLES_INTERNACION_ALTA = frozenset({
     'medico',
 })
 
+# Alta de gestión (administrativa, la otorga la obra social): secretarías y admin.
+ROLES_INTERNACION_ALTA_GESTION = frozenset({
+    'admin',
+    *ROLES_SECRETARIA_EMR,
+})
+
 # Estadísticas LIMS (volúmenes / % por período).
 ROLES_ESTADISTICAS_LIMS = frozenset({
     'admin',

@@ -865,6 +865,8 @@ class SolicitudExamenSerializer(serializers.ModelSerializer):
             if not usuario_puede_ver_resultados_lims(user, instance):
                 data['resultados'] = []
                 data['resultados_visibles'] = False
+                # Ahí se escribe la conclusión del laboratorio, aún sin informar.
+                data['observaciones'] = ''
             else:
                 data['resultados_visibles'] = True
         else:

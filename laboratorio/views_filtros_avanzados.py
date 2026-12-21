@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from api.permissions import get_normalized_role
+from api.permissions import get_normalized_role, usuario_ve_resultados_sin_informar
 from laboratorio.cohortes_filtros import (
     escribir_xlsx_bytes,
     filas_ancho,
@@ -105,6 +105,7 @@ class FiltrosAvanzadosPreviewView(APIView):
             obligatorios=obligatorios if modo == "any" else None,
             desde=desde,
             hasta=hasta,
+            solo_informados=not usuario_ve_resultados_sin_informar(request.user),
         )
         return Response(data, status=status.HTTP_200_OK)
 
@@ -129,8 +130,10 @@ class FiltrosAvanzadosExcelView(APIView):
             )
 
         obl = obligatorios if modo == "any" else []
+        solo_informados = not usuario_ve_resultados_sin_informar(request.user)
         ids = paciente_ids_por_filtro(
-            codigos, modo=modo, obligatorios=obl, desde=desde, hasta=hasta
+            codigos, modo=modo, obligatorios=obl, desde=desde, hasta=hasta,
+            solo_informados=solo_informados,
         )
         # Filas: en Todos exige todos los códigos en la orden; en Algunos con
         # obligatorios exige solo esos (el resto rellena columna si está).
@@ -141,7 +144,8 @@ class FiltrosAvanzadosExcelView(APIView):
         else:
             req_fila = []
         rows = filas_ancho(
-            codigos, ids, requeridos=req_fila, desde=desde, hasta=hasta
+            codigos, ids, requeridos=req_fila, desde=desde, hasta=hasta,
+            solo_informados=solo_informados,
         )
         if modo == "all":
             modo_txt = "Todos"
