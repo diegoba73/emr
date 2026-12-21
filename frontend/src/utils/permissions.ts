@@ -100,6 +100,11 @@ export function canFusionarPacientes(user: User | null | undefined): boolean {
   return rol === 'admin' || rol === 'secretaria_lab';
 }
 
+/** Reclasificar una ficha existente es una acción exclusiva del rol administrador. */
+export function canConvertirControlAmbiental(user: User | null | undefined): boolean {
+  return !!user && user.is_active !== false && normalizeRol(user) === 'admin';
+}
+
 /** Alta de paciente: admin, secretaría / secretaría lab y médico. */
 export function canCreatePaciente(user: User | null | undefined): boolean {
   if (!user) return false;

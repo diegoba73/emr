@@ -17,7 +17,7 @@ import {
   TipoExamen,
   Atencion,
 } from '../types';
-import { apiClient as api, API_BASE_URL } from './apiClient';
+import { apiClient as api } from './apiClient';
 import { getSafeApiErrorMessage } from '../utils/apiError';
 import { fetchAllItems, toApiRelativeUrl } from './pagination';
 
@@ -80,6 +80,11 @@ export const updatePaciente = async (id: number, pacienteData: Partial<Paciente>
   } catch (error) {
     throw error;
   }
+};
+
+export const convertirControlAmbiental = async (id: number): Promise<Paciente> => {
+  const { data } = await api.post<Paciente>(`/pacientes/${id}/convertir-control-ambiental/`, { confirmar: true });
+  return data;
 };
 
 export const deletePaciente = async (id: number): Promise<void> => {

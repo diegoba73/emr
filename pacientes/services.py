@@ -29,6 +29,9 @@ def ensure_paciente_linked_to_user(user) -> Optional[Paciente]:
     def link_paciente(p: Paciente) -> Optional[Paciente]:
         with transaction.atomic():
             locked = Paciente.objects.select_for_update().get(pk=p.pk)
+            # La ficha pudo convertirse en sitio entre la búsqueda y el bloqueo.
+            if locked.es_control_ambiental:
+                return None
             if locked.user_id is not None and locked.user_id != user.id:
                 logger.warning(
                     "Paciente %s ya vinculado a otro usuario; no se reasigna",
@@ -44,9 +47,11 @@ def ensure_paciente_linked_to_user(user) -> Optional[Paciente]:
         user.__dict__.pop("paciente", None)
         return Paciente.objects.get(user=user)
 
+    # Un sitio convertido puede conservar correo y código numérico históricos.
+    candidatos = Paciente.objects.filter(user__isnull=True, es_control_ambiental=False)
     email = (getattr(user, "email", None) or "").strip()
     if email:
-        qs = Paciente.objects.filter(user__isnull=True, email__iexact=email)
+        qs = candidatos.filter(email__iexact=email)
         n = qs.count()
         if n == 1:
             p = qs.first()
@@ -62,7 +67,7 @@ def ensure_paciente_linked_to_user(user) -> Optional[Paciente]:
     uname = (getattr(user, "username", None) or "").strip()
     if uname and uname.isdigit():
         p = (
-            Paciente.objects.filter(dni=uname, user__isnull=True)
+            candidatos.filter(dni=uname)
             .order_by("id")
             .first()
         )

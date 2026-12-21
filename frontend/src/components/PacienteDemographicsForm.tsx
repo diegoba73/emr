@@ -119,131 +119,140 @@ const PacienteDemographicsForm: React.FC<PacienteDemographicsFormProps> = ({
         }
         sx={{ flex: '1 1 150px' }}
       />
-      <TextField
-        label="Fecha de Nacimiento"
-        required={requireBirthDate}
-        helperText={requireBirthDate ? 'Obligatoria para crear el paciente' : undefined}
-        type="date"
-        value={values.fecha_nacimiento}
-        onChange={(e) => onChange({ fecha_nacimiento: e.target.value })}
-        InputLabelProps={{ shrink: true }}
-        sx={{ flex: '1 1 180px' }}
-      />
-      <TextField
-        select
-        label="Sexo"
-        value={values.sexo}
-        onChange={(e) => onChange({ sexo: e.target.value as 'M' | 'F' | 'O' | '' })}
-        sx={{ flex: '1 1 150px' }}
-      >
-        <MenuItem value="">Seleccionar</MenuItem>
-        <MenuItem value="M">Masculino</MenuItem>
-        <MenuItem value="F">Femenino</MenuItem>
-        <MenuItem value="O">Otro</MenuItem>
-      </TextField>
-    </FormSection>
-
-    <FormSection titulo="Contacto">
-      <TextField
-        label="Teléfono"
-        value={values.telefono}
-        onChange={(e) => onChange({ telefono: e.target.value })}
-        sx={{ flex: '1 1 180px' }}
-      />
-      <TextField
-        label="Email"
-        type="email"
-        value={values.email}
-        onChange={(e) => onChange({ email: e.target.value })}
-        sx={{ flex: '1 1 260px' }}
-      />
-      <TextField
-        label="Dirección"
-        value={values.direccion}
-        onChange={(e) => onChange({ direccion: e.target.value })}
-        fullWidth
-      />
-    </FormSection>
-
-    {!hideObraSocial && (
-      <FormSection titulo="Cobertura">
-        <Box sx={{ flex: '1 1 260px' }}>
-          <ObraSocialSelect
-            value={values.obra_social}
-            onChange={(codigo) => onChange({ obra_social: codigo })}
-            required={requireObraSocial}
-            helperText={
-              requireObraSocial ? 'Obligatoria para crear el paciente' : undefined
-            }
+      {!controlAmbiental && (
+        <>
+          <TextField
+            label="Fecha de Nacimiento"
+            required={requireBirthDate}
+            helperText={requireBirthDate ? 'Obligatoria para crear el paciente' : undefined}
+            type="date"
+            value={values.fecha_nacimiento}
+            onChange={(e) => onChange({ fecha_nacimiento: e.target.value })}
+            InputLabelProps={{ shrink: true }}
+            sx={{ flex: '1 1 180px' }}
           />
-        </Box>
-        <TextField
-          label="N° Afiliado"
-          value={values.numero_afiliado}
-          onChange={(e) => onChange({ numero_afiliado: e.target.value })}
-          sx={{ flex: '1 1 180px' }}
-        />
-        <TextField
-          label="Plan"
-          value={values.plan_obra_social}
-          onChange={(e) => onChange({ plan_obra_social: e.target.value })}
-          sx={{ flex: '1 1 160px' }}
-          helperText={
-            values.obra_social && values.obra_social !== 'PARTICULAR'
-              ? 'Requerido para reservar desde la app'
-              : undefined
-          }
-        />
-      </FormSection>
+          <TextField
+            select
+            label="Sexo"
+            value={values.sexo}
+            onChange={(e) => onChange({ sexo: e.target.value as 'M' | 'F' | 'O' | '' })}
+            sx={{ flex: '1 1 150px' }}
+          >
+            <MenuItem value="">Seleccionar</MenuItem>
+            <MenuItem value="M">Masculino</MenuItem>
+            <MenuItem value="F">Femenino</MenuItem>
+            <MenuItem value="O">Otro</MenuItem>
+          </TextField>
+        </>
+      )}
+    </FormSection>
+
+    {!controlAmbiental && (
+      <>
+        <FormSection titulo="Contacto">
+          <TextField
+            label="Teléfono"
+            value={values.telefono}
+            onChange={(e) => onChange({ telefono: e.target.value })}
+            sx={{ flex: '1 1 180px' }}
+          />
+          <TextField
+            label="Email"
+            type="email"
+            value={values.email}
+            onChange={(e) => onChange({ email: e.target.value })}
+            sx={{ flex: '1 1 260px' }}
+          />
+          <TextField
+            label="Dirección"
+            value={values.direccion}
+            onChange={(e) => onChange({ direccion: e.target.value })}
+            fullWidth
+          />
+        </FormSection>
+
+        {!hideObraSocial && (
+          <FormSection titulo="Cobertura">
+            <Box sx={{ flex: '1 1 260px' }}>
+              <ObraSocialSelect
+                value={values.obra_social}
+                onChange={(codigo) => onChange({ obra_social: codigo })}
+                required={requireObraSocial}
+                helperText={
+                  requireObraSocial ? 'Obligatoria para crear el paciente' : undefined
+                }
+              />
+            </Box>
+            <TextField
+              label="N° Afiliado"
+              value={values.numero_afiliado}
+              onChange={(e) => onChange({ numero_afiliado: e.target.value })}
+              sx={{ flex: '1 1 180px' }}
+            />
+            <TextField
+              label="Plan"
+              value={values.plan_obra_social}
+              onChange={(e) => onChange({ plan_obra_social: e.target.value })}
+              sx={{ flex: '1 1 160px' }}
+              helperText={
+                values.obra_social && values.obra_social !== 'PARTICULAR'
+                  ? 'Requerido para reservar desde la app'
+                  : undefined
+              }
+            />
+          </FormSection>
+        )}
+
+        <FormSection titulo="Datos complementarios">
+          <TextField
+            label="Estado civil"
+            value={values.estado_civil}
+            onChange={(e) => onChange({ estado_civil: e.target.value })}
+            sx={{ flex: '1 1 180px' }}
+          />
+          <TextField
+            label="Nombre del familiar / contacto"
+            value={values.familiar_nombre}
+            onChange={(e) => onChange({ familiar_nombre: e.target.value })}
+            sx={{ flex: '1 1 240px' }}
+          />
+          <TextField
+            label="Teléfono del familiar / contacto"
+            value={values.familiar_telefono}
+            onChange={(e) => onChange({ familiar_telefono: e.target.value })}
+            sx={{ flex: '1 1 240px' }}
+          />
+        </FormSection>
+
+        <FormSection titulo="Antecedentes y observaciones">
+          <TextField
+            label="Antecedentes personales"
+            value={values.antecedentes_personales}
+            onChange={(e) => onChange({ antecedentes_personales: e.target.value })}
+            fullWidth
+            multiline
+            minRows={2}
+          />
+          <TextField
+            label="Antecedentes familiares"
+            value={values.antecedentes_familiares}
+            onChange={(e) => onChange({ antecedentes_familiares: e.target.value })}
+            fullWidth
+            multiline
+            minRows={2}
+          />
+        </FormSection>
+      </>
     )}
 
-    <FormSection titulo="Datos complementarios">
-      <TextField
-        label="Estado civil"
-        value={values.estado_civil}
-        onChange={(e) => onChange({ estado_civil: e.target.value })}
-        sx={{ flex: '1 1 180px' }}
-      />
-      <TextField
-        label="Nombre del familiar / contacto"
-        value={values.familiar_nombre}
-        onChange={(e) => onChange({ familiar_nombre: e.target.value })}
-        sx={{ flex: '1 1 240px' }}
-      />
-      <TextField
-        label="Teléfono del familiar / contacto"
-        value={values.familiar_telefono}
-        onChange={(e) => onChange({ familiar_telefono: e.target.value })}
-        sx={{ flex: '1 1 240px' }}
-      />
-    </FormSection>
-
-    <FormSection titulo="Antecedentes y observaciones">
-      <TextField
-        label="Antecedentes personales"
-        value={values.antecedentes_personales}
-        onChange={(e) => onChange({ antecedentes_personales: e.target.value })}
-        fullWidth
-        multiline
-        minRows={2}
-      />
-      <TextField
-        label="Antecedentes familiares"
-        value={values.antecedentes_familiares}
-        onChange={(e) => onChange({ antecedentes_familiares: e.target.value })}
-        fullWidth
-        multiline
-        minRows={2}
-      />
-      <TextField
-        label="Observaciones"
-        value={values.observaciones}
-        onChange={(e) => onChange({ observaciones: e.target.value })}
-        fullWidth
-        multiline
-        minRows={2}
-      />
-    </FormSection>
+    <TextField
+      label="Observaciones"
+      value={values.observaciones}
+      onChange={(e) => onChange({ observaciones: e.target.value })}
+      fullWidth
+      multiline
+      minRows={2}
+    />
   </Box>
 );
 
