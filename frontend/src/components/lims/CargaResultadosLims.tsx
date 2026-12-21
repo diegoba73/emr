@@ -75,6 +75,12 @@ import {
   type DraftCargaRow,
 } from '../../utils/limsCargaMuestra';
 import {
+  baseResultado,
+  guardarBorradorCarga,
+  tomarBorradorCarga,
+  type BorradorCarga,
+} from '../../utils/limsCargaBorrador';
+import {
   clinicoDesdeEquipoCreatinuria,
   esCreatininuria,
   formatCreatinuriaNumero,
@@ -130,6 +136,8 @@ export interface CargaResultadosLimsProps {
   validando?: boolean;
   /** p.ej. obra social no autorizada en ambulatorio. */
   validarDeshabilitado?: boolean;
+  /** Dueño del borrador en memoria (otro usuario no lo recupera); sin él no se conserva. */
+  usuarioId?: number | string;
 }
 
 /** Anchos fijos para que Valor/Unidad/Referencia alineen entre paneles. */
@@ -375,6 +383,7 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   mostrarValidar = false,
   validando = false,
   validarDeshabilitado = false,
+  usuarioId,
 }) => {
   const resultados = orden.resultados || [];
   const dilucionCreatinuria = Boolean(orden.crea_u_dilucion_activa);
@@ -391,6 +400,8 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   const observacionesRef = useRef('');
   /** Conclusión/observaciones editadas o sugeridas que el servidor todavía no tiene. */
   const observacionesSinGuardarRef = useRef(false);
+  /** Observaciones del servidor sobre las que se está editando (para no pisar a otro). */
+  const observacionesBaseRef = useRef('');
   const observacionesOrdenIdRef = useRef(orden.id);
   const [saving, setSaving] = useState(false);
   /** Guardado en segundo plano al hacer Enter en un resultado. */
@@ -754,6 +765,8 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   }, [orden]);
 
   const editarObservaciones = (texto: string) => {
+    // Al empezar a editar, lo que hay en pantalla es lo del servidor.
+    if (!observacionesSinGuardarRef.current) observacionesBaseRef.current = observacionesRef.current;
     observacionesRef.current = texto;
     observacionesSinGuardarRef.current = true;
     setObservacionesOrden(texto);
@@ -762,6 +775,8 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   /** Solo se da por guardado si nadie lo cambió mientras viajaba el pedido. */
   const marcarObservacionesGuardadas = (enviadas: string) => {
     if (observacionesRef.current === enviadas) observacionesSinGuardarRef.current = false;
+    // Lo enviado ya es lo del servidor: la base de lo que se siga editando.
+    else observacionesBaseRef.current = enviadas;
   };
 
   const progreso = useMemo(() => countResultadosConValor(orden), [orden]);
@@ -1035,6 +1050,181 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     return INDICES_AUTOFILL.has(codigo) && !indicesManualRef.current.has(r.id);
   };
 
+  /**
+   * Calculados cuyo valor en pantalla sale de filas que no se van a guardar:
+   * se recalculan sin ellas y, si el resultado cambia, tampoco se envían.
+   */
+  const calculadosQueDependenDe = (
+    ids: Set<number>,
+    filas: Record<number, DraftCargaRow>
+  ): Set<number> => {
+    const sinEllas = { ...filas };
+    const autos = resultados.filter(
+      (r) =>
+        !ids.has(r.id) &&
+        !indicesManualRef.current.has(r.id) &&
+        esValorDerivadoAuto(r, getTipoExamenCatalog(r.tipo_examen, tiposExamenMap))
+    );
+    const vaciar = (id: number) => {
+      sinEllas[id] = {
+        ...normalizeDraftRow(filas[id]),
+        valor: '',
+        valor_sysmex: '',
+        valor_numerico: '',
+      };
+    };
+    ids.forEach(vaciar);
+    autos.forEach((r) => vaciar(r.id));
+    const recalculado = applyAutofillVcmChcm(
+      resultados,
+      sinEllas,
+      tiposExamenMap,
+      indicesManualRef.current,
+      new Set([...Array.from(clearedIdsRef.current), ...Array.from(ids)]),
+      dilucionOpts
+    );
+    const valorDe = (row?: DraftCargaRow) => {
+      const n = normalizeDraftRow(row);
+      return `${n.valor}|${n.valor_sysmex}|${n.valor_numerico}`;
+    };
+    return new Set(
+      autos.filter((r) => valorDe(recalculado[r.id]) !== valorDe(filas[r.id])).map((r) => r.id)
+    );
+  };
+
+  /** Lo tipeado que el servidor no tiene (los calculados se rehacen solos). */
+  const armarBorrador = (): BorradorCarga => {
+    const filas: BorradorCarga['filas'] = {};
+    for (const r of resultados) {
+      const te = getTipoExamenCatalog(r.tipo_examen, tiposExamenMap);
+      const row = draft[r.id];
+      if (!row) continue;
+      const borrada = clearedIdsRef.current.has(r.id) && resultadoTieneValorGuardado(r);
+      const manual = indicesManualRef.current.has(r.id);
+      if (!borrada && !manual && esValorDerivadoAuto(r, te)) continue;
+      if (!borrada && !resultadoDebeGuardarse(r, row, te, dilucionOpts)) continue;
+      filas[r.id] = { row, base: baseResultado(r), borrada, manual };
+    }
+    return {
+      filas,
+      observaciones: observacionesSinGuardarRef.current ? observacionesRef.current : null,
+      observacionesBase: observacionesBaseRef.current,
+    };
+  };
+
+  const cargaHabilitada = permitirEdicion && canOperate;
+  const borradorListoRef = useRef(false);
+  const [recuperados, setRecuperados] = useState<{
+    filas: number;
+    pisados: number;
+    observacionesPisadas?: boolean;
+  } | null>(null);
+
+  // Al volver a la pantalla, reponer lo que había quedado sin guardar.
+  useEffect(() => {
+    if (!cargaHabilitada || borradorListoRef.current || tiposExamenMap.size === 0) return;
+    borradorListoRef.current = true;
+    const guardado = usuarioId == null ? null : tomarBorradorCarga(usuarioId, orden.id);
+    if (!guardado) return;
+    const reponer: Record<number, DraftCargaRow> = {};
+    let pisados = 0;
+    for (const r of resultados) {
+      const fila = guardado.filas[r.id];
+      if (!fila) continue;
+      const te = getTipoExamenCatalog(r.tipo_examen, tiposExamenMap);
+      // Ya se guardó (p. ej. el pedido terminó después de salir).
+      if (!resultadoDebeGuardarse(r, fila.row, te, dilucionOpts)) continue;
+      // Alguien guardó otro valor mientras tanto: manda el del servidor.
+      if (fila.base !== baseResultado(r)) {
+        pisados += 1;
+        continue;
+      }
+      reponer[r.id] = fila.row;
+      if (fila.borrada) clearedIdsRef.current.add(r.id);
+      if (fila.manual) indicesManualRef.current.add(r.id);
+    }
+    const filas = Object.keys(reponer).length;
+    if (filas) {
+      setDraft((prev) =>
+        applyAutofillVcmChcm(
+          resultados,
+          { ...prev, ...reponer },
+          tiposExamenMap,
+          indicesManualRef.current,
+          clearedIdsRef.current,
+          dilucionOpts
+        )
+      );
+    }
+    // Conclusión/observaciones: si otro las guardó mientras tanto, manda el servidor
+    // (y queda sin marcar como pendiente, así un Enter tampoco las pisa).
+    let observacionesPisadas = false;
+    if (guardado.observaciones != null) {
+      if (guardado.observacionesBase === (orden.observaciones ?? '')) {
+        editarObservaciones(guardado.observaciones);
+      } else {
+        observacionesPisadas = true;
+      }
+    }
+    if (filas || pisados || observacionesPisadas) {
+      setRecuperados({ filas, pisados, observacionesPisadas });
+    }
+  }, [
+    cargaHabilitada,
+    tiposExamenMap,
+    usuarioId,
+    orden.id,
+    orden.observaciones,
+    resultados,
+    dilucionOpts,
+  ]);
+
+  const borradorActual = armarBorrador();
+  const pendientesSinGuardar = Object.keys(borradorActual.filas).length;
+  const haySinGuardar =
+    cargaHabilitada && (pendientesSinGuardar > 0 || borradorActual.observaciones != null);
+
+  const salidaRef = useRef({ borrador: borradorActual, guardando: false, habilitada: false });
+  useEffect(() => {
+    salidaRef.current = {
+      borrador: borradorActual,
+      guardando: saving || autoGuardando,
+      habilitada: cargaHabilitada,
+    };
+  });
+
+  // Al salir (otra pestaña, Recepción, otra orden): conservar y avisar.
+  useEffect(
+    () => () => {
+      const { borrador, guardando, habilitada } = salidaRef.current;
+      // Sin haber repuesto todavía, no pisar lo que ya estaba en memoria.
+      if (!borradorListoRef.current || !habilitada) return;
+      borradorListoRef.current = false;
+      if (usuarioId == null) return;
+      guardarBorradorCarga(usuarioId, orden.id, borrador);
+      const n = Object.keys(borrador.filas).length;
+      if (n > 0 && !guardando) {
+        toast(
+          `${n === 1 ? 'Quedó 1 resultado' : `Quedaron ${n} resultados`} sin guardar. ` +
+            `Al volver a Resultados de esta orden ${n === 1 ? 'lo' : 'los'} vas a encontrar.`,
+          { id: 'carga-pendiente', duration: 8000 }
+        );
+      }
+    },
+    [orden.id, usuarioId]
+  );
+
+  // Recargar o cerrar el navegador sí descarta lo tipeado.
+  useEffect(() => {
+    if (!haySinGuardar) return undefined;
+    const avisar = (ev: BeforeUnloadEvent) => {
+      ev.preventDefault();
+      ev.returnValue = '';
+    };
+    window.addEventListener('beforeunload', avisar);
+    return () => window.removeEventListener('beforeunload', avisar);
+  }, [haySinGuardar]);
+
   /** Guardar sin valores nuevos: `cargar-resultados` exige filas, va por la cabecera. */
   const guardarSoloObservaciones = async () => {
     setSaving(true);
@@ -1059,15 +1249,22 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
   ) => {
     const silencioso = Boolean(opts.silencioso);
     const soloIds = opts.soloIds ? new Set(opts.soloIds) : null;
-    const filasAGuardar = resultados.filter((r) => {
+    // Todo lo que el servidor no tiene, se vaya a enviar o no.
+    const filasPendientes = resultados.filter((r) => {
       const te = getTipoExamenCatalog(r.tipo_examen, tiposExamenMap);
-      if (soloIds && !soloIds.has(r.id) && !esValorDerivadoAuto(r, te)) return false;
       const row = draft[r.id] || emptyDraft();
       if (clearedIdsRef.current.has(r.id) && resultadoTieneValorGuardado(r)) {
         return true;
       }
       return resultadoDebeGuardarse(r, row, te, dilucionOpts);
     });
+    // Enter: solo la fila pulsada y sus calculados automáticos.
+    const filasAGuardar = filasPendientes.filter(
+      (r) =>
+        !soloIds ||
+        soloIds.has(r.id) ||
+        esValorDerivadoAuto(r, getTipoExamenCatalog(r.tipo_examen, tiposExamenMap))
+    );
 
     // Valores ya guardados, nada dirty: marcar INFORMADO_PARCIAL sin reenviar filas.
     // No exige IQC (no muta resultados; mismo criterio que móvil / BE).
@@ -1160,38 +1357,67 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
     }
     setDraft(draftSave);
 
-    // No reenviar resultados ya informados que siguen sin tubo (bloqueaban otros paneles).
-    const filasPayload = filasAGuardar.filter((r) => {
+    // Una fila sin tubo recibido no frena al resto: se guarda lo demás y ella
+    // queda en pantalla, con aviso.
+    // Las pendientes que Enter no envía se miran igual (con su tubo resuelto, sin
+    // tocar el borrador): un calculado no puede salir con un valor suyo sin tubo.
+    const draftChequeo: Record<number, DraftCargaRow> = { ...draftSave };
+    for (const r of filasPendientes) {
+      if (filasAGuardar.includes(r)) continue;
+      const prev = normalizeDraftRow(draftChequeo[r.id] || emptyDraft());
+      draftChequeo[r.id] = {
+        ...prev,
+        muestra_id: suggestMuestraIdForResultado(
+          r,
+          muestrasProcesables,
+          tiposExamenMap,
+          prev.muestra_id ?? r.muestra_id ?? null
+        ),
+      };
+    }
+    const sinTubo = (r: (typeof resultados)[number]) => {
       const te = getTipoExamenCatalog(r.tipo_examen, tiposExamenMap);
-      const row = normalizeDraftRow(draftSave[r.id] || emptyDraft());
-      return !resultadoPuedeOmitirseSinMuestra(r, row, te);
-    });
+      const row = normalizeDraftRow(draftChequeo[r.id] || emptyDraft());
+      return (
+        resultadoPuedeOmitirseSinMuestra(r, row, te) ||
+        validateCargaResultadosMuestra(resultados, draftChequeo, tiposExamenMap, muestras, [
+          r.id,
+        ]) != null
+      );
+    };
+    const filasSinTubo = filasAGuardar.filter(sinTubo);
+    const idsSinTubo = new Set(filasSinTubo.map((r) => r.id));
+    const idsPendientesSinTubo = new Set(filasPendientes.filter(sinTubo).map((r) => r.id));
+    const dependeDeSinTubo = idsPendientesSinTubo.size
+      ? calculadosQueDependenDe(idsPendientesSinTubo, draftSave)
+      : new Set<number>();
+    const filasPayload = filasAGuardar.filter(
+      (r) => !idsSinTubo.has(r.id) && !dependeDeSinTubo.has(r.id)
+    );
+    const avisoSinTubo = filasSinTubo.length
+      ? `Falta recibir el tubo de: ${filasSinTubo
+          .map((r) => r.tipo_examen_nombre || r.tipo_examen_codigo || `#${r.tipo_examen}`)
+          .join(', ')}. ${
+          filasSinTubo.length === 1 ? 'Ese valor sigue' : 'Esos valores siguen'
+        } en pantalla sin guardar.`
+      : '';
+    const avisarSinTubo = (guardados: number) => {
+      const previo =
+        guardados === 0
+          ? 'No se guardó ningún resultado. '
+          : `Se ${guardados === 1 ? 'guardó 1 resultado' : `guardaron ${guardados} resultados`}. `;
+      toast.error(`${previo}${avisoSinTubo}`, { id: 'carga-sin-tubo', duration: 10000 });
+    };
+
+    // Enter sobre una fila sin tubo: avisar y no enviar nada más.
+    if (silencioso && filasSinTubo.some((r) => !soloIds || soloIds.has(r.id))) {
+      avisarSinTubo(0);
+      return;
+    }
 
     if (!filasPayload.length) {
-      if (silencioso) return;
-      if (observacionesSinGuardarRef.current) {
-        await guardarSoloObservaciones();
-        return;
-      }
-      if (resultadosYaCompletos) {
-        toast.success(
-          'Los resultados de la orden ya están completos, ya se pueden validar.'
-        );
-        if (orden.estado === 'LISTO_PARA_VALIDAR') {
-          requestFocusValidar();
-        }
-        return;
-      }
-      const hayValorGuardado = resultados.some((r) => resultadoTieneValorGuardado(r));
-      if (hayValorGuardado) {
-        toast.success(
-          'No hay cambios nuevos para guardar. Completá el resto de ensayos o informá parcialmente.'
-        );
-        return;
-      }
-      toast.error(
-        'Ingresá al menos un valor para guardar, o asociá la muestra requerida en los exámenes pendientes.'
-      );
+      if (observacionesSinGuardarRef.current) await guardarSoloObservaciones();
+      avisarSinTubo(0);
       return;
     }
 
@@ -1204,18 +1430,6 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         r.tipo_examen_codigo
       );
     });
-
-    const errMuestra = validateCargaResultadosMuestra(
-      resultados,
-      draftSave,
-      tiposExamenMap,
-      muestras,
-      filasPayload.map((r) => r.id)
-    );
-    if (errMuestra) {
-      toast.error(errMuestra, silencioso ? { id: 'carga-auto-error' } : undefined);
-      return;
-    }
 
     const errValores = validateCargaResultadosValores(
       resultados,
@@ -1243,9 +1457,10 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
         toast.success(
           'Los resultados de la orden ya están completos, ya se pueden validar.'
         );
-      } else if (!silencioso) {
+      } else if (!silencioso && !filasSinTubo.length) {
         toast.success('Avance guardado');
       }
+      if (filasSinTubo.length) avisarSinTubo(filasPayload.length);
       if (!informarParcial && updated.estado === 'LISTO_PARA_VALIDAR') {
         requestFocusValidar();
       }
@@ -1842,6 +2057,27 @@ const CargaResultadosLims: React.FC<CargaResultadosLimsProps> = ({
       )}
       {editable ? (
         <>
+          {recuperados &&
+            (recuperados.pisados > 0 ||
+              recuperados.observacionesPisadas ||
+              pendientesSinGuardar > 0) && (
+            <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setRecuperados(null)}>
+              {recuperados.filas > 0 &&
+                `Recuperamos ${
+                  recuperados.filas === 1
+                    ? '1 resultado que había'
+                    : `${recuperados.filas} resultados que habían`
+                } quedado sin guardar. Revisá y tocá «Guardar avance». `}
+              {recuperados.pisados > 0 &&
+                `${recuperados.pisados === 1 ? 'Un valor' : `${recuperados.pisados} valores`} sin guardar no se repuso porque el resultado cambió mientras tanto.`}
+              {recuperados.observacionesPisadas &&
+                ` ${
+                  esHemograma
+                    ? 'La conclusión sin guardar no se repuso porque otro operador la cambió mientras tanto.'
+                    : 'Las observaciones sin guardar no se repusieron porque otro operador las cambió mientras tanto.'
+                }`}
+            </Alert>
+          )}
           {muestrasProcesables.length === 0 && (
             <Alert severity="warning" sx={{ mb: 2 }}>
               No hay muestras listas para asociar. Usá <strong>Imprimir etiquetas</strong> y luego

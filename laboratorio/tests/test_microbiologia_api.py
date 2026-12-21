@@ -1577,8 +1577,14 @@ class TestAntibiogramaAPI(TestCase):
         self.client.force_authenticate(self.lab)
         r = self._post_antibiograma()
         ag_id = r.json()["id"]
-        # Médico vinculado: ve el antibiograma.
+        # Sin informar: ningún médico lo ve.
         self.client.force_authenticate(self.med_user)
+        r_sin = self.client.get(f"/api/lab/microbiologia/antibiogramas/{ag_id}/")
+        self.assertEqual(r_sin.status_code, status.HTTP_404_NOT_FOUND)
+        EstudioMicrobiologia.objects.filter(
+            pk=Antibiograma.objects.get(pk=ag_id).aislado.estudio_id
+        ).update(estado="VALIDADO")
+        # Informado: médico vinculado ve el antibiograma.
         r2 = self.client.get(f"/api/lab/microbiologia/antibiogramas/{ag_id}/")
         self.assertEqual(r2.status_code, status.HTTP_200_OK)
         # Médico ajeno: también ve (misma lectura que lab clínico).

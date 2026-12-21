@@ -759,6 +759,8 @@ class TestLimsAuthorization(APITestCase):
         assert self.sol_medico.id in ids2
 
     def test_secretaria_y_enfermeria_leen_resultados_de_orden_ajena(self):
+        # Enfermería lee valores ya informados por el laboratorio.
+        SolicitudExamen.objects.filter(pk=self.sol_medico.pk).update(estado='FINALIZADO')
         for rol in ('secretaria_lab', 'enfermeria'):
             user = User.objects.create_user(username=f'resultados_{rol}', password='x', rol=rol)
             self.client.force_authenticate(user=user)

@@ -317,6 +317,7 @@ class SolicitudLaboratorioResumenSerializer(serializers.Serializer):
         child=serializers.CharField(), required=False
     )
     resultados = ResultadoLaboratorioResumenSerializer(many=True)
+    resultados_visibles = serializers.BooleanField()
 
 
 class EstudioMicrobiologiaConsultaResumenSerializer(serializers.Serializer):
@@ -402,6 +403,7 @@ class ConsultaDetalleSerializer(ConsultaSerializer):
         return EstudioConsultaResumenSerializer(data, many=True).data
 
     def get_solicitudes_laboratorio(self, obj):
+        from api.permissions import usuario_puede_ver_resultados_lims
         from laboratorio.models import SolicitudExamen
         from laboratorio.solicitud_resumen_informe import (
             PREFETCH_SOLICITUD_RESUMEN_INFORME,
@@ -414,9 +416,15 @@ class ConsultaDetalleSerializer(ConsultaSerializer):
             .prefetch_related(*PREFETCH_SOLICITUD_RESUMEN_INFORME)
             .order_by('-fecha_solicitud')
         )
+        user = getattr(self.context.get('request'), 'user', None)
         data = []
         for sol in solicitudes:
-            resultados = [resultado_resumen_informe(res) for res in sol.resultados.all()]
+            visibles = usuario_puede_ver_resultados_lims(user, sol)
+            resultados = (
+                [resultado_resumen_informe(res) for res in sol.resultados.all()]
+                if visibles
+                else []
+            )
             data.append({
                 'id': sol.id,
                 'numero': sol.numero,
@@ -429,6 +437,7 @@ class ConsultaDetalleSerializer(ConsultaSerializer):
                 'paneles_resumen': paneles_resumen_solicitud(sol),
                 'orden_grupos_informe': list(sol.orden_grupos_informe or []),
                 'resultados': resultados,
+                'resultados_visibles': visibles,
             })
         return SolicitudLaboratorioResumenSerializer(data, many=True).data
 

@@ -13,10 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import { alpha, type SxProps, type Theme } from '@mui/material/styles';
-import {
-  estadoEstudioMicroColor,
-  labelEstadoEstudioMicro,
-} from '../../utils/limsEstadosMicro';
+import { estadoOrdenColor, labelEstadoOrdenLims } from '../../utils/limsEstadosOrden';
 import { limsActionBtnSoftSx, limsActionBtnSx } from '../../utils/limsActionButtonSx';
 import type { PendientePedidoRow } from '../../utils/limsPendientesUnificados';
 import OrigenProcedenciaCellView from './OrigenProcedenciaCell';
@@ -374,8 +371,8 @@ const OrdenesLimsTabla: React.FC<OrdenesLimsTablaProps> = ({
                     {r.tipo === 'MICROBIOLOGIA' ? (
                       <Chip
                         size="small"
-                        label={labelEstadoEstudioMicro(r.estado)}
-                        color={estadoEstudioMicroColor(r.estado)}
+                        label={labelEstadoOrdenLims(r.estado_lab)}
+                        color={estadoOrdenColor(r.estado_lab)}
                       />
                     ) : (
                       <EstadoOrdenLimsChip

@@ -227,11 +227,18 @@ class EstudioMicrobiologiaSerializer(serializers.ModelSerializer):
         from laboratorio.examen_orina_micro import normalizar_examen_orina
         from laboratorio.examen_fresco_micro import normalizar_examen_fresco
 
-        data["examen_orina"] = normalizar_examen_orina(getattr(instance, "examen_orina", None))
-        data["examen_fresco"] = normalizar_examen_fresco(getattr(instance, "examen_fresco", None))
         request = self.context.get("request")
         user = getattr(request, "user", None) if request else None
-        from api.permissions import es_secretaria_entrega_lab
+        from api.permissions import es_secretaria_entrega_lab, usuario_puede_ver_resultados_micro
+
+        visibles = usuario_puede_ver_resultados_micro(user, instance)
+        data["resultados_visibles"] = visibles
+        data["examen_orina"] = normalizar_examen_orina(
+            getattr(instance, "examen_orina", None) if visibles else None
+        )
+        data["examen_fresco"] = normalizar_examen_fresco(
+            getattr(instance, "examen_fresco", None) if visibles else None
+        )
 
         if es_secretaria_entrega_lab(user):
             data["observaciones"] = ""
