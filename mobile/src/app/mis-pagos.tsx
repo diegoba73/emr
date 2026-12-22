@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSession } from '../lib/session';
+import { CompensacionesPaciente } from '../components/Compensaciones';
 import { api } from '../lib/api';
 import { useLiveRefresh } from '../lib/useLiveRefresh';
 import { Action, Body, Card, colors, ErrorText, Loading, Notice, Page, Pill, SectionLabel, Small, Title } from '../components/ui';
@@ -140,6 +141,7 @@ export default function MisPagos() {
         Un horario retenido todavía no es un turno confirmado: se confirma cuando verificamos tu transferencia.
       </Small>
       <ErrorText text={error} />
+      <CompensacionesPaciente contexto={contexto} />
       {cargando && reservas === null ? <Loading /> : null}
 
       {reservas !== null && !reservas.length && !error ? (

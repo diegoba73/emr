@@ -11,9 +11,19 @@ export type DestinoAviso =
   | { tipo: 'verificacion' };
 
 /** Avisos de pago del paciente (M07b): abren «Mis pagos» y releen el estado. */
-export const TIPOS_PAGO_PACIENTE = ['reserva_cbu_confirmada', 'reserva_cbu_correccion', 'reserva_cbu_descartada'] as const;
+export const TIPOS_PAGO_PACIENTE = [
+  'reserva_cbu_confirmada',
+  'reserva_cbu_correccion',
+  'reserva_cbu_descartada',
+  'reserva_cbu_turno_cancelado',
+  'reserva_cbu_devolucion_confirmada',
+] as const;
 /** Avisos al verificador (M07b): abren la bandeja de transferencias y releen la cola. */
-export const TIPOS_PAGO_VERIFICADOR = ['reserva_cbu_nuevo_comprobante', 'reserva_cbu_revision_pendiente'] as const;
+export const TIPOS_PAGO_VERIFICADOR = [
+  'reserva_cbu_nuevo_comprobante',
+  'reserva_cbu_revision_pendiente',
+  'reserva_cbu_devolucion_pedida',
+] as const;
 
 export type ContextoDestino = {
   clinicCode: string | null | undefined;

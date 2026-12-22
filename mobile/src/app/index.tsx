@@ -1314,6 +1314,9 @@ export default function Home() {
             onPress={() => router.push('/pagos-verificar')}
           />
         ) : null}
+        {user?.puede_verificar_transferencias === true ? (
+          <Tile icon="📊" title="Caja y cierres" subtitle="Totales del día y del mes" onPress={() => router.push('/finanzas')} />
+        ) : null}
         {puedeConfigurarConsultas(user) ? (
           <Tile
             icon="⚙️"

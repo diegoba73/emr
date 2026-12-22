@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Image, Pressable, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSession } from '../lib/session';
+import { CompensacionesVerificador } from '../components/Compensaciones';
 import { api, apiImagen } from '../lib/api';
 import { useLiveRefresh } from '../lib/useLiveRefresh';
 import {
@@ -337,6 +338,7 @@ export default function PagosVerificar() {
       <ErrorText text={error} />
       {aviso ? <Notice tone="success">{aviso}</Notice> : null}
       {cargando && reservas === null ? <Loading /> : null}
+      <CompensacionesVerificador contexto={contexto} />
       {reservas !== null && !reservas.length && !error ? (
         <Card>
           <Body>No hay transferencias para revisar.</Body>

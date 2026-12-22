@@ -36,7 +36,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "test": "node tests/client.test.mjs",
+    "test": "node tests/client.test.mjs && node tests/finanzas.test.mjs",
     "check:production": "node scripts/check-production.mjs",
     "check:fcm": "node scripts/check-fcm.mjs"
   },

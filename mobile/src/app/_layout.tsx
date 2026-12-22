@@ -125,6 +125,7 @@ function Navigation() {
       <Stack.Protected guard={user?.rol === 'paciente'}>
         <Stack.Screen name="reserva-online" options={{ title: 'Reservar consulta online' }} />
         <Stack.Screen name="mis-pagos" options={{ title: 'Mis pagos' }} />
+        <Stack.Screen name="finanzas" options={{ title: 'Caja y cierres' }} />
         <Stack.Screen name="transferencia" options={{ title: 'Pago de la reserva' }} />
       </Stack.Protected>
       <Stack.Protected guard={user?.puede_verificar_transferencias === true}>
