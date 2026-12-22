@@ -18,7 +18,7 @@ Nombre visible: **SYNESIS movil**. Fuente React Native / Expo Router en `src/app
 
 Backend móvil y API pública ICPL en producción. Versión de app: **1.2.0**.
 - **Google Play:** perfil EAS `production` → `.aab` (`distribution: store`). Ver `docs/mobile-produccion.md` §3a.
-- **APK por QR:** perfil EAS `preview`. Ver `docs/mobile-produccion.md` §3b / §4.
+- **Distribución:** solo Google Play (sin APK ni QR de descarga).
 - Push Android: requiere `google-services.json` + FCM V1 en EAS (`docs/mobile-push-fcm.md`). Sin eso aparece “Default FirebaseApp is not initialized”.
 - Pendientes: política de privacidad / ficha Play; APNs / iPhone; activar `MOBILE_PUSH_ENABLED` en prod solo con OK.
 
@@ -103,7 +103,6 @@ Luego de crear las cuentas bajo la titularidad del responsable de la app:
 6. Probar acceso, reserva concurrente, cancelación, reprogramación, permisos denegados, sesión vencida y avisos con app abierta/cerrada. Comprobar que abrir una notificación exige la sesión correcta.
 7. Android Play Store: `npm run check:production` y luego `npx eas-cli@latest build --profile production --platform android` (genera `.aab`).
 8. Subir con Play Console o `npx eas-cli@latest submit --profile production --platform android --latest` (track interno/draft). Completar ficha, privacidad y Data safety antes de pedir revisión. Esta documentación no publica automáticamente.
-9. APK sideload/QR: `npx eas-cli@latest build --profile preview --platform android`.
 
 Documentación oficial:
 - [Expo SDK 57](https://docs.expo.dev/versions/v57.0.0/)

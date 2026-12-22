@@ -1,6 +1,5 @@
 # Ejemplo de servicio nginx clínico (fragmento).
-# En el host, el compose real debe incluir el volumen del APK o el QR
-# descarga HTML del login tras cada recreate.
+# En el host, el compose real debe montar /srv/emr/public (páginas legales de la app).
 #
 # Pegá/ajustá en docker-compose.server.yml del servidor:
 
@@ -18,7 +17,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      # Obligatorio: APK fuera del contenedor (sobrevive redeploy)
+      # Obligatorio: páginas legales de la app, fuera del contenedor
       - /srv/emr/public:/srv/emr/public:ro
     depends_on:
       - backend
