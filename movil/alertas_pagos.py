@@ -35,6 +35,9 @@ AVISO_CORRECCION = 'correccion'
 AVISO_DESCARTADA = 'descartada'
 AVISO_NUEVO_COMPROBANTE = 'nuevo_comprobante'
 AVISO_REVISION_PENDIENTE = 'revision_pendiente'
+AVISO_TURNO_CANCELADO = 'turno_cancelado'  # M09b: al paciente, para elegir
+AVISO_DEVOLUCION_PEDIDA = 'devolucion_pedida'  # M09b: a verificadores
+AVISO_DEVOLUCION_CONFIRMADA = 'devolucion_confirmada'  # M09b: al paciente
 
 EXPO_SEND = 'https://exp.host/--/api/v2/push/send'
 

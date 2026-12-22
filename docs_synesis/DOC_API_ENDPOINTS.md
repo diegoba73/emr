@@ -643,3 +643,18 @@ Prefijo **`/api/lab/microbiologia/...`** y alias **`/api/laboratorio/microbiolog
 **Transiciones estudio (B3.4):** `… → LISTO_PARA_VALIDAR` al emitir informe final; `LISTO_PARA_VALIDAR → VALIDADO` al validar informe final; `VALIDADO → INFORMADO` con `marcar-informado`.
 
 **Fuera de alcance B3.4:** PDF, frontend, firma digital avanzada, rectificación/addendum avanzado, QC/equipamiento, integración externa.
+
+### TURNOS-M09b — compensaciones (API móvil) [IMPLEMENTADO, sin pantallas]
+
+Base `/api/movil/compensaciones/`, sesión móvil, respuestas `no-store`.
+
+| Método y ruta | Quién | Uso |
+|---|---|---|
+| `GET /` | paciente titular | abiertas (todas) y últimas 50 resueltas |
+| `GET <id>/horarios/?fecha=AAAA-MM-DD` | paciente titular | horarios libres del mismo profesional |
+| `POST <id>/reubicar/` `{horario_id, inicio}` | paciente titular | turno nuevo confirmado |
+| `POST <id>/devolucion/` | paciente titular | pide la devolución |
+| `GET verificacion/` | médico / secretaría asignada | abiertas que puede atender |
+| `POST <id>/confirmar-devolucion/` `{referencia}` | médico / secretaría asignada | asienta la devolución |
+
+Errores: 404 ajena o inexistente, 409 `estado_invalido` / `horario_no_disponible` / `referencia_usada`. Avisos push: `reserva_cbu_turno_cancelado`, `reserva_cbu_devolucion_pedida`, `reserva_cbu_devolucion_confirmada` (la app todavía no los enruta).

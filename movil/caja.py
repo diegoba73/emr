@@ -87,7 +87,8 @@ def clave_transferencia(retencion_id: int) -> str:
 # genérico o corrección) puede usarlos, así no compiten por la misma referencia.
 PREFIJO_TRANSFERENCIA = 'TRF-CBU-RET-'
 PREFIJO_PRESENCIAL = 'CAJA-PRES-'
-PREFIJOS_RESERVADOS = (PREFIJO_TRANSFERENCIA, PREFIJO_PRESENCIAL)
+PREFIJO_DEVOLUCION = 'DEV-CBU-RET-'
+PREFIJOS_RESERVADOS = (PREFIJO_TRANSFERENCIA, PREFIJO_PRESENCIAL, PREFIJO_DEVOLUCION)
 
 
 def clave_reservada(clave) -> bool:
@@ -172,6 +173,11 @@ def _circuito_valido(*, tipo, origen, medio, retencion_id, corrige_id) -> bool:
         )
     if tipo in MovimientoCaja.TIPOS_AJUSTE:
         return origen == O.CORRECCION and corrige_id is not None
+    if origen == O.DEVOLUCION_CBU:
+        return (
+            tipo == MovimientoCaja.Tipo.DEVOLUCION_COBRO and medio == MovimientoCaja.Medio.TRANSFERENCIA
+            and retencion_id is not None and corrige_id is None
+        )
     return (
         tipo in MovimientoCaja.TIPOS_CAJA and origen == O.CAJA and corrige_id is None
         and retencion_id is None and medio != MovimientoCaja.Medio.TRANSFERENCIA
@@ -432,6 +438,48 @@ def registrar_correccion(original: MovimientoCaja, *, tipo: str, importe, motivo
             retencion_id=base.retencion_id, corrige_id=base.pk, motivo=motivo,
             actor_usuario_id=getattr(actor, 'pk', None), actor_auditoria=actor,
         )
+    return mov
+
+
+def neto_de_retencion(retencion_id: int) -> Decimal:
+    """Lo efectivamente percibido por esa transferencia (cobro, ajustes y devolución)."""
+    from django.db.models import DecimalField, ExpressionWrapper, F, Sum
+
+    firmado = ExpressionWrapper(
+        F('importe') * F('signo'), output_field=DecimalField(max_digits=14, decimal_places=2),
+    )
+    total = MovimientoCaja.objects.filter(retencion_id=retencion_id).aggregate(t=Sum(firmado))['t']
+    return Decimal(total or 0).quantize(CENTAVO)
+
+
+def registrar_devolucion_transferencia(ret: RetencionTurnoCBU, *, actor) -> MovimientoCaja:
+    """TURNOS-M09b: asienta la devolución del neto percibido, UNA vez por retención.
+
+    Es un registro local: la transferencia la hace el profesional por fuera y la confirma
+    el llamador, que ya validó permisos. Requiere una transacción abierta.
+    """
+    if not transaction.get_connection().in_atomic_block:
+        raise LibroCajaError('El asiento requiere una transacción.')
+    bloquear_medico(ret.medico_id)
+    registrar_cobro_transferencia(ret)  # idempotente: asienta el ingreso si faltara
+    neto = neto_de_retencion(ret.pk)
+    if neto <= 0:
+        raise LibroCajaError('No hay importe pendiente de devolución.')
+    cobro = MovimientoCaja.objects.get(
+        retencion_id=ret.pk, tipo=MovimientoCaja.Tipo.COBRO_TRANSFERENCIA,
+    )
+    mov, creado = _insertar(
+        clave_origen=f'{PREFIJO_DEVOLUCION}{ret.pk}',
+        tipo=MovimientoCaja.Tipo.DEVOLUCION_COBRO, medio=MovimientoCaja.Medio.TRANSFERENCIA,
+        importe=neto, origen=MovimientoCaja.Origen.DEVOLUCION_CBU, medico_id=ret.medico_id,
+        fecha_operacion=None, sede=cobro.sede, sede_certeza=cobro.sede_certeza,
+        paciente_id_origen=ret.paciente_id, turno_id_origen=ret.turno_id,
+        recurso_id_origen=ret.recurso_id, pago_id_origen=ret.pago_id, retencion_id=ret.pk,
+        corrige_id=None, motivo='', actor_usuario_id=getattr(actor, 'pk', None),
+        actor_auditoria=actor,
+    )
+    if not creado:
+        raise LibroCajaError('La devolución ya estaba registrada.')
     return mov
 
 

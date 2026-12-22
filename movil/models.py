@@ -734,6 +734,7 @@ class MovimientoCaja(models.Model):
         BACKFILL_M09A1 = 'BACKFILL_M09A1', 'Registro histórico (migración)'
         CORRECCION = 'CORRECCION', 'Corrección'
         CAJA = 'CAJA', 'Registro de caja'
+        DEVOLUCION_CBU = 'DEVOLUCION_CBU', 'Devolución de transferencia CBU'
 
     class CertezaSede(models.TextChoices):
         CONFIRMADA = 'CONFIRMADA', 'Registrada al confirmar'
@@ -841,6 +842,11 @@ class MovimientoCaja(models.Model):
                         ),
                         origen='CAJA', corrige__isnull=True, retencion__isnull=True,
                     )
+                    # M09b: devolución confirmada de una transferencia de la app.
+                    | models.Q(
+                        tipo='DEVOLUCION_COBRO', origen='DEVOLUCION_CBU', medio='TRANSFERENCIA',
+                        corrige__isnull=True, retencion__isnull=False,
+                    )
                 ),
                 name='mov_caja_origen_por_tipo',
             ),
@@ -848,6 +854,10 @@ class MovimientoCaja(models.Model):
             models.UniqueConstraint(
                 fields=['retencion'], condition=models.Q(tipo='COBRO_TRANSFERENCIA'),
                 name='mov_caja_transferencia_uniq_ret',
+            ),
+            models.UniqueConstraint(
+                fields=['retencion'], condition=models.Q(origen='DEVOLUCION_CBU'),
+                name='mov_caja_devolucion_uniq_ret',
             ),
         ]
 
@@ -1224,3 +1234,69 @@ class CobroPrestacionCaja(models.Model):
 
     def delete(self, *args, **kwargs):
         raise VinculoCobroInmutableError('Los cobros de caja no se modifican ni se borran.')
+
+
+# --------------------------------------------------------------------------- TURNOS-M09b
+
+
+class CompensacionTurno(models.Model):
+    """El profesional canceló un turno pagado por la app: el titular elige reubicarlo o
+    pedir la devolución. Titular, médico e importe salen SIEMPRE de la retención (así la
+    fusión de fichas no necesita tocar esta tabla)."""
+
+    class Estado(models.TextChoices):
+        PENDIENTE = 'PENDIENTE', 'Esperando la elección del paciente'
+        DEVOLUCION_SOLICITADA = 'DEVOLUCION_SOLICITADA', 'Devolución pedida'
+        DEVUELTA = 'DEVUELTA', 'Devolución confirmada'
+        REUBICADA = 'REUBICADA', 'Turno reubicado'
+
+    ESTADOS_ABIERTOS = ('PENDIENTE', 'DEVOLUCION_SOLICITADA')
+
+    retencion = models.ForeignKey(
+        RetencionTurnoCBU, on_delete=models.PROTECT, related_name='compensaciones',
+    )
+    turno_cancelado = models.OneToOneField(
+        'turnos.Turno', on_delete=models.PROTECT, related_name='compensacion',
+    )
+    estado = models.CharField(max_length=25, choices=Estado.choices, default=Estado.PENDIENTE)
+    turno_nuevo = models.ForeignKey(
+        'turnos.Turno', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+    )
+    movimiento = models.OneToOneField(
+        MovimientoCaja, on_delete=models.PROTECT, null=True, blank=True, related_name='compensacion',
+    )
+    referencia_clave = models.CharField(max_length=40, blank=True, default='')
+    cancelado_por_id = models.PositiveBigIntegerField(null=True, blank=True)
+    resuelta_por_id = models.PositiveBigIntegerField(null=True, blank=True)
+    creada_en = models.DateTimeField()
+    elegida_en = models.DateTimeField(null=True, blank=True)
+    resuelta_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-creada_en', '-id']
+        verbose_name = 'Compensación de turno'
+        verbose_name_plural = 'Compensaciones de turnos'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['retencion'],
+                condition=models.Q(estado__in=('PENDIENTE', 'DEVOLUCION_SOLICITADA', 'DEVUELTA')),
+                name='comp_turno_abierta_uniq_ret',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(estado='DEVUELTA', movimiento__isnull=False)
+                    | (~models.Q(estado='DEVUELTA') & models.Q(movimiento__isnull=True))
+                ),
+                name='comp_turno_devuelta_con_asiento',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(estado='REUBICADA', turno_nuevo__isnull=False)
+                    | (~models.Q(estado='REUBICADA') & models.Q(turno_nuevo__isnull=True))
+                ),
+                name='comp_turno_reubicada_con_turno',
+            ),
+        ]
+
+    def __str__(self):  # sin importes ni datos del paciente
+        return f'Compensación {self.pk} {self.estado}'

@@ -416,3 +416,7 @@ Cambio adicional en `EstudioMicrobiologia.ESTADO_CHOICES`: se agregan `LISTO_PAR
 
 - Señales Django registradas.
 - Políticas de retención y borrado de archivos en media.
+
+### `movil.CompensacionTurno` (TURNOS-M09b, migración `movil.0013`, aditiva)
+
+Una por turno cancelado; a lo sumo una abierta o devuelta por retención. Estados `PENDIENTE` → `REUBICADA`, o `PENDIENTE` → `DEVOLUCION_SOLICITADA` → `DEVUELTA`. Titular, médico e importe se leen de la retención. La 0013 agrega el origen `DEVOLUCION_CBU` a `MovimientoCaja`.

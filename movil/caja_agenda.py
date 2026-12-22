@@ -303,8 +303,12 @@ def _dinero(ids: frozenset, sesiones: frozenset, info=None) -> Compromiso | None
     origenes = _origenes_efectivos(lista)
     # El asiento de una transferencia CBU confirmada (o su backfill) es de la app: no
     # convierte al turno en presencial. Solo los asientos de caja/corrección lo hacen.
-    asiento_app = bool(origenes & {MovimientoCaja.Origen.RETENCION_CBU, MovimientoCaja.Origen.BACKFILL_M09A1})
-    asiento_caja = bool(origenes - {MovimientoCaja.Origen.RETENCION_CBU, MovimientoCaja.Origen.BACKFILL_M09A1})
+    de_app = {
+        MovimientoCaja.Origen.RETENCION_CBU, MovimientoCaja.Origen.BACKFILL_M09A1,
+        MovimientoCaja.Origen.DEVOLUCION_CBU,
+    }
+    asiento_app = bool(origenes & de_app)
+    asiento_caja = bool(origenes - de_app)
     app = bool(pagos or rets or asiento_app)
     filtro = Q(turno_raiz_id__in=lista)
     if sesiones:

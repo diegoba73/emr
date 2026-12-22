@@ -46,6 +46,14 @@ from .views_reservas import (
     SlotsReservaCBU,
     VerificacionReservasCBU,
 )
+from .views_devoluciones import (
+    CompensacionesVerificacion,
+    ConfirmarDevolucion,
+    HorariosCompensacion,
+    MisCompensaciones,
+    PedirDevolucion,
+    ReubicarTurno,
+)
 
 urlpatterns = [
     path('institucion/', InstitucionMovil.as_view()),
@@ -71,6 +79,13 @@ urlpatterns = [
     path('reservas-cbu/<int:pk>/corregir/', CorregirReservaCBU.as_view()),
     path('reservas-cbu/<int:pk>/descartar/', DescartarReservaCBU.as_view()),
     path('reservas-cbu/<int:pk>/confirmar/', ConfirmarReservaCBU.as_view()),
+    # TURNOS-M09b: cancelación de un turno pagado (reubicar o devolver).
+    path('compensaciones/', MisCompensaciones.as_view()),
+    path('compensaciones/verificacion/', CompensacionesVerificacion.as_view()),
+    path('compensaciones/<int:pk>/horarios/', HorariosCompensacion.as_view()),
+    path('compensaciones/<int:pk>/devolucion/', PedirDevolucion.as_view()),
+    path('compensaciones/<int:pk>/reubicar/', ReubicarTurno.as_view()),
+    path('compensaciones/<int:pk>/confirmar-devolucion/', ConfirmarDevolucion.as_view()),
     path('logout/', LogoutMovil.as_view()),
     path('push/', PushMovil.as_view()),
     path('llamado-activo/', LlamadoActivoMovil.as_view()),

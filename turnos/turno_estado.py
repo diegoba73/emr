@@ -366,6 +366,7 @@ def cancelar_turno(
     view_name: str = 'TurnoViewSet.cancelar',
     desde_modulo_estudios: bool = False,
     extra_metadata: dict | None = None,
+    es_reemplazo: bool = False,
 ) -> TurnoEstadoOutcome:
     """Cancela el turno. ``extra_metadata`` (aditivo, M07a): datos sin PHI que se
     suman al evento de auditoría de la transición (p. ej. respuesta del paciente)."""
@@ -414,7 +415,16 @@ def cancelar_turno(
     if rechazo_reprogramacion:
         turno.requiere_aceptacion_paciente = False
         update_fields.append('requiere_aceptacion_paciente')
-    turno.save(update_fields=update_fields)
+    with transaction.atomic():
+        turno.save(update_fields=update_fields)
+        if not es_reemplazo:
+            # M09b: cancelación real de un turno pagado por la app → compensación.
+            from movil import caja_agenda, devoluciones
+
+            try:
+                devoluciones.al_cancelar_turno(turno, actor=actor)
+            except caja_agenda.CompromisoAgendaError as exc:
+                raise TurnoEstadoTransitionError(exc.message) from None
     _audit_transition(
         turno=turno,
         before=before,
@@ -754,6 +764,7 @@ def reprogramar_turno(
             motivo=motivo_limpio,
             view_name=view_name,
             desde_modulo_estudios=desde_modulo_estudios or es_pedido_estudio,
+            es_reemplazo=True,
         )
 
         if es_pedido_estudio:

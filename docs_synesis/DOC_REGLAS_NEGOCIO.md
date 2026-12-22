@@ -371,3 +371,12 @@ Ver sección anterior y `DOC_RIESGOS_DEUDA_TECNICA.md`.
 
 - Reglas exactas de `DashboardViewSet`.
 - Si existe workflow de informe legal aparte de la API.
+
+## TURNOS-M09b — cancelación de un turno pagado por la app [IMPLEMENTADO en copia, sin pantallas]
+
+- Se abre una compensación cuando `turno_estado.cancelar_turno` cancela un turno con transferencia confirmada. No la abren la reprogramación (el turno reemplazado) ni «No asistió».
+- El rechazo por el paciente de un horario propuesto por el profesional también la abre: no fue una cancelación voluntaria.
+- El titular elige **reubicar** (mismo profesional, horario de consultorio libre, sin otra transferencia, sin consumir su reprogramación y sin plazo mínimo de anticipación) o **pedir devolución** (definitivo).
+- La devolución la confirma el médico dueño o su secretaría asignada con la referencia bancaria. Recién ahí se asienta `DEVOLUCION_COBRO` por el neto percibido, una sola vez por reserva. Synesis no transfiere dinero.
+- Se puede resolver con el piloto apagado.
+- Cuidado operativo: cancelar un turno pagado porque el paciente avisó que no va también abre la compensación; para una falta corresponde «No asistió».
