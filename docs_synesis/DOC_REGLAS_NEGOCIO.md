@@ -389,3 +389,10 @@ Ver sección anterior y `DOC_RIESGOS_DEUDA_TECNICA.md`.
 - Cerrar es manual, sobre el resumen revisado (se rechaza si hubo movimientos nuevos), nunca de un período sin terminar (el día actual sí se puede cerrar).
 - El cierre es inmutable. Los movimientos tardíos y las correcciones posteriores se muestran aparte con fecha, motivo y actor.
 - Pendiente: resolución de garantías (devolver o dar por perdidas) y pantallas.
+
+## TURNOS-M09d — garantías y caja presencial [IMPLEMENTADO en copia, sin pantallas]
+
+- La garantía cobrada se **devuelve** cuando el paciente asiste (turno realizado, sesión realizada o llegada registrada) o si el turno se cancela. La devolución la confirma el médico o la secretaría asignada; el sistema no mueve dinero.
+- Se **pierde** solo por la acción «no asistió», con motivo, después del horario y sin llegada ni propuesta pendiente; en esos casos la acción se rechaza. Cancelar no pierde la garantía.
+- Panel (corrige M09c): **en caja** = dinero recibido menos devuelto; **ingreso** = cobros − reintegros ± ajustes + garantías perdidas; **a devolver** = saldo de garantías al fin del período. Perder una garantía no saca efectivo.
+- Sin garantías cobradas, «no asistió» se comporta como antes. La caja sigue apagada (`CAJA_PRESENCIAL_ENABLED`).

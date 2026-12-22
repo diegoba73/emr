@@ -923,8 +923,16 @@ def marcar_no_asistio_turno(
         )
 
     before = safe_model_snapshot(turno)
-    turno.estado = Turno.Estado.CANCELADO
-    turno.save(update_fields=['estado', 'updated_at'])
+    from movil import caja_presencial
+
+    with transaction.atomic():
+        try:
+            # TURNOS-M09d: con garantía cobrada, la ausencia validada la da por perdida.
+            caja_presencial.perder_por_ausencia(turno, actor=actor, motivo=motivo_limpio)
+        except caja_presencial.CajaPresencialError as exc:
+            raise TurnoEstadoTransitionError(exc.message) from None
+        turno.estado = Turno.Estado.CANCELADO
+        turno.save(update_fields=['estado', 'updated_at'])
     _audit_transition(
         turno=turno,
         before=before,

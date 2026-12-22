@@ -59,7 +59,8 @@ def test_totales_sin_doble_conteo_y_garantia_aparte(env):
     assert t['cobros_transferencia'] == '10000.00' and t['cobros_efectivo'] == '2000.00'
     assert t['reintegros'] == '100.00' and t['ajustes'] == '-50.00'
     assert t['garantias_cobradas'] == '700.00'
-    assert t['neto'] == '11850.00'
+    assert t['ingreso'] == '11850.00' and t['en_caja'] == '12550.00'
+    assert t['garantias_a_devolver'] == '700.00'
 
 
 def test_cierre_congela_y_muestra_lo_posterior_aparte(env):
@@ -75,8 +76,8 @@ def test_cierre_congela_y_muestra_lo_posterior_aparte(env):
         clave_origen='AJ-P2', actor=env['user'],
     )
     r2 = _resumen(c, env)
-    assert r2.data['cierre']['totales']['neto'] == '10000.00'
-    assert r2.data['totales']['neto'] == '9500.00'
+    assert r2.data['cierre']['totales']['ingreso'] == '10000.00'
+    assert r2.data['totales']['ingreso'] == '9500.00'
     assert [p['importe'] for p in r2.data['posteriores']] == ['-500.00']
     assert r2.data['posteriores'][0]['motivo'] == 'Importe real menor'
     assert _cerrar(c, env, r2.data['version']).status_code == 409  # ya cerrado
@@ -97,13 +98,13 @@ def test_el_mes_sale_del_libro_y_no_se_cierra_abierto(env):
     dia = _resumen(c, env)
     assert _cerrar(c, env, dia.data['version']).status_code == 201
     mes = _resumen(c, env, 'MES')
-    assert mes.data['totales']['neto'] == '10000.00'
+    assert mes.data['totales']['ingreso'] == '10000.00'
     if finanzas.rango('MES', finanzas.hoy())[1] > finanzas.hoy():
         assert not mes.data['puede_cerrar']
         assert _cerrar(c, env, mes.data['version'], 'MES').status_code == 400
     pasado = finanzas.hoy().replace(day=1) - timedelta(days=1)
     anterior = _resumen(c, env, 'MES', pasado)
-    assert anterior.data['totales']['neto'] == '0.00'
+    assert anterior.data['totales']['ingreso'] == '0.00'
     assert _cerrar(c, env, anterior.data['version'], 'MES', pasado).status_code == 201
 
 
@@ -123,7 +124,7 @@ def test_permisos_independientes(env):
 
     solo_ve = _movil(_sec(env, 'sec-ve', ver=True).username)
     r = _resumen(solo_ve, env)
-    assert r.data['totales']['neto'] == '10000.00' and not r.data['puede_cerrar']
+    assert r.data['totales']['ingreso'] == '10000.00' and not r.data['puede_cerrar']
     assert _cerrar(solo_ve, env, r.data['version']).status_code == 403
 
     nada = _movil(_sec(env, 'sec-nada').username)

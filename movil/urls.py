@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 
 from pacientes.views import ObraSocialViewSet
 from usuarios.views import PacienteRegisterView
@@ -47,6 +47,7 @@ from .views_reservas import (
     VerificacionReservasCBU,
 )
 from .views_finanzas import CierresPanel, MedicosPanel, ResumenPanel
+from . import views_caja
 from .views_devoluciones import (
     CompensacionesVerificacion,
     ConfirmarDevolucion,
@@ -87,6 +88,8 @@ urlpatterns = [
     path('compensaciones/<int:pk>/devolucion/', PedirDevolucion.as_view()),
     path('compensaciones/<int:pk>/reubicar/', ReubicarTurno.as_view()),
     path('compensaciones/<int:pk>/confirmar-devolucion/', ConfirmarDevolucion.as_view()),
+    # TURNOS-M09d: caja presencial (app).
+    path('caja/', include(views_caja.rutas(movil=True))),
     # TURNOS-M09c: panel económico y cierres por profesional.
     path('finanzas/medicos/', MedicosPanel.as_view()),
     path('finanzas/<int:medico_id>/resumen/', ResumenPanel.as_view()),

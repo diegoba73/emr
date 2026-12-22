@@ -87,6 +87,12 @@ MSG = {
     'datos_invalidos': 'Los datos de la garantía no son válidos.',
     'version_desactualizada': 'La configuración cambió. Recargá antes de guardar.',
     'inconsistencia': 'La cuenta de caja de esta prestación necesita revisión antes de operar.',
+    'sin_garantia': 'Este turno no tiene una garantía pendiente.',
+    'sin_asistencia': 'La garantía se devuelve cuando el paciente asiste o si el turno se cancela.',
+    'ausencia_no_comprobable': (
+        'El turno tiene una garantía cobrada: la ausencia se registra después del horario y '
+        'solo si no figura que el paciente haya llegado.'
+    ),
     'no_registrado': 'No se pudo registrar la operación de caja.',
 }
 
@@ -853,3 +859,120 @@ def configurar_garantia(actor, *, consulta_habilitada, consulta_importe, estudio
     except Exception:
         logger.exception('Fallo de auditoría de la garantía en caja del médico %s', medico_id)
     return cond
+
+
+# ------------------------------------------------------------------ garantías (M09d)
+
+def _asistio(turno) -> bool:
+    from estudios.models import SesionActividad
+    from recepcion.models import LlegadaRecepcion
+    from turnos.models import Turno
+
+    E = LlegadaRecepcion.EstadoFlujo
+    return (
+        turno.estado == Turno.Estado.REALIZADO
+        or SesionActividad.objects.filter(
+            turno_id=turno.pk, estado_sesion=SesionActividad.EstadoSesion.REALIZADA,
+        ).exists()
+        or LlegadaRecepcion.objects.filter(turno_id=turno.pk)
+        .filter(Q(checkin_en__isnull=False) | Q(estado_flujo__in=(E.EN_ATENCION, E.ATENDIDO)))
+        .exists()
+    )
+
+
+def _garantia_de(turno_id: int):
+    """Cuenta con garantía cobrada sin resolver en la cadena del turno (bloqueada) y su cobro."""
+    from . import caja_agenda
+
+    E = CuentaPrestacionCaja.EstadoGarantia
+    pendientes = CuentaPrestacionCaja.objects.filter(garantia_estado=E.PENDIENTE_RESOLUCION)
+    if not pendientes.exists():
+        return None, None  # sin garantías cobradas: nada cambia
+    try:
+        comp = caja_agenda.compromiso(turno_id)
+    except caja_agenda.CompromisoAgendaError:
+        _rechazo('inconsistencia')
+    if comp is None:
+        return None, None
+    ids = list(
+        pendientes.filter(Q(turno_raiz_id__in=comp.turnos) | Q(sesion_id__in=comp.sesiones))
+        .values_list('pk', flat=True)
+    )
+    if not ids:
+        return None, None
+    if len(ids) > 1:
+        _rechazo('inconsistencia')
+    cuenta = CuentaPrestacionCaja.objects.get(pk=ids[0])
+    caja.bloquear_medico(cuenta.medico_id)
+    ret_mod.bloquear_fila(CuentaPrestacionCaja, cuenta.pk)
+    cuenta = CuentaPrestacionCaja.objects.get(pk=cuenta.pk)
+    if cuenta.garantia_estado != E.PENDIENTE_RESOLUCION:
+        return None, None
+    vinculo = CobroPrestacionCaja.objects.filter(
+        cuenta_id=cuenta.pk, concepto=CobroPrestacionCaja.Concepto.GARANTIA,
+    ).select_related('movimiento').first()
+    if vinculo is None or vinculo.movimiento.medico_id != cuenta.medico_id:
+        _rechazo('inconsistencia')
+    return cuenta, vinculo.movimiento
+
+
+def _resolver_garantia(cuenta, cobro, *, estado, tipo, turno_id, motivo, actor) -> None:
+    try:
+        movimiento = caja.registrar_resolucion_garantia(
+            cuenta_id=cuenta.pk, tipo=tipo, cobro=cobro, turno_id=turno_id,
+            motivo=motivo[:255], actor=actor,
+        )
+    except caja.LibroCajaError:
+        raise CajaPresencialError('no_registrado') from None
+    cuenta.garantia_estado = estado
+    cuenta.garantia_resolucion = movimiento
+    cuenta.save(update_fields=['garantia_estado', 'garantia_resolucion', 'actualizado_en'])
+    _auditar(f'CAJA_PRESENCIAL_GARANTIA_{estado}', actor_id=getattr(actor, 'pk', None), cuenta=cuenta)
+
+
+def devolver_garantia(actor, turno_id) -> dict:
+    """El personal confirma que ENTREGÓ la garantía (asistió o el turno se canceló).
+    No mueve dinero real: registra la devolución hecha en ventanilla."""
+    from turnos.models import HistorialReprogramacionTurno as H, Turno
+
+    from . import caja_agenda
+
+    if not habilitada():
+        _rechazo('caja_apagada')
+    actor_id = getattr(actor, 'pk', None)
+    if actor_id is None or not getattr(actor, 'is_authenticated', False):
+        _rechazo('sin_permiso')
+    turno_id = _id_entero(turno_id)
+    with transaction.atomic():
+        caja_agenda.bloquear_turno(turno_id)
+        turno = Turno.objects.filter(pk=turno_id).first()
+        if turno is None or H.objects.filter(turno_anterior_id=turno_id).exists():
+            _rechazo('sin_garantia')
+        cuenta, cobro = _garantia_de(turno_id)
+        if cuenta is None:
+            _rechazo('sin_garantia')
+        _autorizar(actor_id, cuenta.medico_id, cuenta.sede)
+        if not (turno.estado == Turno.Estado.CANCELADO or _asistio(turno)):
+            _rechazo('sin_asistencia')
+        _resolver_garantia(
+            cuenta, cobro, estado=CuentaPrestacionCaja.EstadoGarantia.DEVUELTA,
+            tipo=MovimientoCaja.Tipo.DEVOLUCION_GARANTIA, turno_id=turno_id, motivo='', actor=actor,
+        )
+    return {'garantia': {'estado': cuenta.garantia_estado, 'importe': _txt(cuenta.garantia_importe)}}
+
+
+def perder_por_ausencia(turno, *, actor, motivo: str) -> None:
+    """Llamar SOLO desde la acción de no asistencia, en su transacción y con el turno
+    bloqueado. Sin garantía cobrada no hace nada."""
+    cuenta, cobro = _garantia_de(turno.pk)
+    if cuenta is None:
+        return
+    if (
+        turno.fecha_hora_inicio > ret_mod.ahora() or turno.requiere_aceptacion_paciente
+        or _asistio(turno)
+    ):
+        _rechazo('ausencia_no_comprobable')
+    _resolver_garantia(
+        cuenta, cobro, estado=CuentaPrestacionCaja.EstadoGarantia.PERDIDA,
+        tipo=MovimientoCaja.Tipo.PERDIDA, turno_id=turno.pk, motivo=motivo, actor=actor,
+    )

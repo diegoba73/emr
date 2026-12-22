@@ -671,3 +671,18 @@ Base `/api/movil/finanzas/`, médico o secretaría asignada, respuestas `no-stor
 | `POST <medico_id>/cierres/` `{tipo, fecha, version}` | cerrar (201; reintento 200) |
 
 Errores: 404 sin acceso, 403 `sin_permiso` / `sede_no_asignada`, 409 `ya_cerrado` / `resumen_desactualizado`, 400 `periodo_futuro` / `periodo_abierto`.
+
+### TURNOS-M09d — caja presencial [IMPLEMENTADO, sin pantallas, apagada]
+
+Mismas rutas en `/api/movil/caja/` (app) y `/api/caja-presencial/` (web). Médico del turno o secretaría asignada.
+
+| Método y ruta | Uso |
+|---|---|
+| `GET turnos/<id>/` | cuenta, cobros, saldo y garantía |
+| `POST turnos/<id>/valor/` `{importe}` | fijar el valor particular (una vez) |
+| `POST turnos/<id>/cobros/` `{importe, clave}` | seña, saldo o total |
+| `POST turnos/<id>/garantia/` `{clave}` | cobrar la garantía |
+| `POST turnos/<id>/garantia/devolver/` | registrar la devolución entregada |
+| `GET\|PUT garantia-config/` | garantía propia del médico |
+
+Errores: 403 `sin_permiso` / `caja_apagada`, 400 datos inválidos, 409 el resto.

@@ -150,14 +150,32 @@ def _originales(movimientos) -> dict:
     return salida
 
 
-def totales(movimientos) -> dict:
-    """Cada movimiento en un solo renglón. Las garantías no son ingreso."""
+GARANTIA = (Tipo.GARANTIA_COBRADA, Tipo.DEVOLUCION_GARANTIA, Tipo.PERDIDA)
+
+
+def _historial_garantias(medico_id, hasta) -> list:
+    """Garantías y sus correcciones desde siempre hasta el fin del período."""
+    filas = list(MovimientoCaja.objects.filter(
+        medico_id=medico_id, fecha_operacion_local__lte=hasta, tipo__in=GARANTIA,
+    ))
+    frontera = [m.pk for m in filas]
+    while frontera:
+        nuevas = list(MovimientoCaja.objects.filter(
+            corrige_id__in=frontera, fecha_operacion_local__lte=hasta,
+        ))
+        filas += nuevas
+        frontera = [m.pk for m in nuevas]
+    return filas
+
+
+def totales(movimientos, historial_garantias=()) -> dict:
+    """Cada movimiento en un solo renglón. Una garantía cobrada no es ingreso: lo es
+    recién si se pierde por ausencia, y esa pérdida no saca dinero de la caja."""
     t = {k: CERO for k in (
         'cobros_transferencia', 'cobros_efectivo', 'cobros_otros', 'reintegros', 'ajustes',
         'garantias_cobradas', 'garantias_devueltas', 'garantias_perdidas', 'ajustes_garantias',
-        'senas', 'saldos',
+        'senas', 'saldos', 'ajustes_perdidas',
     )}
-    de_garantia = {Tipo.GARANTIA_COBRADA, Tipo.DEVOLUCION_GARANTIA, Tipo.PERDIDA}
     originales = _originales(movimientos)
     conceptos = dict(
         CobroPrestacionCaja.objects.filter(movimiento_id__in=[m.pk for m in movimientos])
@@ -165,7 +183,11 @@ def totales(movimientos) -> dict:
     )
     for m in movimientos:
         if m.tipo in MovimientoCaja.TIPOS_AJUSTE:
-            clave = 'ajustes_garantias' if originales[m.pk][0] in de_garantia else 'ajustes'
+            original = originales[m.pk][0]
+            clave = (
+                'ajustes_perdidas' if original == Tipo.PERDIDA
+                else 'ajustes_garantias' if original in GARANTIA else 'ajustes'
+            )
             t[clave] += m.importe * m.signo
         elif m.tipo in (Tipo.COBRO_CAJA, Tipo.COBRO_TRANSFERENCIA):
             medio = {'TRANSFERENCIA': 'transferencia', 'EFECTIVO': 'efectivo'}.get(m.medio, 'otros')
@@ -183,10 +205,17 @@ def totales(movimientos) -> dict:
             t['garantias_devueltas'] += m.importe
         else:
             t['garantias_perdidas'] += m.importe
-    t['neto'] = (
-        t['cobros_transferencia'] + t['cobros_efectivo'] + t['cobros_otros']
-        - t['reintegros'] + t['ajustes']
+    cobros = t['cobros_transferencia'] + t['cobros_efectivo'] + t['cobros_otros']
+    # Una corrección sobre una pérdida cambia lo reconocido, no el efectivo.
+    t['garantias_perdidas'] -= t.pop('ajustes_perdidas')
+    t['ingreso'] = cobros - t['reintegros'] + t['ajustes'] + t['garantias_perdidas']
+    t['en_caja'] = (
+        cobros - t['reintegros'] + t['ajustes'] + t['ajustes_garantias']
+        + t['garantias_cobradas'] - t['garantias_devueltas']
     )
+    # Saldo acumulado que todavía hay que devolver (o dar por perdido) al fin del período:
+    # en el libro todo lo de garantías ya viene con signo.
+    t['garantias_a_devolver'] = sum((m.importe * m.signo for m in historial_garantias), CERO)
     return {k: str(v.quantize(caja.CENTAVO)) for k, v in t.items()}
 
 
@@ -240,7 +269,8 @@ def resumen(user, medico_id, tipo: str, fecha: date) -> dict:
     medico, derechos = _medico_y_acceso(user, medico_id)
     desde, hasta = rango(tipo, fecha)
     movimientos = _movimientos(medico.pk, desde, hasta)
-    _exigir_sedes(derechos, movimientos)
+    garantias = _historial_garantias(medico.pk, hasta)
+    _exigir_sedes(derechos, movimientos + garantias)
     cierre = CierreCaja.objects.filter(medico=medico, tipo=tipo, desde=desde).first()
     data = {
         'medico_id': medico.pk, 'tipo': tipo, 'desde': desde.isoformat(),
@@ -250,7 +280,7 @@ def resumen(user, medico_id, tipo: str, fecha: date) -> dict:
         'cierre': _cierre_dict(cierre, ver=derechos.ver) if cierre else None,
     }
     if derechos.ver:
-        data['totales'] = totales(movimientos)
+        data['totales'] = totales(movimientos, garantias)
         data['posteriores'] = _posteriores(cierre, movimientos) if cierre else []
     return data
 
@@ -279,7 +309,8 @@ def cerrar(user, medico_id, tipo: str, fecha: date, version: str) -> tuple[dict,
         if not derechos.cerrar:
             raise _error('No tenés permiso para cerrar la caja.', 'sin_permiso', 403)
         movimientos = _movimientos(medico.pk, desde, hasta)
-        _exigir_sedes(derechos, movimientos)
+        garantias = _historial_garantias(medico.pk, hasta)
+        _exigir_sedes(derechos, movimientos + garantias)
         previo = CierreCaja.objects.filter(medico=medico, tipo=tipo, desde=desde).first()
         if previo is not None:
             if previo.version == version:
@@ -292,7 +323,7 @@ def cerrar(user, medico_id, tipo: str, fecha: date, version: str) -> tuple[dict,
             )
         cierre = CierreCaja.objects.create(
             medico=medico, tipo=tipo, desde=desde, hasta=hasta, version=version,
-            totales=totales(movimientos), movimiento_ids=[m.pk for m in movimientos],
+            totales=totales(movimientos, garantias), movimiento_ids=[m.pk for m in movimientos],
             sedes=sorted({m.sede for m in movimientos}),
             cerrado_por_id=user.pk, cerrado_en=ret_mod.ahora(),
         )

@@ -88,7 +88,10 @@ def clave_transferencia(retencion_id: int) -> str:
 PREFIJO_TRANSFERENCIA = 'TRF-CBU-RET-'
 PREFIJO_PRESENCIAL = 'CAJA-PRES-'
 PREFIJO_DEVOLUCION = 'DEV-CBU-RET-'
-PREFIJOS_RESERVADOS = (PREFIJO_TRANSFERENCIA, PREFIJO_PRESENCIAL, PREFIJO_DEVOLUCION)
+PREFIJO_GARANTIA_RESUELTA = 'GAR-RES-'
+PREFIJOS_RESERVADOS = (
+    PREFIJO_TRANSFERENCIA, PREFIJO_PRESENCIAL, PREFIJO_DEVOLUCION, PREFIJO_GARANTIA_RESUELTA,
+)
 
 
 def clave_reservada(clave) -> bool:
@@ -309,6 +312,42 @@ def registrar_cobro_presencial(*, clave_operacion: str, tipo: str, importe, medi
         corrige_id=None, motivo='', actor_usuario_id=getattr(actor, 'pk', None),
         actor_auditoria=actor,
     )
+
+
+def neto_corregido(movimiento: MovimientoCaja) -> Decimal:
+    """Importe vigente de un asiento tras sus correcciones (incluidas las encadenadas)."""
+    total, frontera, vistos = movimiento.importe * movimiento.signo, [movimiento.pk], {movimiento.pk}
+    while frontera:
+        filas = [
+            m for m in MovimientoCaja.objects.filter(corrige_id__in=frontera) if m.pk not in vistos
+        ]
+        total += sum((m.importe * m.signo for m in filas), Decimal('0'))
+        frontera = [m.pk for m in filas]
+        vistos.update(frontera)
+    return (total * movimiento.signo).quantize(CENTAVO)
+
+
+def registrar_resolucion_garantia(*, cuenta_id: int, tipo: str, cobro: MovimientoCaja, turno_id: int,
+                                  motivo: str, actor) -> MovimientoCaja:
+    """TURNOS-M09d: devolución o pérdida de una garantía, UNA por cuenta (clave única).
+
+    El llamador ya validó permisos y asistencia y tiene bloqueado el turno.
+    """
+    if tipo not in (MovimientoCaja.Tipo.DEVOLUCION_GARANTIA, MovimientoCaja.Tipo.PERDIDA):
+        raise LibroCajaError('Este movimiento se registra por su circuito propio.')
+    importe = neto_corregido(cobro)
+    if importe <= 0:
+        raise LibroCajaError('No hay garantía pendiente.')
+    mov, _ = _insertar(
+        clave_origen=f'{PREFIJO_GARANTIA_RESUELTA}{cuenta_id}', tipo=tipo, medio=cobro.medio,
+        importe=importe, origen=MovimientoCaja.Origen.CAJA, medico_id=cobro.medico_id,
+        fecha_operacion=None, sede=cobro.sede, sede_certeza=cobro.sede_certeza,
+        paciente_id_origen=cobro.paciente_id_origen, turno_id_origen=turno_id,
+        recurso_id_origen=cobro.recurso_id_origen, pago_id_origen=None, retencion_id=None,
+        corrige_id=None, motivo=motivo, actor_usuario_id=getattr(actor, 'pk', None),
+        actor_auditoria=actor,
+    )
+    return mov
 
 
 def _paciente_fusionado(paciente_id) -> bool:
