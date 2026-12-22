@@ -442,3 +442,8 @@ Solo escritorio (sin cambios de servidor, portal ni app).
 **Validación (mayo 2026):** `npm exec -- tsc --noEmit` OK; `npm run build` OK.
 
 **C6.4.2-A:** `UpdateEstudioComplementarioPayload` tipado aparte de create (sin `paciente_id` ni `estado` en PATCH). Jest/E2E dedicados: deuda.
+
+### TURNOS-M09d — caja en recepción [IMPLEMENTADO en copia, apagada]
+
+`RecepcionTablero` muestra «Caja» en cada turno y «Garantías pendientes» solo a médico o secretaría y solo si `GET /api/caja-presencial/estado/` informa la caja encendida. Componentes en `components/caja/`, cliente `services/cajaApi.ts`. Un reintento del mismo cobro reutiliza la referencia.
+

@@ -122,3 +122,16 @@ def test_ausencia_sin_garantia_no_cambia_nada(on):
     _ausente(env)
     env.turno.refresh_from_db()
     assert env.turno.estado == Turno.Estado.CANCELADO
+
+
+def test_pendientes_incluye_cancelados_y_respeta_asignacion(env):
+    web = APIClient()
+    web.force_authenticate(env.user)
+    url = '/api/caja-presencial/garantias-pendientes/'
+    assert web.get('/api/caja-presencial/estado/').data == {'habilitada': True}
+    assert web.get(url).data['garantias'][0]['puede_devolver'] is False
+    turno_estado.cancelar_turno(env.turno, actor=env.user, motivo='Canceló')
+    fila = web.get(url).data['garantias'][0]
+    assert fila['turno_id'] == env.turno.pk and fila['puede_devolver'] is True
+    web.force_authenticate(_consulta('GAR4').user)
+    assert web.get(url).data['garantias'] == []

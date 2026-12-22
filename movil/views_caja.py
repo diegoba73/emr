@@ -73,6 +73,23 @@ class Resumen(_Base):
         return self.ok(cp.resumen(request.user, turno_id))
 
 
+class Estado(_Base):
+    """Para que las pantallas muestren la caja solo si está encendida."""
+
+    def get(self, request):
+        return self.ok({'habilitada': cp.habilitada()})
+
+
+class Pendientes(_Base):
+    def get(self, request):
+        return self.ok({'garantias': cp.garantias_pendientes(request.user)})
+
+
+class Abrir(_Base):
+    def post(self, request, turno_id):
+        return self.ok(cp.abrir_cuenta(request.user, turno_id))
+
+
 class Valor(_Base):
     def post(self, request, turno_id):
         return self.ok(cp.fijar_valor(request.user, turno_id, _datos(Importe, request.data)['importe']))
@@ -123,7 +140,10 @@ class CondicionGarantia(_Base):
 
 
 VISTAS = (
+    ('estado/', Estado),
+    ('garantias-pendientes/', Pendientes),
     ('turnos/<int:turno_id>/', Resumen),
+    ('turnos/<int:turno_id>/abrir/', Abrir),
     ('turnos/<int:turno_id>/valor/', Valor),
     ('turnos/<int:turno_id>/cobros/', Cobros),
     ('turnos/<int:turno_id>/garantia/', CobrarGarantia),

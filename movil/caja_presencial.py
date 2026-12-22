@@ -976,3 +976,66 @@ def perder_por_ausencia(turno, *, actor, motivo: str) -> None:
         cuenta, cobro, estado=CuentaPrestacionCaja.EstadoGarantia.PERDIDA,
         tipo=MovimientoCaja.Tipo.PERDIDA, turno_id=turno.pk, motivo=motivo, actor=actor,
     )
+
+
+def _turno_vigente(turno_id: int) -> int:
+    """Último turno de la cadena a partir del que recibió el cobro."""
+    from estudios.models import HistorialTurnoSesionActividad as HS
+    from turnos.models import HistorialReprogramacionTurno as H
+
+    visto = {turno_id}
+    while len(visto) <= LIMITE_CADENA:
+        siguiente = (
+            H.objects.filter(turno_anterior_id=turno_id).values_list('turno_nuevo_id', flat=True).first()
+            or HS.objects.filter(turno_anterior_id=turno_id).values_list('turno_nuevo_id', flat=True).first()
+        )
+        if siguiente is None or siguiente in visto:
+            break
+        visto.add(siguiente)
+        turno_id = siguiente
+    return turno_id
+
+
+def garantias_pendientes(actor) -> list[dict]:
+    """Garantías cobradas sin resolver de los profesionales que el operador puede atender.
+
+    Incluye turnos cancelados, que ya no figuran en el tablero y hay que devolver."""
+    from medicos.models import Medico
+    from turnos.models import Turno
+
+    if not habilitada():
+        _rechazo('caja_apagada')
+    actor_id = getattr(actor, 'pk', None)
+    if actor_id is None or not getattr(actor, 'is_authenticated', False):
+        _rechazo('sin_permiso')
+    medicos = set(Medico.objects.filter(user_id=actor_id).values_list('pk', flat=True))
+    medicos |= set(AsignacionSecretariaMedico.objects.filter(
+        secretaria_id=actor_id, activo=True,
+    ).values_list('medico_id', flat=True))
+    salida = []
+    cuentas = (
+        CuentaPrestacionCaja.objects.filter(
+            medico_id__in=medicos,
+            garantia_estado=CuentaPrestacionCaja.EstadoGarantia.PENDIENTE_RESOLUCION,
+        ).select_related('paciente', 'medico').order_by('creado_en', 'pk')
+    )
+    for cuenta in cuentas:
+        try:
+            _autorizar(actor_id, cuenta.medico_id, cuenta.sede)
+        except CajaPresencialError:
+            continue
+        cobrado_en = CobroPrestacionCaja.objects.filter(
+            cuenta_id=cuenta.pk, concepto=CobroPrestacionCaja.Concepto.GARANTIA,
+        ).values_list('turno_id_origen', flat=True).first()
+        turno = Turno.objects.filter(pk=_turno_vigente(cobrado_en)).first() if cobrado_en else None
+        if turno is None:
+            continue
+        salida.append({
+            'turno_id': turno.pk,
+            'paciente_nombre': f'{cuenta.paciente.apellido}, {cuenta.paciente.nombre}',
+            'medico_nombre': f'{cuenta.medico.apellido}, {cuenta.medico.nombre}',
+            'inicio': turno.fecha_hora_inicio.isoformat(),
+            'importe': _txt(cuenta.garantia_importe),
+            'puede_devolver': turno.estado == Turno.Estado.CANCELADO or _asistio(turno),
+        })
+    return salida

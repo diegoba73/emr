@@ -45,6 +45,9 @@ import { normalizeRol } from '../utils/permissions';
 import { apiService } from '../services/api';
 import AtencionDetailDrawer from '../modules/atenciones/components/AtencionDetailDrawer';
 import PageHeader from '../components/common/PageHeader';
+import CajaTurnoDialog from '../components/caja/CajaTurnoDialog';
+import GarantiasPendientesDialog from '../components/caja/GarantiasPendientesDialog';
+import { getCajaHabilitada } from '../services/cajaApi';
 import { sectionSx } from '../components/common/pageLayoutSx';
 
 const ESTADO_COLOR: Record<string, 'default' | 'info' | 'warning' | 'success' | 'error' | 'primary'> =
@@ -202,6 +205,36 @@ const TableroSesion: React.FC<{ currentUser: User }> = ({ currentUser }) => {
   // Capacidades generales previas del tablero (no las de pago, que son explícitas).
   const soySecretaria = !soyMedico && !soyLab;
   const puedePago = puedeVerPagoRecepcion(currentUser);
+  // TURNOS-M09d: caja de ventanilla. El servidor decide quién opera cada profesional.
+  const rolPuedeCaja = rol === 'medico' || rol === 'secretaria';
+  const [cajaHabilitada, setCajaHabilitada] = useState(false);
+  const [cajaTurno, setCajaTurno] = useState<{ id: number; paciente: string } | null>(null);
+  const [verGarantias, setVerGarantias] = useState(false);
+  const puedeCaja = rolPuedeCaja && cajaHabilitada;
+  useEffect(() => {
+    let vivo = true;
+    setCajaHabilitada(false);
+    setCajaTurno(null);
+    setVerGarantias(false);
+    if (rolPuedeCaja) {
+      getCajaHabilitada()
+        .then((v) => vivo && setCajaHabilitada(v))
+        .catch(() => undefined); // sin respuesta, la caja no se ofrece
+    }
+    return () => {
+      vivo = false;
+    };
+  }, [rolPuedeCaja, currentUser?.id]);
+  const botonCaja = (turnoId: number, paciente: string) => (
+    <Button
+      size="small"
+      variant="outlined"
+      aria-label={`Caja — ${paciente}`}
+      onClick={() => setCajaTurno({ id: turnoId, paciente })}
+    >
+      Caja
+    </Button>
+  );
   /** Privado de pago: autorización explícita del usuario Y campo enviado por el servidor. */
   const esPagadoOnline = (item: { pagado_online?: boolean } | null | undefined) =>
     puedePago && esPagadoOnlineItem(item);
@@ -793,7 +826,12 @@ const TableroSesion: React.FC<{ currentUser: User }> = ({ currentUser }) => {
                       </Select>
                     </TableCell>
                   )}
-                  <TableCell align="right">{renderAccionesLlegada(l)}</TableCell>
+                  <TableCell align="right">
+                    {puedeCaja && l.turno ? (
+                      <Box sx={{ mb: 0.5 }}>{botonCaja(l.turno, l.paciente_nombre || 'paciente')}</Box>
+                    ) : null}
+                    {renderAccionesLlegada(l)}
+                  </TableCell>
                 </TableRow>
               );
             })
@@ -821,9 +859,16 @@ const TableroSesion: React.FC<{ currentUser: User }> = ({ currentUser }) => {
           ) : undefined
         }
         acciones={
-          <Button variant="outlined" onClick={() => void load()} disabled={loading}>
-            Actualizar
-          </Button>
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            {puedeCaja && (
+              <Button variant="outlined" onClick={() => setVerGarantias(true)}>
+                Garantías pendientes
+              </Button>
+            )}
+            <Button variant="outlined" onClick={() => void load()} disabled={loading}>
+              Actualizar
+            </Button>
+          </Box>
         }
       />
 
@@ -1036,6 +1081,11 @@ const TableroSesion: React.FC<{ currentUser: User }> = ({ currentUser }) => {
                             )}
                           </TableCell>
                           <TableCell align="right">
+                            {puedeCaja && (
+                              <Box component="span" sx={{ mr: 0.5 }}>
+                                {botonCaja(t.turno_id, t.paciente_nombre)}
+                              </Box>
+                            )}
                             {soyMedico ? (
                               <Typography variant="caption" color="text.secondary">
                                 Esperando registro de recepción
@@ -1081,6 +1131,17 @@ const TableroSesion: React.FC<{ currentUser: User }> = ({ currentUser }) => {
           </Typography>
           {renderTablaEnCurso(atendidos)}
         </>
+      )}
+
+      {puedeCaja && cajaTurno && (
+        <CajaTurnoDialog
+          turnoId={cajaTurno.id}
+          paciente={cajaTurno.paciente}
+          onClose={() => setCajaTurno(null)}
+        />
+      )}
+      {puedeCaja && verGarantias && (
+        <GarantiasPendientesDialog onClose={() => setVerGarantias(false)} />
       )}
 
       <AtencionDetailDrawer
