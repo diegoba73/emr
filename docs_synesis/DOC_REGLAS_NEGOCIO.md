@@ -380,3 +380,12 @@ Ver sección anterior y `DOC_RIESGOS_DEUDA_TECNICA.md`.
 - La devolución la confirma el médico dueño o su secretaría asignada con la referencia bancaria. Recién ahí se asienta `DEVOLUCION_COBRO` por el neto percibido, una sola vez por reserva. Synesis no transfiere dinero.
 - Se puede resolver con el piloto apagado.
 - Cuidado operativo: cancelar un turno pagado porque el paciente avisó que no va también abre la compensación; para una falta corresponde «No asistió».
+
+## TURNOS-M09c — panel económico y cierres [IMPLEMENTADO en copia, sin pantallas]
+
+- Panel por profesional, por día o por mes, según la fecha de Buenos Aires de cada movimiento. El mes se calcula desde el libro, no sumando cierres diarios.
+- Neto = cobros − reintegros ± ajustes. Las garantías se informan aparte y no son ingreso. Señas y saldos son detalle ya incluido en los cobros.
+- «Ver totales» y «hacer cierres» son permisos independientes. El médico titular tiene ambos. Una secretaria con sedes asignadas no accede a un período con movimientos de otra sede.
+- Cerrar es manual, sobre el resumen revisado (se rechaza si hubo movimientos nuevos), nunca de un período sin terminar (el día actual sí se puede cerrar).
+- El cierre es inmutable. Los movimientos tardíos y las correcciones posteriores se muestran aparte con fecha, motivo y actor.
+- Pendiente: resolución de garantías (devolver o dar por perdidas) y pantallas.

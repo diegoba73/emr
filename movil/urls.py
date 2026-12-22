@@ -46,6 +46,7 @@ from .views_reservas import (
     SlotsReservaCBU,
     VerificacionReservasCBU,
 )
+from .views_finanzas import CierresPanel, MedicosPanel, ResumenPanel
 from .views_devoluciones import (
     CompensacionesVerificacion,
     ConfirmarDevolucion,
@@ -86,6 +87,10 @@ urlpatterns = [
     path('compensaciones/<int:pk>/devolucion/', PedirDevolucion.as_view()),
     path('compensaciones/<int:pk>/reubicar/', ReubicarTurno.as_view()),
     path('compensaciones/<int:pk>/confirmar-devolucion/', ConfirmarDevolucion.as_view()),
+    # TURNOS-M09c: panel económico y cierres por profesional.
+    path('finanzas/medicos/', MedicosPanel.as_view()),
+    path('finanzas/<int:medico_id>/resumen/', ResumenPanel.as_view()),
+    path('finanzas/<int:medico_id>/cierres/', CierresPanel.as_view()),
     path('logout/', LogoutMovil.as_view()),
     path('push/', PushMovil.as_view()),
     path('llamado-activo/', LlamadoActivoMovil.as_view()),

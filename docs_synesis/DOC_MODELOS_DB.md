@@ -420,3 +420,7 @@ Cambio adicional en `EstudioMicrobiologia.ESTADO_CHOICES`: se agregan `LISTO_PAR
 ### `movil.CompensacionTurno` (TURNOS-M09b, migración `movil.0013`, aditiva)
 
 Una por turno cancelado; a lo sumo una abierta o devuelta por retención. Estados `PENDIENTE` → `REUBICADA`, o `PENDIENTE` → `DEVOLUCION_SOLICITADA` → `DEVUELTA`. Titular, médico e importe se leen de la retención. La 0013 agrega el origen `DEVOLUCION_CBU` a `MovimientoCaja`.
+
+### `movil.CierreCaja` (TURNOS-M09c, migración `movil.0014`, aditiva)
+
+Foto inmutable por profesional, tipo (`DIA`/`MES`) y fecha inicial: totales, ids de movimientos incluidos y sedes. En PostgreSQL, triggers impiden modificar o borrar.

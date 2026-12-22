@@ -658,3 +658,16 @@ Base `/api/movil/compensaciones/`, sesión móvil, respuestas `no-store`.
 | `POST <id>/confirmar-devolucion/` `{referencia}` | médico / secretaría asignada | asienta la devolución |
 
 Errores: 404 ajena o inexistente, 409 `estado_invalido` / `horario_no_disponible` / `referencia_usada`. Avisos push: `reserva_cbu_turno_cancelado`, `reserva_cbu_devolucion_pedida`, `reserva_cbu_devolucion_confirmada` (la app todavía no los enruta).
+
+### TURNOS-M09c — panel económico (API móvil) [IMPLEMENTADO, sin pantallas]
+
+Base `/api/movil/finanzas/`, médico o secretaría asignada, respuestas `no-store`.
+
+| Método y ruta | Uso |
+|---|---|
+| `GET medicos/` | profesionales que puede operar y con qué permisos |
+| `GET <medico_id>/resumen/?tipo=DIA\|MES&fecha=AAAA-MM-DD` | resumen, versión y cierre; totales solo con permiso |
+| `GET <medico_id>/cierres/` | períodos cerrados |
+| `POST <medico_id>/cierres/` `{tipo, fecha, version}` | cerrar (201; reintento 200) |
+
+Errores: 404 sin acceso, 403 `sin_permiso` / `sede_no_asignada`, 409 `ya_cerrado` / `resumen_desactualizado`, 400 `periodo_futuro` / `periodo_abierto`.

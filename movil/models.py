@@ -1300,3 +1300,52 @@ class CompensacionTurno(models.Model):
 
     def __str__(self):  # sin importes ni datos del paciente
         return f'Compensación {self.pk} {self.estado}'
+
+
+# --------------------------------------------------------------------------- TURNOS-M09c
+
+
+class CierreCaja(models.Model):
+    """Foto inmutable de un período cerrado de un profesional. Lo que llegue después se
+    muestra aparte; la foto nunca se reescribe."""
+
+    class Tipo(models.TextChoices):
+        DIA = 'DIA', 'Diario'
+        MES = 'MES', 'Mensual'
+
+    medico = models.ForeignKey('medicos.Medico', on_delete=models.PROTECT, related_name='cierres_caja')
+    tipo = models.CharField(max_length=3, choices=Tipo.choices)
+    desde = models.DateField()
+    hasta = models.DateField()
+    version = models.CharField(max_length=64)
+    totales = models.JSONField()
+    movimiento_ids = models.JSONField()
+    sedes = models.JSONField()
+    cerrado_por_id = models.PositiveBigIntegerField()
+    cerrado_en = models.DateTimeField()
+
+    objects = _LibroQuerySet.as_manager()
+
+    class Meta:
+        base_manager_name = 'objects'
+        ordering = ['-desde', 'tipo', 'id']
+        verbose_name = 'Cierre de caja'
+        verbose_name_plural = 'Cierres de caja'
+        constraints = [
+            models.UniqueConstraint(fields=['medico', 'tipo', 'desde'], name='cierre_caja_uniq_periodo'),
+            models.CheckConstraint(condition=models.Q(hasta__gte=models.F('desde')), name='cierre_caja_rango'),
+        ]
+
+    def __str__(self):  # sin importes
+        return f'Cierre {self.pk} médico={self.medico_id} {self.tipo} {self.desde}'
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or (
+            self.pk is not None and type(self)._base_manager.filter(pk=self.pk).exists()
+        ):
+            raise LibroInmutableError('Los cierres de caja no se modifican ni se borran.')
+        kwargs['force_insert'] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise LibroInmutableError('Los cierres de caja no se modifican ni se borran.')
