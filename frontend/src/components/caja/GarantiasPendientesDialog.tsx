@@ -71,6 +71,7 @@ const GarantiasPendientesDialog: React.FC<{ onClose: () => void }> = ({ onClose 
                 {new Date(g.inicio).toLocaleString('es-AR', {
                   dateStyle: 'short',
                   timeStyle: 'short',
+                  hourCycle: 'h23',
                 })}{' '}
                 · {g.medico_nombre} · {pesos(g.importe)}
               </Typography>
