@@ -365,7 +365,10 @@ def cancelar_turno(
     motivo: str,
     view_name: str = 'TurnoViewSet.cancelar',
     desde_modulo_estudios: bool = False,
+    extra_metadata: dict | None = None,
 ) -> TurnoEstadoOutcome:
+    """Cancela el turno. ``extra_metadata`` (aditivo, M07a): datos sin PHI que se
+    suman al evento de auditoría de la transición (p. ej. respuesta del paciente)."""
     motivo_limpio = (motivo or '').strip()
     if not motivo_limpio:
         raise TurnoEstadoTransitionError('El motivo de cancelación es obligatorio.')
@@ -421,7 +424,10 @@ def cancelar_turno(
         estado_nuevo=turno.estado,
         view_name=view_name,
         motivo=motivo_limpio,
-        extra_metadata={'rechazo_reprogramacion': True} if rechazo_reprogramacion else None,
+        extra_metadata={
+            **({'rechazo_reprogramacion': True} if rechazo_reprogramacion else {}),
+            **(extra_metadata or {}),
+        } or None,
     )
     return TurnoEstadoOutcome(
         turno=turno,
@@ -443,9 +449,24 @@ def reprogramar_turno(
     recurso: Recurso | None = None,
     view_name: str = 'TurnoViewSet.reprogramar',
     desde_modulo_estudios: bool = False,
+    politica_paciente=None,
+    paciente_bloqueado: bool = False,
+    validar_recurso_final=None,
 ) -> TurnoEstadoOutcome:
     """
     Opción 2: turno nuevo en horario libre del médico + cancelar anterior + historial.
+
+    ``validar_recurso_final``: función ``(recurso) -> None`` que el llamador usa para
+    exigir reglas propias sobre el consultorio/sala RESUELTO (p. ej. sede del personal),
+    antes de guardar el turno nuevo o cancelar el anterior. ``None`` = sin cambios.
+
+    ``paciente_bloqueado``: el llamador ya tomó el cerrojo del paciente en esta
+    transacción (antes de médico/recurso); el servicio no lo repite. Por defecto lo
+    toma él (llamadas directas, staff, estudios): un solo cerrojo por flujo.
+
+    ``politica_paciente``: función ``(actor, turno) -> str | None`` que reemplaza la
+    política normal de reprogramación del paciente (la app móvil usa la suya).
+    Devuelve el mensaje de bloqueo o ``None`` si se permite.
 
     El slot nuevo debe pertenecer a la agenda publicada del médico (si tiene franjas).
     El slot anterior queda libre (turno anterior → CANCELADO) para otro paciente.
@@ -509,6 +530,12 @@ def reprogramar_turno(
         raise TurnoEstadoTransitionError('El turno debe tener un médico para reprogramar.')
     if rol == 'paciente':
         medico_efectivo = turno.medico
+    if medico_efectivo.pk != turno.medico_id:
+        # TURNOS-M05: el pago por transferencia es al CBU de ese profesional.
+        from movil.retenciones import MSG_PAGO_NO_TRASLADABLE, turno_con_pago_app
+
+        if turno_con_pago_app(turno):
+            raise TurnoEstadoTransitionError(MSG_PAGO_NO_TRASLADABLE)
 
     # Solo secretaría institucional puede generar/conservar solapamiento al
     # reprogramar (misma regla que el alta de sobreturno). Admin/superuser no.
@@ -546,7 +573,11 @@ def reprogramar_turno(
     elif rol == 'paciente':
         # Paciente solo reprograma consultas (no estudios).
         tipo_franja_requerido = 'CONSULTA'
-        if not puede_reprogramar_turno(actor, turno):
+        if politica_paciente is not None:
+            bloqueo = politica_paciente(actor, turno)
+            if bloqueo:
+                raise TurnoEstadoTransitionError(bloqueo)
+        elif not puede_reprogramar_turno(actor, turno):
             raise TurnoEstadoTransitionError(
                 motivo_bloqueo_reprogramacion_paciente(turno)
             )
@@ -575,6 +606,27 @@ def reprogramar_turno(
             'Elegí un horario de consulta del mismo médico.'
         )
 
+    if validar_recurso_final is not None:
+        # Recurso final (franja publicada), aunque el cliente no haya enviado recurso_id.
+        validar_recurso_final(recurso_efectivo)
+
+    # M09a2b1: con pago de app o cuenta de caja en la cadena, la reagenda conserva médico,
+    # titular, origen, cobertura y la sede/tipo/habilitación acordados. Sin compromiso:
+    # sin cambios. No mueve dinero (el pago queda en el turno original).
+    from movil import caja_agenda
+
+    try:
+        caja_agenda.verificar_reagenda(
+            turno,
+            medico_id=medico_efectivo.pk,
+            paciente_id=turno.paciente_id,
+            recurso_id=getattr(recurso_efectivo, 'pk', None),
+            origen=turno.origen,
+            modalidad=turno.modalidad_cobertura,
+        )
+    except caja_agenda.CompromisoAgendaError as exc:
+        raise TurnoEstadoTransitionError(exc.message) from None
+
     try:
         from estudios.pedido_paciente import validar_reprogramacion_estudio
 
@@ -599,6 +651,13 @@ def reprogramar_turno(
                     parts.append(str(val))
             raise TurnoEstadoTransitionError(' '.join(parts) if parts else str(detail)) from exc
         raise TurnoEstadoTransitionError(str(detail)) from exc
+
+    if turno.paciente_id and not paciente_bloqueado:
+        # Cerrojo del paciente ANTES de médico/recurso (orden global), para que la
+        # separación no compita con una reserva CBU del mismo paciente (cualquier actor).
+        from turnos.paciente_reserva import bloquear_paciente
+
+        bloquear_paciente(turno.paciente)
 
     try:
         # Franja publicada del médico (no cualquier horario). Sobreturno conserva excepción.

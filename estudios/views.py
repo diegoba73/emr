@@ -230,6 +230,7 @@ class EstudioComplementarioViewSet(viewsets.ModelViewSet):
         ser = AgendarTurnoEstudioDesdeAgendaSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         try:
+            services.assert_recurso_en_sedes_usuario(request.user, ser.validated_data['recurso'])
             estudio = services.agendar_turno_estudio_desde_agenda(
                 user=request.user,
                 **ser.validated_data,
@@ -252,6 +253,7 @@ class EstudioComplementarioViewSet(viewsets.ModelViewSet):
         ser = AsignarTurnoEstudioSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         try:
+            services.assert_recurso_en_sedes_usuario(request.user, ser.validated_data['recurso'])
             services.asignar_turno_estudio(estudio, user=request.user, **ser.validated_data)
         except DjangoValidationError as exc:
             return self._validation_error_response(exc)
@@ -269,6 +271,9 @@ class EstudioComplementarioViewSet(viewsets.ModelViewSet):
         ser = ReprogramarTurnoEstudioSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         try:
+            # Chequeo temprano del destino; el servicio revalida bajo cerrojo la sede del
+            # turno REAL de la sesión (no el espejo) y la del recurso destino.
+            services.assert_recurso_en_sedes_usuario(request.user, ser.validated_data['recurso'])
             services.reprogramar_turno_estudio(estudio, user=request.user, **ser.validated_data)
         except DjangoValidationError as exc:
             return self._validation_error_response(exc)

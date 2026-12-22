@@ -84,8 +84,32 @@ export interface EstudioComplementario {
   turno_recurso_id?: number | null;
   turno_recurso_nombre?: string | null;
   turno_estado?: string | null;
+  /**
+   * M08a (privado del escritorio, solo lectura): canal y cobertura del turno espejo.
+   * No confundir con `origen` (origen clínico INTERNO/EXTERNO del estudio).
+   */
+  turno_origen?: TurnoOrigenEstudio | null;
+  turno_modalidad_cobertura?: TurnoModalidadCoberturaEstudio | '' | null;
+  /** M08a: turno REAL de cada sesión (la fuente para reasignar tras «No asistiré»). */
+  sesiones_turno?: SesionTurnoEstudio[];
   created_at?: string;
   updated_at?: string;
+}
+
+export type TurnoOrigenEstudio = 'SISTEMA' | 'TELEFONO' | 'PRESENCIAL';
+export type TurnoModalidadCoberturaEstudio = 'PARTICULAR' | 'OBRA_SOCIAL';
+
+/** Fila de `sesiones_turno`; sin datos del turno si es de otra sede. */
+export interface SesionTurnoEstudio {
+  sesion_id: number;
+  numero_sesion: number;
+  estado_sesion: string;
+  turno_id?: number | null;
+  turno_estado?: string | null;
+  turno_fecha_hora_inicio?: string | null;
+  turno_origen?: TurnoOrigenEstudio | null;
+  turno_modalidad_cobertura?: TurnoModalidadCoberturaEstudio | '' | null;
+  reasignable_tras_no_asistencia: boolean;
 }
 
 export interface ArchivoEstudioComplementario {
@@ -206,6 +230,9 @@ export interface AgendarTurnoEstudioDesdeAgendaPayload {
   origen?: string;
   descripcion_clinica?: string;
   medico_id?: number | null;
+  /** M08a: canal logístico del turno (no es `origen` clínico del estudio). */
+  origen_turno?: TurnoOrigenEstudio;
+  modalidad_cobertura?: TurnoModalidadCoberturaEstudio;
 }
 
 export interface AsignarTurnoEstudioPayload {
@@ -213,6 +240,11 @@ export interface AsignarTurnoEstudioPayload {
   fecha_hora_inicio: string;
   fecha_hora_fin: string;
   medico_id?: number | null;
+  /** Sesión real a (re)asignar; obligatoria para reasignar tras «No asistiré». */
+  sesion_id?: number | null;
+  /** En reasignación, si se envían deben coincidir con el turno original (si no, 400). */
+  origen_turno?: TurnoOrigenEstudio;
+  modalidad_cobertura?: TurnoModalidadCoberturaEstudio;
 }
 
 export interface ReprogramarTurnoEstudioPayload {

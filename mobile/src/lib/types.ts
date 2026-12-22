@@ -33,6 +33,23 @@ export interface Perfil {
     numero_afiliado: string;
     plan: string;
   } | null;
+  /** Modo de reserva de consultas en la app (TURNOS-M03; servidores anteriores no lo envían). */
+  reserva_consulta?: ReservaConsulta | null;
+  /**
+   * TURNOS-M06 (aditivo): médico con ficha o secretaría asignada que verifica
+   * transferencias. Solo decide si se muestra el acceso; el servidor revalida todo.
+   */
+  puede_verificar_transferencias?: boolean;
+}
+
+export interface ReservaConsulta {
+  /** `SIN_COBRO`: reserva actual. `PARTICULAR_PAGO_TOTAL`: consulta particular con pago total. */
+  modo: string;
+  /** Si la app puede enviar la reserva directa (no afecta lectura ni reprogramación). */
+  disponible: boolean;
+  mensaje?: string;
+  /** TURNOS-M06: `TRANSFERENCIA_CBU` cuando el alta pasa por retención + transferencia. */
+  circuito?: string;
 }
 
 export type ModalidadCobertura = 'PARTICULAR' | 'OBRA_SOCIAL';
@@ -52,6 +69,11 @@ export interface Turno {
   puede_cancelar?: boolean;
   puede_reprogramar?: boolean;
   motivo_bloqueo_reprogramar?: string;
+  /** ISO del límite de reprogramación (consulta pagada por app). */
+  reprogramar_hasta?: string | null;
+  medico_especialidad_id?: number | null;
+  /** Estado para el paciente (RESERVADO, CONFIRMADO, EN_ATENCION, REALIZADO, CANCELADO). */
+  estado_presentacion?: string;
   motivo_reserva?: string | null;
   /** Vacío en turnos anteriores a la elección particular / obra social. */
   modalidad_cobertura?: ModalidadCobertura | '';
@@ -64,6 +86,35 @@ export interface Turno {
     tipo_estudio_id?: number | null;
     tipo_estudio_nombre?: string | null;
   } | null;
+  /**
+   * TURNOS-M07a (aditivo): aviso por origen para el paciente titular. Ausente en
+   * servidores anteriores y `null` en legacy/otros roles: se conserva el flujo previo.
+   */
+  aviso_asistencia?: AvisoAsistencia | null;
+}
+
+export interface AvisoAsistencia {
+  /** `PRESENCIAL`: sacado en ventanilla. `PAGADO_APP`: consulta abonada por la app. */
+  tipo: 'PRESENCIAL' | 'PAGADO_APP';
+  /** ISO (Buenos Aires). */
+  apertura: string;
+  cierre: string;
+  /** Hora del servidor al armar la respuesta: base para el desfase del reloj del teléfono. */
+  hora_referencia: string;
+  elegible: boolean;
+  /** `ASISTIRE`/`NO_ASISTIRE` (presencial) o `REAGENDAR` (pagado por app). */
+  acciones: string[];
+  respondido: boolean;
+  /** Límite de reagenda (14:00:00 hábil anterior); distinto del cierre. */
+  reagendar_hasta: string | null;
+}
+
+/** Respuesta de `POST /turnos/{id}/respuesta-asistencia/` (TURNOS-M07a). */
+export interface RespuestaAsistenciaResultado {
+  respuesta: 'ASISTIRE' | 'NO_ASISTIRE';
+  applied: boolean;
+  estado: string;
+  turno: Turno | null;
 }
 
 export interface PedidoEstudio {
@@ -88,6 +139,9 @@ export interface AnuncioRecepcion {
   tipo_actividad: string;
   puesto?: string;
   estado_flujo?: string;
+  /** M08b (opcional): consulta pagada por la app; espera sin fila administrativa. */
+  pagado_online?: boolean;
+  mensaje_pago?: string;
 }
 
 export interface TurnoEstoyEnSalaEstado {
@@ -96,10 +150,20 @@ export interface TurnoEstoyEnSalaEstado {
   en_ventana: boolean;
   puedo_estoy_en_sala: boolean;
   anunciado: boolean;
+  /** La consulta ya pasó con el médico o terminó (servidores nuevos). */
+  en_curso?: boolean;
   codigo_llamado?: string;
+  /** M08b (opcional, solo titular): pagada por la app. Ausente si un bloqueo lo impide. */
+  pagado_online?: boolean;
+  mensaje_pago?: string;
+  /** M08b (opcional): ventana «Estoy en sala» [desde, hasta) en ISO con zona. */
+  ventana_desde?: string;
+  ventana_hasta?: string;
 }
 
 export interface RecepcionHoy {
+  /** M08b (opcional): hora del servidor (ISO con zona) con la que se calculó la respuesta. */
+  servidor_ahora?: string;
   turno_hoy_id: number | null;
   puedo_estoy_en_sala: boolean;
   /** Estado por turno de hoy (consulta/estudio) para badges/botones. */
@@ -114,6 +178,7 @@ export interface Medico {
   apellido: string;
   nombre_completo?: string;
   especialidad_nombre?: string;
+  especialidad_id?: number | null;
 }
 
 export interface Slot {

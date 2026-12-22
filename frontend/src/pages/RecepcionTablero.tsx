@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -37,6 +37,7 @@ import type {
   TableroRecepcion,
   TurnoPendienteCheckin,
 } from '../types/recepcion';
+import type { User } from '../types';
 import { getSafeClinicalActionMessage } from '../utils/apiError';
 import { formatHoraDisplay } from '../utils/dateFieldFormat';
 import { useData } from '../contexts/DataContext';
@@ -111,6 +112,54 @@ function esColaDelMedico(l: LlegadaRecepcion): boolean {
   return l.estado_flujo === 'LLAMADO' && (l.zona_llamado || '') === 'MEDICO';
 }
 
+/**
+ * M08: autorización EXPLÍCITA y activa para lo privado de pago (distintivo y pase directo).
+ * Espeja `rol_ve_distintivo_pago` del servidor: solo recepción administrativa conocida
+ * (secretaría institucional, enfermería, admin o superusuario). Nunca por descarte:
+ * cuenta ausente/inactiva, rol desconocido, laboratorio, secretaria_lab, bioquímico,
+ * médico o paciente → false. Además el servidor debe enviar el campo en cada fila.
+ */
+function puedeVerPagoRecepcion(user: User | null | undefined): boolean {
+  if (!user || user.is_active === false) return false;
+  if (user.is_superuser === true) return true;
+  const rol = normalizeRol(user);
+  return rol === 'secretaria' || rol === 'enfermeria' || rol === 'admin';
+}
+
+function esPagadoOnlineItem(item: { pagado_online?: boolean } | null | undefined): boolean {
+  return item?.pagado_online === true;
+}
+
+function esSinAcceso(e: unknown): boolean {
+  const status = (e as { response?: { status?: number } })?.response?.status;
+  return status === 401 || status === 403;
+}
+
+function textoDistintivo(item: { distintivo_pago?: string | null }): string {
+  return item.distintivo_pago || 'PARTICULAR PAGADO ONLINE';
+}
+
+const DistintivoPagoOnline: React.FC<{ texto: string }> = ({ texto }) => (
+  <Chip
+    size="small"
+    color="secondary"
+    label={texto}
+    role="status"
+    aria-label={`Distintivo: ${texto}`}
+    data-testid="distintivo-pagado-online"
+    sx={{ fontWeight: 800, letterSpacing: 0.3, mt: 0.5 }}
+  />
+);
+
+/** Mensaje sencillo cuando el servidor rechaza el puesto (sede sin puesto válido). */
+function mensajeCheckin(e: unknown, fallback: string): string {
+  const data = (e as { response?: { status?: number; data?: Record<string, unknown> } })?.response;
+  if (data?.status === 400 && data.data && 'puesto_id' in data.data) {
+    return 'No hay un puesto de recepción disponible para la sede de este turno. Elegí un puesto de esa sede en tu cobertura o pedí que lo configuren.';
+  }
+  return getSafeClinicalActionMessage(e, fallback);
+}
+
 /** Cola por hora de turno. Anticipados quedan visibles y accionables. */
 function sortLlegadas(rows: LlegadaRecepcion[]): LlegadaRecepcion[] {
   return [...rows].sort((a, b) => {
@@ -121,12 +170,49 @@ function sortLlegadas(rows: LlegadaRecepcion[]): LlegadaRecepcion[] {
   });
 }
 
+/**
+ * Cada sesión (usuario, rol, sedes, estado activo y autorización de pago) monta su propio
+ * tablero (`key`): al cambiar de cuenta —aun entre dos secretarías con el mismo rol— no
+ * se renderiza ni un cuadro con cobertura, puesto, tabla o acciones de la anterior, y las
+ * respuestas pendientes de la sesión vieja quedan sin efecto.
+ */
 const RecepcionTablero: React.FC = () => {
   const { currentUser } = useData();
+  if (!currentUser) {
+    return (
+      <Box data-demo="page-recepcion-tablero">
+        <Alert severity="info">Iniciá sesión para ver el tablero de recepción.</Alert>
+      </Box>
+    );
+  }
+  const sesionKey = [
+    currentUser.id ?? '',
+    normalizeRol(currentUser),
+    [...(currentUser.sedes || [])].sort().join(','),
+    currentUser.is_active === false ? 'inactiva' : 'activa',
+    puedeVerPagoRecepcion(currentUser) ? 'pago' : 'sin-pago',
+  ].join('|');
+  return <TableroSesion key={sesionKey} currentUser={currentUser} />;
+};
+
+const TableroSesion: React.FC<{ currentUser: User }> = ({ currentUser }) => {
   const rol = normalizeRol(currentUser);
   const soyMedico = rol === 'medico';
   const soyLab = rol === 'laboratorio' || rol === 'secretaria_lab';
+  // Capacidades generales previas del tablero (no las de pago, que son explícitas).
   const soySecretaria = !soyMedico && !soyLab;
+  const puedePago = puedeVerPagoRecepcion(currentUser);
+  /** Privado de pago: autorización explícita del usuario Y campo enviado por el servidor. */
+  const esPagadoOnline = (item: { pagado_online?: boolean } | null | undefined) =>
+    puedePago && esPagadoOnlineItem(item);
+  const [sinAcceso, setSinAcceso] = useState(false);
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
   const [puestos, setPuestos] = useState<PuestoRecepcion[]>([]);
   const [puestoId, setPuestoId] = useState<number | ''>('');
   const [tablero, setTablero] = useState<TableroRecepcion | null>(null);
@@ -142,10 +228,14 @@ const RecepcionTablero: React.FC = () => {
   const [savingCobertura, setSavingCobertura] = useState(false);
   const fecha = fechaHoyLocal();
 
+  const coberturaSeqRef = useRef(0);
   const loadCobertura = useCallback(async () => {
     if (!soySecretaria) return;
+    // Solo la respuesta del último pedido (ni una vieja ni una de la sesión anterior).
+    const seq = ++coberturaSeqRef.current;
     try {
       const data = await getCoberturaHoy();
+      if (!aliveRef.current || seq !== coberturaSeqRef.current) return;
       setCoberturaPayload(data);
       setPuestos(data.puestos_disponibles || []);
       if (data.cobertura) {
@@ -155,23 +245,69 @@ const RecepcionTablero: React.FC = () => {
       } else {
         setCovPuestoId('');
         setCovTipos([]);
+        setPuestoId('');
       }
-    } catch {
+    } catch (e) {
+      if (!aliveRef.current || seq !== coberturaSeqRef.current) return;
       setCoberturaPayload(null);
+      if (esSinAcceso(e)) {
+        // Sin permiso: no conservar puesto ni tipos de una cobertura anterior.
+        setPuestos([]);
+        setCovPuestoId('');
+        setCovTipos([]);
+        setPuestoId('');
+      }
     }
   }, [soySecretaria]);
 
+  // M08: dentro de la sesión, el contexto cambia con el puesto elegido (laboratorio). Una
+  // respuesta pedida con otro contexto, o superada por un pedido más nuevo (sondeo de
+  // 15 s, foco, acción), se descarta. El cambio de usuario/rol/sedes remonta el tablero.
+  const contextoKey = soySecretaria ? 'recepcion' : `puesto:${puestoId}`;
+  const contextoRef = useRef(contextoKey);
+  const loadSeqRef = useRef(0);
+  const accionesEnCursoRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (contextoRef.current !== contextoKey) {
+      contextoRef.current = contextoKey;
+      // No arrastrar datos ni acciones habilitadas del contexto anterior.
+      loadSeqRef.current += 1;
+      accionesEnCursoRef.current = new Set();
+      setTablero(null);
+      setBusyId(null);
+      setError(null);
+    }
+  }, [contextoKey]);
+
+  /** La respuesta/acción sigue siendo de esta sesión y de este contexto. */
+  const vigente = (ctx: string) => aliveRef.current && ctx === contextoRef.current;
+
   const load = useCallback(async () => {
-    setError(null);
+    const seq = ++loadSeqRef.current;
+    const ctx = contextoKey;
     try {
       const data = await getTableroRecepcion(fecha, soySecretaria ? null : puestoId || null);
+      if (!aliveRef.current || seq !== loadSeqRef.current || ctx !== contextoRef.current) return;
+      setSinAcceso(false);
+      setError(null);
       setTablero(data);
     } catch (e) {
-      setError(getSafeClinicalActionMessage(e, 'No se pudo cargar el tablero.'));
+      if (!aliveRef.current || seq !== loadSeqRef.current || ctx !== contextoRef.current) return;
+      if (esSinAcceso(e)) {
+        // Permiso rechazado: no dejar datos ni acciones (de pago u otras) habilitados.
+        accionesEnCursoRef.current = new Set();
+        setSinAcceso(true);
+        setTablero(null);
+        setBusyId(null);
+        setError('No tenés acceso al tablero de recepción con esta cuenta.');
+      } else {
+        setError(getSafeClinicalActionMessage(e, 'No se pudo cargar el tablero.'));
+      }
     } finally {
-      setLoading(false);
+      if (aliveRef.current && seq === loadSeqRef.current) setLoading(false);
     }
-  }, [fecha, puestoId, soySecretaria]);
+  }, [fecha, puestoId, soySecretaria, contextoKey]);
 
   useEffect(() => {
     if (soySecretaria) {
@@ -180,6 +316,7 @@ const RecepcionTablero: React.FC = () => {
     }
     listPuestosRecepcion()
       .then((rows) => {
+        if (!aliveRef.current) return;
         const activos = rows.filter((p) => p.activo);
         if (soyLab) {
           const sala = activos.filter(
@@ -193,15 +330,39 @@ const RecepcionTablero: React.FC = () => {
           setPuestos(activos);
         }
       })
-      .catch(() => setPuestos([]));
+      .catch(() => {
+        if (aliveRef.current) setPuestos([]);
+      });
   }, [soyLab, soySecretaria, loadCobertura]);
 
   useEffect(() => {
     setLoading(true);
     void load();
     const id = window.setInterval(() => void load(), 15000);
-    return () => window.clearInterval(id);
+    const onFoco = () => {
+      if (document.visibilityState === 'hidden') return;
+      void load();
+    };
+    window.addEventListener('focus', onFoco);
+    document.addEventListener('visibilitychange', onFoco);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', onFoco);
+      document.removeEventListener('visibilitychange', onFoco);
+    };
   }, [load]);
+
+  /** Bloqueo sincrónico de doble clic (el estado `busyId` no alcanza entre clics seguidos). */
+  const conBloqueo = async (clave: string, fn: () => Promise<void>) => {
+    const enCurso = accionesEnCursoRef.current;
+    if (enCurso.has(clave)) return;
+    enCurso.add(clave);
+    try {
+      await fn();
+    } finally {
+      enCurso.delete(clave);
+    }
+  };
 
   const puestoActual = useMemo(
     () => puestos.find((p) => p.id === (covPuestoId || puestoId)) || null,
@@ -214,7 +375,8 @@ const RecepcionTablero: React.FC = () => {
     .join(' ');
 
   const guardarCobertura = async () => {
-    if (!covPuestoId || covTipos.length === 0) {
+    const opciones = coberturaPayload?.puestos_disponibles || puestos;
+    if (!covPuestoId || !opciones.some((p) => p.id === covPuestoId) || covTipos.length === 0) {
       setError('Elegí puesto y al menos un tipo (T/S/E/P) para tu cobertura de hoy.');
       return;
     }
@@ -222,12 +384,15 @@ const RecepcionTablero: React.FC = () => {
     setError(null);
     try {
       await putCoberturaHoy({ puesto: Number(covPuestoId), tipos: covTipos });
+      if (!aliveRef.current) return;
       await loadCobertura();
       await load();
     } catch (e) {
-      setError(getSafeClinicalActionMessage(e, 'No se pudo guardar la cobertura.'));
+      if (aliveRef.current) {
+        setError(getSafeClinicalActionMessage(e, 'No se pudo guardar la cobertura.'));
+      }
     } finally {
-      setSavingCobertura(false);
+      if (aliveRef.current) setSavingCobertura(false);
     }
   };
 
@@ -237,17 +402,46 @@ const RecepcionTablero: React.FC = () => {
     );
   };
 
-  const onCheckin = async (t: TurnoPendienteCheckin) => {
-    setBusyId(`t-${t.turno_id}`);
-    try {
-      await checkinTurnoRecepcion(t.turno_id, puestoId || t.puesto_sugerido_id);
+  /**
+   * Registrar llegada (circuito normal) o, si el servidor marcó el turno como pagado online,
+   * un solo pedido checkin-turno con pasar_a_medico (llegada + pase a cola médico).
+   * Sin puesto sugerido (sede sin puesto propio ni común) no se elige uno automáticamente:
+   * el servidor resuelve dentro de la sede del turno o responde un error que se explica.
+   */
+  const onCheckin = (t: TurnoPendienteCheckin, pasarAMedicoPedido = false) =>
+    conBloqueo(`t-${t.turno_id}`, async () => {
+      const ctx = contextoRef.current;
+      // Revalidado al ejecutar: autorización explícita + campo del servidor.
+      const pasarAMedico = pasarAMedicoPedido && esPagadoOnline(t);
+      setBusyId(`t-${t.turno_id}`);
+      let fallo: unknown = null;
+      try {
+        // El puesto sugerido es el de la sede del TURNO (calculado por el servidor); nunca
+        // se manda el puesto elegido en la cobertura, que puede ser de otra sede.
+        await checkinTurnoRecepcion(
+          t.turno_id,
+          t.puesto_sugerido_id ?? null,
+          pasarAMedico ? { pasarAMedico: true } : undefined
+        );
+      } catch (e) {
+        fallo = e;
+      }
+      if (!vigente(ctx)) return;
+      // Siempre se refresca: el turno puede haber pasado a llegadas desde el celular.
       await load();
-    } catch (e) {
-      setError(getSafeClinicalActionMessage(e, 'No se pudo registrar la llegada.'));
-    } finally {
+      if (!vigente(ctx)) return;
       setBusyId(null);
-    }
-  };
+      if (fallo) {
+        setError(
+          mensajeCheckin(
+            fallo,
+            pasarAMedico
+              ? 'No se pudo pasar a la cola del médico.'
+              : 'No se pudo registrar la llegada.'
+          )
+        );
+      }
+    });
 
   const abrirConsulta = async (l: LlegadaRecepcion) => {
     if (!l.turno) {
@@ -269,37 +463,56 @@ const RecepcionTablero: React.FC = () => {
       | 'en-atencion'
       | 'atendido'
       | 'no-asistio'
-  ) => {
-    setBusyId(l.id);
-    try {
-      if (accion === 'en-atencion' && soyMedico) {
-        if (l.estado_flujo !== 'EN_ATENCION') {
-          await accionLlegada(l.id, 'en-atencion');
+  ) =>
+    conBloqueo(`l-${l.id}`, async () => {
+      const ctx = contextoRef.current;
+      setBusyId(l.id);
+      try {
+        if (accion === 'en-atencion' && soyMedico) {
+          if (l.estado_flujo !== 'EN_ATENCION') {
+            await accionLlegada(l.id, 'en-atencion');
+          }
+          if (!vigente(ctx)) return;
+          await abrirConsulta(l);
+          if (!vigente(ctx)) return;
+          await load();
+          return;
         }
-        await abrirConsulta(l);
+        await accionLlegada(l.id, accion);
+        if (!vigente(ctx)) return;
         await load();
-        return;
+      } catch (e) {
+        if (!vigente(ctx)) return;
+        // La fila puede haber cambiado (p. ej. ya derivada desde el celular): refrescar.
+        await load();
+        if (!vigente(ctx)) return;
+        setError(
+          getSafeClinicalActionMessage(
+            e,
+            accion === 'derivar-espera'
+              ? 'No se pudo pasar a la cola del médico.'
+              : 'No se pudo completar la acción.'
+          )
+        );
+      } finally {
+        if (vigente(ctx)) setBusyId(null);
       }
-      await accionLlegada(l.id, accion);
-      await load();
-    } catch (e) {
-      setError(getSafeClinicalActionMessage(e, 'No se pudo completar la acción.'));
-    } finally {
-      setBusyId(null);
-    }
-  };
+    });
 
-  const onMover = async (l: LlegadaRecepcion, nuevoPuesto: number) => {
-    setBusyId(l.id);
-    try {
-      await moverPuestoLlegada(l.id, nuevoPuesto);
-      await load();
-    } catch (e) {
-      setError(getSafeClinicalActionMessage(e, 'No se pudo mover de puesto.'));
-    } finally {
-      setBusyId(null);
-    }
-  };
+  const onMover = (l: LlegadaRecepcion, nuevoPuesto: number) =>
+    conBloqueo(`l-${l.id}`, async () => {
+      const ctx = contextoRef.current;
+      setBusyId(l.id);
+      try {
+        await moverPuestoLlegada(l.id, nuevoPuesto);
+        if (!vigente(ctx)) return;
+        await load();
+      } catch (e) {
+        if (vigente(ctx)) setError(getSafeClinicalActionMessage(e, 'No se pudo mover de puesto.'));
+      } finally {
+        if (vigente(ctx)) setBusyId(null);
+      }
+    });
 
   const llegadas = sortLlegadas(tablero?.llegadas || []);
   const pendientes = tablero?.turnos_pendientes_checkin || [];
@@ -400,15 +613,27 @@ const RecepcionTablero: React.FC = () => {
       Boolean(l.turno) &&
       !esColaDelMedico(l) &&
       ['EN_ESPERA_RECEPCION', 'LLAMADO'].includes(l.estado_flujo);
+    // M08: llegada de consulta pagada online (según el servidor) → pase directo en un clic,
+    // sin depender de deducir el rol en el cliente. El servidor revalida rol, sede y estado.
+    const pagadoApto =
+      esPagadoOnline(l) &&
+      Boolean(l.turno) &&
+      !esColaDelMedico(l) &&
+      ['EN_ESPERA_RECEPCION', 'LLAMADO'].includes(l.estado_flujo);
 
     return (
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, justifyContent: 'flex-end' }}>
-        {secretariaPuedeCheckinMedico && (
+        {(secretariaPuedeCheckinMedico || pagadoApto) && (
           <Button
             size="small"
             variant="contained"
             color="success"
             disabled={busy}
+            aria-label={
+              pagadoApto
+                ? `A cola médico (particular pagado online) — ${l.paciente_nombre || 'paciente'}`
+                : undefined
+            }
             onClick={() => void onAccion(l, 'derivar-espera')}
           >
             A cola médico
@@ -508,6 +733,7 @@ const RecepcionTablero: React.FC = () => {
                     <Typography variant="caption" color="text.secondary">
                       DNI {l.paciente_dni || '—'}
                     </Typography>
+                    {esPagadoOnline(l) && <DistintivoPagoOnline texto={textoDistintivo(l)} />}
                   </TableCell>
                   <TableCell>
                     <Chip size="small" label={TIPO_LABEL[l.tipo_actividad] || l.tipo_actividad} />
@@ -540,10 +766,25 @@ const RecepcionTablero: React.FC = () => {
                       <Select
                         size="small"
                         value={String(l.puesto)}
-                        disabled={busyId === l.id || l.estado_flujo === 'ATENDIDO'}
-                        onChange={(e) => void onMover(l, Number(e.target.value))}
+                        disabled={
+                          sinAcceso || busyId === l.id || l.estado_flujo === 'ATENDIDO'
+                        }
+                        onChange={(e) => {
+                          const nuevo = Number(e.target.value);
+                          if (nuevo && nuevo !== l.puesto) void onMover(l, nuevo);
+                        }}
+                        inputProps={{
+                          'aria-label': `Puesto de ${l.paciente_nombre || 'la llegada'}`,
+                        }}
                         sx={{ minWidth: 140 }}
                       >
+                        {/* El puesto actual puede no estar entre los disponibles (otra sede,
+                            inactivo o lista vacía): se muestra igual, sin poder elegirlo. */}
+                        {!puestos.some((p) => p.id === l.puesto) && (
+                          <MenuItem value={String(l.puesto)} disabled>
+                            {l.puesto_label || l.puesto_nombre || 'Puesto actual'}
+                          </MenuItem>
+                        )}
                         {puestos.map((p) => (
                           <MenuItem key={p.id} value={String(p.id)}>
                             {p.nombre}
@@ -586,7 +827,7 @@ const RecepcionTablero: React.FC = () => {
         }
       />
 
-      {soySecretaria && (
+      {soySecretaria && !sinAcceso && (
         <Paper variant="outlined" sx={sectionSx}>
           <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>
             Hoy estoy en
@@ -605,7 +846,13 @@ const RecepcionTablero: React.FC = () => {
               <InputLabel>Puesto</InputLabel>
               <Select
                 label="Puesto"
-                value={covPuestoId === '' ? '' : String(covPuestoId)}
+                // Un puesto que ya no está entre los disponibles no queda seleccionado.
+                value={
+                  covPuestoId !== '' &&
+                  (coberturaPayload?.puestos_disponibles || puestos).some((p) => p.id === covPuestoId)
+                    ? String(covPuestoId)
+                    : ''
+                }
                 onChange={(e) =>
                   setCovPuestoId(e.target.value === '' ? '' : Number(e.target.value))
                 }
@@ -717,7 +964,7 @@ const RecepcionTablero: React.FC = () => {
         </Box>
       )}
 
-      {loading && !tablero ? (
+      {sinAcceso ? null : loading && !tablero ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
           <CircularProgress />
         </Box>
@@ -759,6 +1006,11 @@ const RecepcionTablero: React.FC = () => {
                           <TableCell>
                             <Typography fontWeight={600}>{t.paciente_nombre}</Typography>
                             <Typography variant="caption">DNI {t.paciente_dni || '—'}</Typography>
+                            {esPagadoOnline(t) && (
+                              <Box>
+                                <DistintivoPagoOnline texto={textoDistintivo(t)} />
+                              </Box>
+                            )}
                           </TableCell>
                           <TableCell>
                             <Chip
@@ -774,12 +1026,31 @@ const RecepcionTablero: React.FC = () => {
                               </Typography>
                             )}
                           </TableCell>
-                          <TableCell>{t.puesto_sugerido_label}</TableCell>
+                          <TableCell>
+                            {t.puesto_sugerido_id ? (
+                              t.puesto_sugerido_label
+                            ) : (
+                              <Typography variant="caption" color="text.secondary">
+                                Sin puesto para esta sede
+                              </Typography>
+                            )}
+                          </TableCell>
                           <TableCell align="right">
                             {soyMedico ? (
                               <Typography variant="caption" color="text.secondary">
                                 Esperando registro de recepción
                               </Typography>
+                            ) : esPagadoOnline(t) ? (
+                              <Button
+                                size="small"
+                                variant="contained"
+                                color="success"
+                                disabled={busyId === `t-${t.turno_id}`}
+                                aria-label={`A cola médico (particular pagado online) — ${t.paciente_nombre}`}
+                                onClick={() => void onCheckin(t, true)}
+                              >
+                                A cola médico
+                              </Button>
                             ) : (
                               <Button
                                 size="small"

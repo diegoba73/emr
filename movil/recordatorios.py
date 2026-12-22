@@ -9,6 +9,13 @@ Tipos:
 - ASISTENCIA_VISPERA: turnos CONFIRMADO sin asistencia confirmada, el día anterior
   (incluso sábado o domingo) entre las 10 y las 21 hs.
 - ESTOY_EN_SALA: ~1 h antes del turno (RESERVADO/CONFIRMADO): avisar llegada en sala.
+
+TURNOS-M07a (``movil.avisos_turno``): los turnos PRESENCIAL y PAGADO_APP no reciben
+CONFIRMAR_TURNO ni ASISTENCIA (48 hs). Solo un ASISTENCIA_VISPERA el día anterior,
+desde las 12:00 (y dentro de la franja de envío), con cuerpo propio de cada tipo:
+PRESENCIAL pide responder si asiste; PAGADO_APP solo recuerda y sugiere reagendar
+únicamente si M01-M03 aún lo permiten al momento del envío/reintento. El tipo se
+recalcula en cada envío y reintento (``vigente``). Legacy y ESTOY_EN_SALA: sin cambios.
 """
 from datetime import datetime, time as dtime, timedelta
 import requests
@@ -16,7 +23,15 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from turnos.models import Turno
+from .avisos_turno import (
+    TIPO_PAGADO_APP,
+    TIPO_PRESENCIAL,
+    apertura_aviso,
+    clasificar_aviso,
+    fin_vispera,
+)
 from .models import DispositivoPush, RecordatorioTurno
+from .politicas_turno import TZ_TURNOS
 
 EXPO_SEND = 'https://exp.host/--/api/v2/push/send'
 EXPO_RECEIPTS = 'https://exp.host/--/api/v2/push/getReceipts'
@@ -87,6 +102,8 @@ def preparar_recordatorios_asistencia(now=None):
     for turno in turnos.iterator():
         if now < momento_aviso_asistencia_48h(turno.fecha_hora_inicio):
             continue
+        if clasificar_aviso(turno) is not None:
+            continue  # M07a: presencial / pagado por app no reciben el aviso de 48 hs
         for dispositivo in _dispositivos_paciente(turno.paciente.user_id, now):
             _, created = RecordatorioTurno.objects.get_or_create(
                 turno=turno,
@@ -99,11 +116,29 @@ def preparar_recordatorios_asistencia(now=None):
     return count
 
 
-def preparar_recordatorios_asistencia_vispera(now=None):
-    """Push el día anterior para CONFIRMADO que sigue sin asistencia confirmada.
+def _corresponde_vispera(turno, tipo_aviso, now) -> bool:
+    """Condición del aviso del día anterior según el tipo M07a (sin mirar la fecha)."""
+    if tipo_aviso is None:  # legacy: sin cambios
+        return turno.estado == Turno.Estado.CONFIRMADO and not turno.asistencia_confirmada_en
+    if turno.estado not in (Turno.Estado.RESERVADO, Turno.Estado.CONFIRMADO):
+        return False
+    if now < apertura_aviso(turno.fecha_hora_inicio):
+        return False  # nunca antes de las 12:00 del día anterior
+    if tipo_aviso == TIPO_PRESENCIAL:
+        return (
+            not turno.asistencia_confirmada_en
+            and not bool(getattr(turno, 'requiere_aceptacion_paciente', False))
+        )
+    return True  # PAGADO_APP: solo recordatorio
 
-    Si el aviso de 48 hs salió hoy mismo (turno reservado o confirmado hace un
-    rato), no se manda un segundo aviso igual en el día.
+
+def preparar_recordatorios_asistencia_vispera(now=None):
+    """Push el día anterior.
+
+    Legacy: CONFIRMADO sin asistencia confirmada; si el aviso de 48 hs salió hoy
+    mismo, no se manda un segundo aviso igual en el día.
+    M07a: PRESENCIAL (RESERVADO/CONFIRMADO sin respuesta ni propuesta pendiente) y
+    PAGADO_APP, desde las 12:00 del día anterior.
     """
     now = now or timezone.now()
     local = timezone.localtime(now)
@@ -115,18 +150,20 @@ def preparar_recordatorios_asistencia_vispera(now=None):
         for d in (0, 1, 2)
     )
     turnos = Turno.objects.filter(
-        estado=Turno.Estado.CONFIRMADO,
+        estado__in=[Turno.Estado.RESERVADO, Turno.Estado.CONFIRMADO],
         fecha_hora_inicio__gte=inicio_manana,
         fecha_hora_inicio__lt=fin_manana,
-        asistencia_confirmada_en__isnull=True,
         paciente__user__isnull=False,
     ).select_related('paciente')
     count = 0
     for turno in turnos.iterator():
+        tipo_aviso = clasificar_aviso(turno)
+        if not _corresponde_vispera(turno, tipo_aviso, now):
+            continue
         for dispositivo in _dispositivos_paciente(turno.paciente.user_id, now):
             # proximo_intento queda en el momento del envío (los recibos no lo
             # modifican); actualizado_en no sirve porque cambia con cada recibo.
-            if RecordatorioTurno.objects.filter(
+            if tipo_aviso is None and RecordatorioTurno.objects.filter(
                 turno=turno,
                 dispositivo=dispositivo,
                 fecha_turno=turno.fecha_hora_inicio,
@@ -158,6 +195,8 @@ def preparar_recordatorios_confirmacion(now=None):
     ).select_related('paciente')
     count = 0
     for turno in turnos.iterator():
+        if clasificar_aviso(turno) is not None:
+            continue  # M07a: presencial / pagado por app no reciben «confirmalo»
         for dispositivo in _dispositivos_paciente(turno.paciente.user_id, now):
             _, created = RecordatorioTurno.objects.get_or_create(
                 turno=turno,
@@ -218,23 +257,57 @@ def vigente(recordatorio, turno, dispositivo, now):
     ):
         return False
     tipo = getattr(recordatorio, 'tipo', None) or TIPO_ASISTENCIA
-    if tipo == TIPO_CONFIRMAR:
-        return turno.estado == Turno.Estado.RESERVADO
     if tipo == TIPO_ESTOY_EN_SALA:
         return turno.estado in (Turno.Estado.RESERVADO, Turno.Estado.CONFIRMADO)
+    # M07a: el tipo de aviso se recalcula en cada envío y reintento.
+    tipo_aviso = clasificar_aviso(turno)
+    if tipo == TIPO_CONFIRMAR:
+        return tipo_aviso is None and turno.estado == Turno.Estado.RESERVADO
     if tipo == TIPO_ASISTENCIA_VISPERA:
         # El texto dice «mañana»: un reintento pasada la medianoche ya no vale.
-        manana = timezone.localdate(now) + timedelta(days=1)
-        if timezone.localdate(turno.fecha_hora_inicio) != manana:
+        # M07a: calendario argentino explícito (no depende de TIME_ZONE).
+        tz = TZ_TURNOS if tipo_aviso is not None else None
+        manana = timezone.localtime(now, tz).date() + timedelta(days=1)
+        if timezone.localtime(turno.fecha_hora_inicio, tz).date() != manana:
             return False
+        return _corresponde_vispera(turno, tipo_aviso, now)
+    if tipo_aviso is not None:
+        return False  # ASISTENCIA (48 hs) nunca para presencial / pagado por app
     return (
         turno.estado == Turno.Estado.CONFIRMADO
         and not turno.asistencia_confirmada_en
     )
 
 
-def _cuerpo_y_data(recordatorio, turno):
+def _cuerpo_vispera_m07(tipo_aviso, turno, now):
+    """Cuerpo del aviso del día anterior para PRESENCIAL / PAGADO_APP (sin PHI)."""
+    from .politicas_turno import evaluar_reprogramacion_app, limite_reprogramacion_pagada
+
+    hora = timezone.localtime(turno.fecha_hora_inicio, TZ_TURNOS).strftime('%H:%M')
+    base = {'turno_id': turno.pk, 'institucion': settings.MOBILE_INSTITUTION_CODE}
+    if tipo_aviso == TIPO_PRESENCIAL:
+        return (
+            f'Mañana a las {hora} tenés un turno. Abrí la app y contanos si vas a asistir.',
+            {**base, 'tipo': 'asistencia_presencial'},
+        )
+    user = getattr(turno.paciente, 'user', None)
+    puede = bool(user) and evaluar_reprogramacion_app(user, turno, ahora=now).puede
+    cuerpo = f'Mañana a las {hora} tenés tu turno.'
+    if puede:
+        limite = timezone.localtime(limite_reprogramacion_pagada(turno.fecha_hora_inicio), TZ_TURNOS)
+        cuerpo += (
+            ' Si necesitás cambiarlo, podés reagendarlo desde la app hasta el '
+            f'{limite.strftime("%d/%m")} a las {limite.strftime("%H:%M")}.'
+        )
+    return cuerpo, {**base, 'tipo': 'recordatorio_turno', 'puede_reagendar': puede}
+
+
+def _cuerpo_y_data(recordatorio, turno, now=None):
     tipo = getattr(recordatorio, 'tipo', None) or TIPO_ASISTENCIA
+    if tipo == TIPO_ASISTENCIA_VISPERA:
+        tipo_aviso = clasificar_aviso(turno)
+        if tipo_aviso in (TIPO_PRESENCIAL, TIPO_PAGADO_APP):
+            return _cuerpo_vispera_m07(tipo_aviso, turno, now or timezone.now())
     if tipo == TIPO_CONFIRMAR:
         return (
             'Tenés un turno reservado. Abrí la app para confirmarlo. '
@@ -277,9 +350,40 @@ def _cuerpo_y_data(recordatorio, turno):
     )
 
 
+def _ttl_segundos(recordatorio, turno, data, now) -> int:
+    """TTL del push: nunca más allá del inicio del turno.
+
+    M07a (víspera PRESENCIAL / PAGADO_APP): tampoco pasada la medianoche argentina (el
+    texto dice «mañana») y, si ofrece reagendar, tampoco después del límite M01-M03.
+    """
+    hasta = turno.fecha_hora_inicio
+    tipo = getattr(recordatorio, 'tipo', None) or TIPO_ASISTENCIA
+    if tipo == TIPO_ASISTENCIA_VISPERA and (data or {}).get('tipo') in (
+        'asistencia_presencial',
+        'recordatorio_turno',
+    ):
+        hasta = min(hasta, fin_vispera(turno.fecha_hora_inicio))
+        if (data or {}).get('puede_reagendar'):
+            from .politicas_turno import limite_reprogramacion_pagada
+
+            # El límite es inclusive (hasta 14:00:00).
+            hasta = min(
+                hasta,
+                limite_reprogramacion_pagada(turno.fecha_hora_inicio) + timedelta(seconds=1),
+            )
+    return max(1, int((hasta - now).total_seconds()))
+
+
 def enviar_pendientes(now=None, limit=100):
+    """Envía los recordatorios PENDIENTE vencidos.
+
+    ``now`` explícito (pruebas/cron con reloj fijo) se respeta tal cual; sin él, la
+    hora se vuelve a leer DESPUÉS de tomar los cerrojos de cada recordatorio, para
+    que la vigencia, el cuerpo y el TTL usen el reloj real del envío/reintento.
+    """
     if not settings.MOBILE_PUSH_ENABLED:
         return 0
+    reloj_fijo = now
     now = now or timezone.now()
     ids = list(
         RecordatorioTurno.objects.filter(estado='PENDIENTE', proximo_intento__lte=now)
@@ -298,12 +402,14 @@ def enviar_pendientes(now=None, limit=100):
             dispositivo = DispositivoPush.objects.select_related('sesion__user').get(
                 pk=r.dispositivo_id
             )
+            # Reloj del envío: releído tras los cerrojos (salvo reloj explícito).
+            now = reloj_fijo or timezone.now()
             if not vigente(r, turno, dispositivo, now):
                 r.estado = 'OMITIDO'
                 r.save()
                 continue
             r.intentos += 1
-            body, data = _cuerpo_y_data(r, turno)
+            body, data = _cuerpo_y_data(r, turno, now)
             try:
                 response = requests.post(
                     EXPO_SEND,
@@ -316,7 +422,7 @@ def enviar_pendientes(now=None, limit=100):
                         'data': data,
                         'sound': 'default',
                         'channelId': 'turnos',
-                        'ttl': max(1, int((turno.fecha_hora_inicio - now).total_seconds())),
+                        'ttl': _ttl_segundos(r, turno, data, now),
                     },
                 )
                 response.raise_for_status()

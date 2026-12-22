@@ -4,7 +4,7 @@ import { useFocusEffect } from 'expo-router';
 import { useSession } from '../lib/session';
 import { api } from '../lib/api';
 import type { Perfil } from '../lib/types';
-import { enableReminders, pushUnavailableInExpoGo } from '../lib/notifications';
+import { enableReminders, probarAlertaLocal, pushUnavailableInExpoGo } from '../lib/notifications';
 import { Action, Body, Card, ErrorText, InfoRow, Notice, Page, Small, Subtitle, Title } from '../components/ui';
 
 export default function Settings() {
@@ -93,11 +93,10 @@ export default function Settings() {
               run(
                 async () => {
                   if (expoGoPush) {
-                    const { handleLlamadoForeground } = await import('../lib/notifications');
-                    handleLlamadoForeground(
-                      { tipo: 'llamado_medico', destino: 'Consultorio (prueba)' },
-                      'Prueba de llamado'
-                    );
+                    // Prueba solo local: no consulta ni confirma llamados reales ni toca sus avisos.
+                    if (!probarAlertaLocal()) {
+                      return 'Ahora hay un llamado en pantalla. Probá la alerta más tarde.';
+                    }
                     return;
                   }
                   const { servicioActivo } = await enableReminders();
@@ -123,6 +122,51 @@ export default function Settings() {
               }
             />
           )}
+        </Card>
+      )}
+      {/* TURNOS-M07c: verificadores (médico/secretaría con la capacidad del servidor). Solo
+          registra este celular para avisos con consentimiento; no da otras funciones ni
+          activa el seguimiento de llamados de paciente. */}
+      {user?.rol !== 'paciente' && user?.puede_verificar_transferencias === true && !expoGoPush && (
+        <Card>
+          <Subtitle>Avisos de transferencias</Subtitle>
+          <Body>
+            Recibí un aviso en este celular cuando un paciente cargue un comprobante o haya uno
+            esperando revisión. El aviso no muestra datos del paciente, montos ni cuentas.
+          </Body>
+          <Action
+            title="Activar avisos de transferencias"
+            disabled={busy}
+            onPress={() =>
+              Alert.alert(
+                'Activar avisos',
+                '¿Querés recibir en este celular los avisos de comprobantes para verificar? Podés desactivarlos cuando quieras.',
+                [
+                  { text: 'Ahora no', style: 'cancel' },
+                  {
+                    text: 'Sí, activar',
+                    onPress: () =>
+                      void run(async () => {
+                        const { servicioActivo } = await enableReminders();
+                        if (!servicioActivo) {
+                          return 'Tu celular quedó registrado. Los avisos se activan en cuanto la clínica habilite el servicio.';
+                        }
+                      }, 'Avisos de transferencias activados en este celular.'),
+                  },
+                ]
+              )
+            }
+          />
+          <Action
+            title="Desactivar avisos"
+            variant="ghost"
+            disabled={busy}
+            onPress={() =>
+              run(async () => {
+                await api('/push/', 'DELETE');
+              }, 'Avisos desactivados en este celular.')
+            }
+          />
         </Card>
       )}
       <Action

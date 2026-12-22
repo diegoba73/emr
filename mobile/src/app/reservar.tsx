@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { allPages, api } from '../lib/api';
 import { useSession } from '../lib/session';
@@ -25,6 +25,18 @@ import {
 } from '../components/ui';
 import { formatHoraDisplay } from '../utils/dateFieldFormat';
 import { fechaLarga, modalidadLabel } from '../lib/turnoEstado';
+import {
+  especialidadesOcupadas,
+  formatoLimite,
+  medicoEnEspecialidadOcupada,
+  mismoInstante,
+  MSG_ESPECIALIDAD_OCUPADA,
+  plazoVencido,
+  puedeReprogramarAhora,
+  turnoVigente,
+} from '../lib/turnoPaciente';
+import { decisionReservaConsulta, MSG_SIN_URGENCIAS, puedeSacarTurnoNuevo } from '../lib/turnoReserva';
+import { revisionTurnos, useAhoraTurnos } from '../lib/turnoVivo';
 import { useLiveRefresh } from '../lib/useLiveRefresh';
 
 type Paso = 'cobertura' | 'profesional' | 'horario' | 'confirmar';
@@ -67,8 +79,24 @@ export default function Booking() {
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const lock = useRef(false);
-  const [turnoVigente, setTurnoVigente] = useState<Turno | null>(null);
+  /** Consultas vigentes del paciente: guía por especialidad (el servidor valida siempre). */
+  const [propios, setPropios] = useState<{ lista: Turno[]; en: number }>({ lista: [], en: 0 });
+  const [reprogramarHasta, setReprogramarHasta] = useState<string | null>(null);
+  const [inicioOriginal, setInicioOriginal] = useState<string | null>(null);
   const [bloqueoReprogramar, setBloqueoReprogramar] = useState('');
+  // Reloj del plazo: se actualiza al vencer (aunque la pantalla quede abierta) y al retomar la app.
+  const [now, tocarReloj] = useAhoraTurnos(
+    reprogramarHasta ? [new Date(reprogramarHasta).getTime() + 1000] : []
+  );
+  const plazoVencidoAhora = esReprogramar && plazoVencido(reprogramarHasta, now);
+  /** Revisa el plazo con la hora real (al elegir horario, continuar y antes del POST). */
+  const plazoSigueVigente = () => {
+    if (esReprogramar && plazoVencido(reprogramarHasta, Date.now())) {
+      tocarReloj();
+      return false;
+    }
+    return true;
+  };
 
   const cobertura = perfil?.cobertura;
   /** Servidores sin el campo nuevo no aceptan `modalidad_cobertura` en la reserva. */
@@ -81,33 +109,31 @@ export default function Booking() {
   useEffect(() => {
     let active = true;
     (async () => {
+      let meCargado: Perfil | null = null;
       try {
         if (user?.rol === 'paciente') {
           const me = await api<Perfil>('/me/');
           if (!active) return;
+          meCargado = me;
           setPerfil(me);
         }
         if (esReprogramar && reprogramarId) {
           const t = await api<Turno>(`/turnos/${reprogramarId}/`);
           if (!active) return;
-          if (!t.puede_reprogramar) {
+          if (!puedeReprogramarAhora(t, Date.now())) {
             setBloqueoReprogramar(t.motivo_bloqueo_reprogramar || 'No podés reprogramar este turno.');
             return;
           }
+          setReprogramarHasta(t.reprogramar_hasta || null);
+          setInicioOriginal(t.fecha_hora_inicio);
           setMedico({ id: t.medico_id, nombre: t.medico_nombre, apellido: '', nombre_completo: t.medico_nombre });
           return;
         }
-        const propios = await allPages<Turno>('/turnos/');
-        const ahora = Date.now();
-        const vigente = propios.find(
-          (t) =>
-            new Date(t.fecha_hora_inicio).getTime() > ahora &&
-            (t.estado === 'RESERVADO' || t.estado === 'CONFIRMADO')
-        );
-        if (vigente) {
-          if (active) setTurnoVigente(vigente);
-          return;
-        }
+        // Modo con pago total sin integración: no se cargan agendas ni se ofrecen horarios.
+        if (user?.rol === 'paciente' && !puedeSacarTurnoNuevo(meCargado)) return;
+        // Sin tope global: un turno por especialidad. Se cargan los propios solo para guiar.
+        const lista = await allPages<Turno>('/turnos/');
+        if (active) setPropios({ lista, en: Date.now() });
         const m = await allPages<Medico>('/medicos/');
         if (active) {
           setMedicos(
@@ -167,11 +193,20 @@ export default function Booking() {
     },
     {
       enabled: Boolean(medicoId) && paso === 'horario',
-      getRevision: async () => {
-        const data = await api<{ revision: string }>('/turnos/revision/');
-        return data.revision;
-      },
+      getRevision: revisionTurnos,
     }
+  );
+
+  // Al reprogramar no se ofrece el mismo instante del turno actual (el servidor también lo rechaza).
+  const slotsVisibles = useMemo(
+    () => (inicioOriginal ? slots.filter((sl) => !mismoInstante(sl.inicio, inicioOriginal)) : slots),
+    [slots, inicioOriginal]
+  );
+
+  const ocupadas = useMemo(() => especialidadesOcupadas(propios.lista, propios.en), [propios]);
+  const vigentesPropios = useMemo(
+    () => propios.lista.filter((t) => turnoVigente(t, propios.en)).length,
+    [propios]
   );
 
   const palabras = normalizar(busqueda).trim().split(/\s+/).filter(Boolean);
@@ -215,6 +250,9 @@ export default function Booking() {
 
   const confirmar = async () => {
     if (lock.current || !slot) return;
+    if (!plazoSigueVigente()) return;
+    // Alta nueva con pago total aún no integrado: nunca se envía el POST directo.
+    if (!esReprogramar && !puedeSacarTurnoNuevo(perfil)) return;
     lock.current = true;
     setBusy(true);
     setError('');
@@ -225,7 +263,7 @@ export default function Booking() {
           inicio: slot.inicio,
           motivo: motivo.trim() || 'Reprogramación desde la app',
         });
-        router.replace({ pathname: '/turno/[id]', params: { id: t.id } });
+        router.replace({ pathname: '/turno/[id]', params: { id: t.id, reprogramado: '1' } });
         return;
       }
       const body: Record<string, unknown> = { horario_id: slot.horario_id, inicio: slot.inicio, motivo: motivo.trim() };
@@ -237,6 +275,9 @@ export default function Booking() {
       setError(msg);
       if (/cobertura|afiliado|plan|obra social/i.test(msg) && !esReprogramar) {
         setPaso('cobertura');
+      } else if (/especialidad/i.test(msg) && !esReprogramar) {
+        // Tope por especialidad (validado en servidor): volver a elegir profesional.
+        setPaso('profesional');
       } else {
         setPaso('horario');
         setReload((v) => v + 1);
@@ -265,28 +306,35 @@ export default function Booking() {
     );
   }
 
-  if (bloqueoReprogramar) {
+  const decision = decisionReservaConsulta(perfil);
+  // TURNOS-M06: con el piloto CBU el alta nueva va por retención + transferencia (nunca
+  // el POST directo). La reprogramación de un turno ya pagado sigue acá, sin cobrar.
+  if (!esReprogramar && decision.tipo === 'cbu') {
+    return <Redirect href="/reserva-online" />;
+  }
+  if (!esReprogramar && decision.tipo === 'pago_no_disponible') {
     return (
       <Page>
-        <Title>Reprogramar turno</Title>
-        <Notice tone="warn">{bloqueoReprogramar}</Notice>
-        <Action title="Volver" secondary onPress={() => router.back()} />
+        <Title>Sacar turno</Title>
+        <Notice tone="warn" title="Consultas particulares con pago total">
+          {decision.mensaje}
+        </Notice>
+        <Small>{MSG_SIN_URGENCIAS}</Small>
+        <Action title="Ver mis turnos" secondary onPress={() => router.replace('/turnos')} />
+        <Action title="Volver" variant="ghost" onPress={() => router.back()} />
       </Page>
     );
   }
 
-  if (turnoVigente) {
+  if (bloqueoReprogramar || plazoVencidoAhora) {
     return (
       <Page>
-        <Title>Sacar turno</Title>
-        <Notice tone="info" title="Ya tenés un turno próximo">
-          {`${fechaLarga(turnoVigente.fecha_hora_inicio)} a las ${formatHoraDisplay(new Date(turnoVigente.fecha_hora_inicio))} con ${turnoVigente.medico_nombre}.\n\nDesde la app se puede tener un turno a la vez. Podés reprogramarlo una vez si faltan al menos 48 horas; para cancelarlo o sacar otro, contactá a secretaría.`}
+        <Title>Reprogramar turno</Title>
+        <Notice tone="warn">
+          {bloqueoReprogramar ||
+            `El plazo para cambiar el horario venció el ${formatoLimite(reprogramarHasta || '')} h. Comunicate con secretaría.`}
         </Notice>
-        <Action
-          title="Ver mi turno"
-          onPress={() => router.replace({ pathname: '/turno/[id]', params: { id: String(turnoVigente.id) } })}
-        />
-        <Action title="Volver al inicio" variant="ghost" onPress={() => router.replace('/')} />
+        <Action title="Volver" secondary onPress={() => router.back()} />
       </Page>
     );
   }
@@ -361,16 +409,27 @@ export default function Booking() {
             autoCorrect={false}
             onChangeText={setBusqueda}
           />
+          {vigentesPropios > 0 && (
+            <Notice tone="info" title="Un turno por especialidad">
+              Ya tenés turnos próximos. Podés sacar otro con un profesional de una especialidad distinta. Los que no podés elegir aparecen marcados.
+            </Notice>
+          )}
           {!filtrados.length && <Body>No encontramos profesionales con esa búsqueda.</Body>}
           <View style={{ gap: 8 }}>
             {filtrados.slice(0, 40).map((m) => {
               const elegido = medico?.id === m.id;
+              const ocupada = medicoEnEspecialidadOcupada(m, ocupadas);
               return (
                 <Pressable
                   key={m.id}
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: elegido }}
+                  accessibilityState={{ selected: elegido, disabled: ocupada }}
+                  accessibilityHint={ocupada ? MSG_ESPECIALIDAD_OCUPADA : undefined}
                   onPress={() => {
+                    if (ocupada) {
+                      setError(MSG_ESPECIALIDAD_OCUPADA);
+                      return;
+                    }
                     setMedico(m);
                     setFecha(dateKey(new Date()));
                     setCalendarKey((k) => k + 1);
@@ -386,7 +445,7 @@ export default function Booking() {
                       backgroundColor: elegido ? colors.primarySoft : '#fff',
                       borderWidth: 1,
                       borderColor: elegido ? colors.primary : colors.border,
-                      opacity: pressed ? 0.85 : 1,
+                      opacity: ocupada ? 0.55 : pressed ? 0.85 : 1,
                     },
                   ]}
                 >
@@ -407,6 +466,7 @@ export default function Booking() {
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>{nombreMedico(m)}</Text>
                     {m.especialidad_nombre ? <Small>{m.especialidad_nombre}</Small> : null}
+                    {ocupada ? <Small>Ya tenés un turno de esta especialidad</Small> : null}
                   </View>
                   <Text style={{ color: colors.primary, fontSize: 20 }}>›</Text>
                 </Pressable>
@@ -439,16 +499,18 @@ export default function Booking() {
           <Subtitle>Horarios · {fechaLarga(`${fecha}T12:00:00`)}</Subtitle>
           {loading || buscandoProximo ? (
             <Loading />
-          ) : slots.length ? (
+          ) : slotsVisibles.length ? (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {slots.map((sl) => {
+              {slotsVisibles.map((sl) => {
                 const elegido = slot?.inicio === sl.inicio;
                 return (
                   <Pressable
                     key={sl.inicio}
                     accessibilityRole="button"
                     accessibilityState={{ selected: elegido }}
-                    onPress={() => setSlot(sl)}
+                    onPress={() => {
+                      if (plazoSigueVigente()) setSlot(sl);
+                    }}
                     style={{
                       width: '23%',
                       paddingVertical: 12,
@@ -471,10 +533,16 @@ export default function Booking() {
               No hay horarios libres este día.
             </Notice>
           )}
-          {!loading && !buscandoProximo && !slots.length && (
+          {!loading && !buscandoProximo && !slotsVisibles.length && (
             <Action title="Buscar el próximo día con horarios" secondary onPress={() => void buscarProximoDia()} />
           )}
-          <Action title="Continuar" disabled={!slot} onPress={() => irA('confirmar')} />
+          <Action
+            title="Continuar"
+            disabled={!slot}
+            onPress={() => {
+              if (plazoSigueVigente()) irA('confirmar');
+            }}
+          />
           <Action title="Atrás" variant="ghost" onPress={anterior} />
         </>
       )}
@@ -505,14 +573,19 @@ export default function Booking() {
           </Card>
           <Field
             label={esReprogramar ? 'Motivo del cambio (opcional)' : 'Motivo de la consulta (opcional)'}
-            placeholder={esReprogramar ? 'Ej.: no puedo ese día' : 'Ej.: control, resultados, dolor de pecho'}
+            placeholder={esReprogramar ? 'Ej.: no puedo ese día' : 'Ej.: control anual, ver resultados'}
             value={motivo}
             onChangeText={setMotivo}
             maxLength={255}
             editable={!busy}
           />
+          {!esReprogramar && <Small>{MSG_SIN_URGENCIAS}</Small>}
           {esReprogramar && (
-            <Notice tone="warn">Solo podés reprogramar una vez desde la app.</Notice>
+            <Notice tone="warn">
+              {reprogramarHasta
+                ? `Solo podés reprogramar una vez desde la app, con el mismo profesional, hasta el ${formatoLimite(reprogramarHasta)} h.`
+                : 'Solo podés reprogramar una vez desde la app.'}
+            </Notice>
           )}
           <Action
             title={busy ? 'Guardando…' : esReprogramar ? 'Confirmar nuevo horario' : 'Confirmar turno'}

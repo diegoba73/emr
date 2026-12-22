@@ -14,6 +14,7 @@ from .views import (
     MedicosMovil,
 )
 from .views_recepcion import AnuncioLabMovil, EstoyEnSalaMovil, RecepcionHoyMovil
+from .views_configuracion import ConfiguracionConsultasMovil, OpcionesConfiguracionMovil
 from .views_informes import (
     InformesMovil,
     InformeMovilDetalle,
@@ -33,6 +34,18 @@ from .views_lab import (
 from .views_consultas import ConsultasMovil
 from .views_estudios import EstudioInformePdfMovil, EstudioMovilDetalle, EstudiosMovil
 from .views_pedidos_estudio import PedidosEstudioMovil
+from .views_reservas import (
+    ComprobanteReservaCBU,
+    ConfirmarReservaCBU,
+    CorregirReservaCBU,
+    CotizarReservaCBU,
+    DescartarReservaCBU,
+    MedicosReservaCBU,
+    MisReservasCBU,
+    RetenerReservaCBU,
+    SlotsReservaCBU,
+    VerificacionReservasCBU,
+)
 
 urlpatterns = [
     path('institucion/', InstitucionMovil.as_view()),
@@ -44,6 +57,20 @@ urlpatterns = [
         name='movil-obras-sociales',
     ),
     path('me/', MiPerfil.as_view()),
+    # TURNOS-M04: solo el médico de la sesión (sin id de médico en la URL).
+    path('configuracion-consultas/', ConfiguracionConsultasMovil.as_view()),
+    path('configuracion-consultas/opciones/', OpcionesConfiguracionMovil.as_view()),
+    # TURNOS-M05: reserva con transferencia al CBU del médico (piloto).
+    path('reservas-cbu/', MisReservasCBU.as_view()),
+    path('reservas-cbu/medicos/', MedicosReservaCBU.as_view()),
+    path('reservas-cbu/medicos/<int:pk>/slots/', SlotsReservaCBU.as_view()),
+    path('reservas-cbu/cotizar/', CotizarReservaCBU.as_view()),
+    path('reservas-cbu/retener/', RetenerReservaCBU.as_view()),
+    path('reservas-cbu/verificacion/', VerificacionReservasCBU.as_view()),
+    path('reservas-cbu/<int:pk>/comprobante/', ComprobanteReservaCBU.as_view()),
+    path('reservas-cbu/<int:pk>/corregir/', CorregirReservaCBU.as_view()),
+    path('reservas-cbu/<int:pk>/descartar/', DescartarReservaCBU.as_view()),
+    path('reservas-cbu/<int:pk>/confirmar/', ConfirmarReservaCBU.as_view()),
     path('logout/', LogoutMovil.as_view()),
     path('push/', PushMovil.as_view()),
     path('llamado-activo/', LlamadoActivoMovil.as_view()),
@@ -58,6 +85,11 @@ urlpatterns = [
     path('turnos/<int:pk>/', TurnosMovil.as_view({'get': 'retrieve'})),
     path('turnos/<int:pk>/asistencia/', TurnosMovil.as_view({'post': 'confirmar_asistencia'})),
     path('turnos/<int:pk>/confirmar/', TurnosMovil.as_view({'post': 'confirmar'})),
+    # TURNOS-M07a: «Sí, asistiré» / «No asistiré» (turnos presenciales, paciente titular).
+    path(
+        'turnos/<int:pk>/respuesta-asistencia/',
+        TurnosMovil.as_view({'post': 'respuesta_asistencia'}),
+    ),
     path('turnos/<int:pk>/cancelar/', TurnosMovil.as_view({'post': 'cancelar'})),
     path('turnos/<int:pk>/reprogramar-horario/', TurnosMovil.as_view({'post': 'reprogramar_horario'})),
     path('turnos/<int:pk>/reprogramar/', TurnosMovil.as_view({'post': 'reprogramar'})),

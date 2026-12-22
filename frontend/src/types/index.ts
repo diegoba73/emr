@@ -562,6 +562,8 @@ export interface Turno extends BaseModel {
   motivo_consulta?: string; // Mantener para compatibilidad
   /** Cómo se agendó: SISTEMA (online), TELEFONO o PRESENCIAL. */
   origen?: 'SISTEMA' | 'TELEFONO' | 'PRESENCIAL';
+  /** M08: cobertura del turno (logística; no implica pago). */
+  modalidad_cobertura?: 'PARTICULAR' | 'OBRA_SOCIAL' | '' | null;
   /** Secretaría reprogramó: el paciente debe aceptar o rechazar el nuevo horario. */
   requiere_aceptacion_paciente?: boolean;
   /** Sobreturno creado por secretaría sobre un slot ya ocupado. */

@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import secrets
+from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from .models import (
     TIPOS_COBERTURA_SECRETARIA,
@@ -138,6 +139,7 @@ def _normalizar_medico_turno(turno) -> None:
     con usuario, reasigna al perfil canónico para que el médico lo vea en recepción.
     """
     from medicos.models import Medico
+    from movil.caja_agenda import tiene_compromiso
 
     medico = getattr(turno, 'medico', None)
     if not medico or getattr(medico, 'user_id', None):
@@ -149,7 +151,7 @@ def _normalizar_medico_turno(turno) -> None:
     q = Medico.objects.filter(apellido__iexact=ap, user__isnull=False).exclude(pk=medico.pk)
     if primer:
         q = q.filter(nombre__istartswith=primer)
-    canon = q.order_by('id').first()
+    canon = None if tiene_compromiso(turno.pk) else q.order_by('id').first()  # M09a2b1: un compromiso de pago no pasa a un homónimo
     if not canon:
         return
     turno.medico = canon
@@ -164,6 +166,7 @@ def checkin_turno(
     user=None,
     motivo: str | None = None,
     pasar_a_medico: bool = False,
+    paciente_esperado_id=None,
 ) -> LlegadaRecepcion:
     """
     Registra llegada vinculada a un turno.
@@ -171,15 +174,51 @@ def checkin_turno(
     Por defecto queda en EN_ESPERA_RECEPCION (anuncio / recepción).
     pasar_a_medico=True: check-in administrativo → cola del médico (EN_ESPERA).
     No aplica a EXTRACCION (cola laboratorio).
+
+    M08b: antes de buscar/crear la llegada se bloquea y relee el turno (orden de bloqueo
+    turno → llegada, igual que el anuncio desde la app). Así una carrera app/ventanilla
+    deja una sola llegada y un solo pase. Se revalida que el turno siga siendo del mismo
+    paciente (``paciente_esperado_id`` o el leído por el llamador), de hoy y no cancelado;
+    con ``user``, también rol y sede del turno y del puesto (no se confía en ids enviados).
     """
+    from turnos.models import Turno
+
+    esperado = paciente_esperado_id if paciente_esperado_id is not None else turno.paciente_id
+    if not turno.pk or not Turno.objects.select_for_update().filter(pk=turno.pk).exists():
+        raise ValidationError({'turno': 'El turno no está disponible.'})
+    turno.refresh_from_db()
     if not turno.paciente_id:
         raise ValidationError({'turno': 'El turno no tiene paciente.'})
+    if esperado is not None and turno.paciente_id != esperado:
+        raise ValidationError({'turno': 'El turno cambió. Volvé a buscarlo.'})
+    ctx = contexto_desde_turno(turno)
+    validar_acceso_turno_recepcion(user, turno, tipo_actividad=ctx.tipo_actividad)
     hoy = timezone.localdate()
     inicio = timezone.localtime(turno.fecha_hora_inicio).date()
     if inicio != hoy:
         raise ValidationError({'turno': 'Solo se puede hacer check-in de turnos de hoy.'})
     if turno.estado in ('CANCELADO',):
         raise ValidationError({'turno': 'El turno está cancelado.'})
+
+    # M08b: el puesto (explícito o automático) se valida siempre, también cuando se
+    # devuelve una llegada existente; nunca un puesto de otra sede ni la sala L.
+    # M08b (revisión): el puesto también debe ser común o de la sede del turno (aunque
+    # el personal tenga varias sedes o venga de la app sin usuario de recepción).
+    sedes_usuario = None
+    if user is not None:
+        from usuarios.sedes import sedes_efectivas
+
+        sedes_usuario = sedes_efectivas(user)
+    sede_turno = sede_de_turno(turno)
+    puesto_explicito = None
+    if ctx.tipo_actividad != 'EXTRACCION' and puesto_id:
+        try:
+            puesto_explicito = PuestoRecepcion.objects.get(pk=puesto_id, activo=True)
+        except (PuestoRecepcion.DoesNotExist, TypeError, ValueError):
+            raise ValidationError({'puesto_id': 'Puesto inválido.'})
+        _validar_puesto_para_usuario(user, puesto_explicito)
+        if not puesto_compatible_con_sede(puesto_explicito, sede_turno):
+            raise ValidationError({'puesto_id': 'Puesto inválido.'})
 
     _normalizar_medico_turno(turno)
 
@@ -189,6 +228,11 @@ def checkin_turno(
         .exclude(estado_flujo__in=['CANCELADO', 'NO_ASISTIO'])
         .first()
     )
+    if existente and existente.paciente_id != turno.paciente_id:
+        # Llegada vigente de otro titular (turno reasignado): no se reutiliza ni se toca.
+        raise ValidationError(
+            {'turno': 'La llegada registrada no corresponde al paciente del turno. Revisala en recepción.'}
+        )
     if existente and existente.estado_flujo not in (
         LlegadaRecepcion.EstadoFlujo.PROGRAMADO,
     ):
@@ -199,20 +243,20 @@ def checkin_turno(
             if llegada.estado_flujo == LlegadaRecepcion.EstadoFlujo.EN_ESPERA_RECEPCION:
                 llegada = derivar_a_espera_clinica(llegada)
         llegada._mensaje_paciente = f'Andá al {llegada.puesto.label_publico}.'  # type: ignore[attr-defined]
+        llegada._reutilizada = True  # type: ignore[attr-defined]
         return llegada
 
-    ctx = contexto_desde_turno(turno)
+    # Alta (o reapertura de una PROGRAMADO): nunca sobre un turno ya realizado.
+    if turno.estado in ESTADOS_TURNO_CERRADO:
+        raise ValidationError({'turno': 'El turno ya está cerrado.'})
     if ctx.tipo_actividad == 'EXTRACCION':
         puesto = puesto_sala_extraccion()
         resultado_msg = f'Andá al {puesto.label_publico}.'
-    elif puesto_id:
-        try:
-            puesto = PuestoRecepcion.objects.get(pk=puesto_id, activo=True)
-        except PuestoRecepcion.DoesNotExist:
-            raise ValidationError({'puesto_id': 'Puesto inválido.'})
+    elif puesto_explicito is not None:
+        puesto = puesto_explicito
         resultado_msg = 'Esperá en recepción. Te van a llamar por pantalla.'
     else:
-        puesto = puesto_placeholder_recepcion()
+        puesto = puesto_placeholder_recepcion(sedes=sedes_usuario, sede_turno=sede_turno)
         resultado_msg = 'Esperá en recepción. Te van a llamar por pantalla.'
 
     destino, destino_label = _destino_desde_turno(turno)
@@ -253,6 +297,7 @@ def checkin_turno(
         llegada = derivar_a_espera_clinica(llegada)
 
     llegada._mensaje_paciente = resultado_msg  # type: ignore[attr-defined]
+    llegada._reutilizada = bool(existente)  # type: ignore[attr-defined]
     return llegada
 
 
@@ -331,17 +376,45 @@ def mover_puesto(llegada: LlegadaRecepcion, puesto_id: int) -> LlegadaRecepcion:
 
 
 @transaction.atomic
-def derivar_a_espera_clinica(llegada: LlegadaRecepcion) -> LlegadaRecepcion:
-    """Check-in administrativo: pasa de recepción a cola del médico."""
+def derivar_a_espera_clinica(llegada: LlegadaRecepcion, *, user=None) -> LlegadaRecepcion:
+    """
+    Check-in administrativo: pasa de recepción a cola del médico.
+
+    M08b: bloqueo en el mismo orden que el check-in (turno → llegada) y revalidación bajo
+    bloqueo del vínculo turno/paciente, del estado del turno (cancelado o realizado no se
+    reabre) y, con ``user``, del acceso por rol, cobertura y sede. Un doble clic o dos
+    pases simultáneos dejan una sola transición (el segundo ve EN_ESPERA y se rechaza).
+    """
+    from turnos.models import Turno
+
+    turno_id = (
+        LlegadaRecepcion.objects.filter(pk=llegada.pk).values_list('turno_id', flat=True).first()
+    )
+    turno = Turno.objects.select_for_update().filter(pk=turno_id).first() if turno_id else None
     llegada = LlegadaRecepcion.objects.select_for_update().get(pk=llegada.pk)
+    if llegada.turno_id != turno_id:
+        raise ValidationError({'turno': 'El turno cambió. Revisalo en recepción.'})
+    if turno is not None:
+        llegada.turno = turno  # versión releída bajo bloqueo
     if llegada.tipo_actividad == LlegadaRecepcion.TipoActividad.EXTRACCION:
         raise ValidationError(
             {'tipo_actividad': 'Extracción/laboratorio no pasa a cola del médico.'}
         )
-    if not llegada.turno_id or not getattr(llegada, 'turno', None) or not llegada.turno.medico_id:
+    if not llegada.turno_id or turno is None or not turno.medico_id:
         raise ValidationError(
             {'turno': 'Hace falta un turno con médico para el check-in a consulta.'}
         )
+    # M08b: vínculo vigente bajo bloqueo (turno reasignado, cancelado o cerrado → sin pase).
+    if turno.paciente_id != llegada.paciente_id or turno.estado in ESTADOS_TURNO_CERRADO:
+        raise ValidationError({'turno': 'El turno cambió. Revisalo en recepción.'})
+    if user is not None:
+        validar_acceso_turno_recepcion(user, turno, tipo_actividad=llegada.tipo_actividad)
+        # M08b (revisión): puesto actual de la llegada, releído bajo bloqueo (pudo
+        # trasladarse a otra sede mientras se esperaba): mismo criterio que el tablero.
+        from usuarios.sedes import sedes_efectivas
+
+        if llegada.puesto_id and not puesto_en_sedes(llegada.puesto, sedes_efectivas(user)):
+            raise PermissionDenied(MSG_SIN_ACCESO_TURNO)
     if llegada.estado_flujo not in (
         LlegadaRecepcion.EstadoFlujo.EN_ESPERA_RECEPCION,
         LlegadaRecepcion.EstadoFlujo.PROGRAMADO,
@@ -401,14 +474,36 @@ def volver_a_recepcion(llegada: LlegadaRecepcion) -> LlegadaRecepcion:
 CODIGO_SALA_EXTRACCION = 'sala-extraccion'
 
 
-def puesto_placeholder_recepcion() -> PuestoRecepcion:
-    """Puesto genérico al anunciarse (antes de que una secretaria llame)."""
-    p = (
-        PuestoRecepcion.objects.filter(activo=True)
-        .exclude(codigo=CODIGO_SALA_EXTRACCION)
-        .order_by('-es_fallback', 'orden', 'id')
-        .first()
-    )
+def sede_de_turno(turno) -> str | None:
+    """Sede del recurso del turno (``None`` = turno sin sede: sin restricción de puesto)."""
+    ubic = (getattr(getattr(turno, 'recurso', None), 'ubicacion', None) or '').strip().upper()
+    return ubic or None
+
+
+def puesto_compatible_con_sede(puesto, sede: str | None) -> bool:
+    """Puesto común (sin sede) o de la misma sede del turno."""
+    if puesto is None or not sede:
+        return True
+    ubic = (getattr(puesto, 'ubicacion', None) or '').strip().upper()
+    return not ubic or ubic == sede
+
+
+def puesto_placeholder_recepcion(*, sedes=None, sede_turno=None) -> PuestoRecepcion:
+    """
+    Puesto genérico al anunciarse (antes de que una secretaria llame).
+
+    M08b: con ``sedes`` (alta en ventanilla) el puesto automático debe ser común o de
+    una sede del usuario; nunca uno de otra sede. Con ``sede_turno`` (siempre que el
+    turno tenga sede, también desde la app sin usuario) solo un puesto común o de esa
+    sede: un fallback global de otra sede dejaría la llegada invisible en el tablero.
+    Sin opción válida se rechaza (el turno sigue pendiente para su sede).
+    """
+    qs = PuestoRecepcion.objects.filter(activo=True).exclude(codigo=CODIGO_SALA_EXTRACCION)
+    if sedes is not None:
+        qs = qs.filter(Q(ubicacion__isnull=True) | Q(ubicacion='') | Q(ubicacion__in=list(sedes)))
+    if sede_turno:
+        qs = qs.filter(Q(ubicacion__isnull=True) | Q(ubicacion='') | Q(ubicacion__iexact=sede_turno))
+    p = qs.order_by('-es_fallback', 'orden', 'id').first()
     if not p:
         raise ValidationError({'puesto': 'No hay puestos de recepción activos.'})
     return p
@@ -668,12 +763,251 @@ def paciente_ya_voy(llegada: LlegadaRecepcion) -> LlegadaRecepcion:
       secretaría sigue operando en el tablero.
     """
     llegada = LlegadaRecepcion.objects.select_for_update().get(pk=llegada.pk)
+    return _aplicar_ya_voy(llegada)
+
+
+def _aplicar_ya_voy(llegada: LlegadaRecepcion) -> LlegadaRecepcion:
+    """Transición «Ya voy» sobre una llegada ya bloqueada."""
     if llegada.estado_flujo != LlegadaRecepcion.EstadoFlujo.LLAMADO:
         return llegada
     if (llegada.zona_llamado or '') == 'MEDICO':
         llegada.estado_flujo = LlegadaRecepcion.EstadoFlujo.EN_ATENCION
         llegada.save(update_fields=['estado_flujo', 'updated_at'])
     return llegada
+
+
+# ---------------------------------------------------------------------------
+# TURNOS-M08b: distintivo privado «PARTICULAR PAGADO ONLINE» (tablero de recepción)
+#
+# Fuente de verdad: movil.politicas_turno.turno_es_consulta_pagada_app (pago propio,
+# PAGADO, tipo CONSULTA; también tras reprogramar por el historial). Nunca por ``origen``.
+# Solo booleano + etiqueta fija: sin importe, CBU, comprobante ni datos de transferencia.
+# No se agrega al serializer genérico ni a respuestas públicas (TV, kiosco, espera QR).
+# ---------------------------------------------------------------------------
+
+DISTINTIVO_PAGADO_ONLINE = 'PARTICULAR PAGADO ONLINE'
+
+
+def rol_ve_distintivo_pago(user) -> bool:
+    """Solo recepción administrativa (secretaría/enfermería/admin); nunca lab ni médico."""
+    from .permissions import (
+        es_laboratorio_recepcion,
+        es_medico_recepcion,
+        puede_operar_recepcion,
+    )
+
+    if not puede_operar_recepcion(user):
+        return False
+    if getattr(user, 'is_superuser', False):
+        return True
+    return not es_laboratorio_recepcion(user) and not es_medico_recepcion(user)
+
+
+def _candidato_pago_online(turno, tipo_actividad: str) -> bool:
+    from turnos.models import Turno
+
+    if turno is None or not getattr(turno, 'pk', None) or not turno.paciente_id:
+        return False
+    if (tipo_actividad or '') != 'CONSULTA':
+        return False
+    # Consulta vigente: un turno cancelado o ya realizado no lleva distintivo.
+    if (getattr(turno, 'estado', '') or '') not in ESTADOS_TURNO_VIGENTE:
+        return False
+    return (getattr(turno, 'modalidad_cobertura', '') or '') == Turno.ModalidadCobertura.PARTICULAR
+
+
+ESTADOS_TURNO_VIGENTE = ('RESERVADO', 'CONFIRMADO')
+ESTADOS_TURNO_CERRADO = ('CANCELADO', 'REALIZADO')
+
+
+def ids_turnos_pagados_online(pares) -> set:
+    """
+    ``pares``: iterable de ``(turno, tipo_actividad)``. Devuelve los ``turno.pk`` cuya
+    consulta particular vigente está realmente pagada por la app.
+
+    Mismo criterio que ``movil.politicas_turno.turno_es_consulta_pagada_app`` (incluido el
+    pago del turno anterior a una reprogramación), por lotes y con coste estable.
+    """
+    candidatos = [t for t, tipo in pares if _candidato_pago_online(t, tipo)]
+    if not candidatos:
+        return set()
+    from movil.politicas_turno import ids_turnos_consulta_pagada_app
+
+    return ids_turnos_consulta_pagada_app(candidatos)
+
+
+def turno_pagado_online(turno, tipo_actividad: str) -> bool:
+    return bool(
+        turno is not None
+        and turno.pk in ids_turnos_pagados_online([(turno, tipo_actividad)])
+    )
+
+
+def campos_distintivo_pago(pagado: bool) -> dict:
+    """Campos aditivos del tablero privado (solo rol habilitado)."""
+    return {
+        'pagado_online': bool(pagado),
+        'distintivo_pago': DISTINTIVO_PAGADO_ONLINE if pagado else None,
+    }
+
+
+MSG_SIN_ACCESO_TURNO = 'No podés registrar la llegada de este turno.'
+
+
+def validar_acceso_turno_recepcion(user, turno, *, tipo_actividad: str | None = None) -> None:
+    """
+    Recepción administrativa sobre un turno (check-in y pase). Mismos filtros que la vista
+    de llegadas / pendientes del tablero:
+
+    - rol: recepción habilitada; nunca médico (salvo superusuario) ni laboratorio puro;
+      personal de laboratorio (aunque opere el puesto común) no opera consultas ni
+      estudios, solo EXTRACCION;
+    - cobertura del día: si la secretaría declaró tipos, solo esos tipos;
+    - sede del recurso del turno dentro de las sedes del usuario.
+
+    Mensaje fijo, sin datos del paciente ni del motivo.
+    """
+    from usuarios.sedes import sedes_efectivas
+
+    from .permissions import (
+        es_laboratorio_recepcion,
+        es_medico_recepcion,
+        es_solo_laboratorio,
+        puede_operar_recepcion,
+    )
+
+    if user is None:
+        return
+    superuser = bool(getattr(user, 'is_superuser', False))
+    if not puede_operar_recepcion(user) or (es_medico_recepcion(user) and not superuser):
+        raise PermissionDenied(MSG_SIN_ACCESO_TURNO)
+    if es_solo_laboratorio(user):
+        raise PermissionDenied(MSG_SIN_ACCESO_TURNO)
+    tipo = tipo_actividad or tipo_actividad_desde_turno(turno)
+    if not superuser and es_laboratorio_recepcion(user) and tipo != 'EXTRACCION':
+        raise PermissionDenied(MSG_SIN_ACCESO_TURNO)
+    if not superuser and not es_laboratorio_recepcion(user) and tipo != 'EXTRACCION':
+        cov = cobertura_hoy(usuario=user)
+        if cov and cov.tipos and tipo not in list(cov.tipos):
+            raise PermissionDenied(MSG_SIN_ACCESO_TURNO)
+    sedes = sedes_efectivas(user)
+    ubic = (getattr(getattr(turno, 'recurso', None), 'ubicacion', None) or '').strip().upper()
+    if sedes is not None and ubic and ubic not in sedes:
+        raise PermissionDenied(MSG_SIN_ACCESO_TURNO)
+
+
+def puesto_en_sedes(puesto, sedes) -> bool:
+    """Puesto sin sede = común; con sede, debe estar entre las del usuario (``None`` = todas)."""
+    if sedes is None or puesto is None:
+        return True
+    ubic = (getattr(puesto, 'ubicacion', None) or '').strip().upper()
+    return not ubic or ubic in sedes
+
+
+def _validar_puesto_para_usuario(user, puesto: PuestoRecepcion) -> None:
+    from usuarios.sedes import sedes_efectivas
+
+    if puesto.codigo == CODIGO_SALA_EXTRACCION:
+        raise ValidationError({'puesto_id': 'Puesto inválido.'})
+    if user is None:
+        return
+    if not puesto_en_sedes(puesto, sedes_efectivas(user)):
+        raise ValidationError({'puesto_id': 'Puesto inválido.'})
+
+
+# ---------------------------------------------------------------------------
+# TURNOS-M08b: «Ya voy» del paciente desde la app (GET/POST /api/movil/llamado-activo/)
+# ---------------------------------------------------------------------------
+
+# Igual que la TV (pantalla_llamados): un LLAMADO más viejo ya no se muestra ni confirma.
+VIGENCIA_LLAMADO_MOVIL = timedelta(hours=4)
+
+
+def _qs_llamados_paciente(paciente_id, ahora):
+    # ``fecha`` es el día local (zona del servidor) de ``ahora``; ``llamado_en`` es aware.
+    return (
+        LlegadaRecepcion.objects.filter(
+            paciente_id=paciente_id,
+            fecha=timezone.localdate(ahora),
+            estado_flujo=LlegadaRecepcion.EstadoFlujo.LLAMADO,
+            llamado_en__isnull=False,
+            llamado_en__gte=ahora - VIGENCIA_LLAMADO_MOVIL,
+            llamado_en__lte=ahora,  # nunca un llamado "futuro"
+        )
+        .filter(Q(turno__isnull=True) | Q(turno__paciente_id=paciente_id))
+        .exclude(turno__estado__in=ESTADOS_TURNO_CERRADO)
+    )
+
+
+def llamado_vigente_paciente(paciente_id, *, ahora=None):
+    """Elección única (GET y POST): LLAMADO de hoy más reciente, vigente y del titular."""
+    if not paciente_id:
+        return None
+    ahora = ahora or timezone.now()
+    return (
+        _qs_llamados_paciente(paciente_id, ahora)
+        .select_related('destino_recurso')
+        .order_by('-llamado_en', '-id')
+        .first()
+    )
+
+
+def _bloquear_llegada(llegada_id):
+    """Bloqueo solo de la fila de la llegada (sin joins nullable con FOR UPDATE)."""
+    return LlegadaRecepcion.objects.select_for_update().filter(pk=llegada_id).first()
+
+
+def confirmar_ya_voy_paciente(
+    *, paciente_id, llegada_id=None, llamado_en=None, ahora=None, revalidar=None
+):
+    """
+    «Ya voy» del titular. Devuelve la llegada confirmada o ``None`` (nada que confirmar).
+
+    - Compatible (``llegada_id`` None, body vacío de apps anteriores): confirma la elección
+      vigente.
+    - Estricto (``llegada_id`` + ``llamado_en`` aware): solo esa llegada y ese llamado,
+      identificado por igualdad exacta del instante ISO que entregó la API (GET o push,
+      con su precisión original de microsegundos). Un llamado anterior del mismo paciente
+      en el mismo segundo, o un re-llamado posterior, no coincide.
+
+    En ambos modos, bajo bloqueo de la llegada se rehace la misma elección: si ya no es el
+    llamado vigente del titular (otro paciente, otra fecha, re-llamado, vencido, futuro,
+    otro estado o turno reasignado/cancelado/cerrado) no se confirma nada ni se toca otro
+    llamado. La titularidad de la cuenta se verifica antes, bajo bloqueo, en la vista.
+
+    M08b (revisión): ``ahora`` inyectado (pruebas) se usa en toda la operación; si no se
+    inyecta, se vuelve a tomar el reloj después de obtener el bloqueo de la llegada (la
+    espera pudo cruzar el día o vencer el llamado). ``revalidar`` (callable sin
+    argumentos) se ejecuta al concluir la espera: cuenta activa, ficha vinculada y sesión
+    móvil vigente; si devuelve falso no se confirma nada.
+    Orden de bloqueo del «Ya voy»: paciente (vista) → llegada; nunca turno.
+    """
+    inyectado = ahora
+    ahora = inyectado or timezone.now()
+    estricto = llegada_id is not None
+    if estricto and (llamado_en is None or timezone.is_naive(llamado_en) or llamado_en > ahora):
+        return None
+    with transaction.atomic():
+        if not estricto:
+            candidato = llamado_vigente_paciente(paciente_id, ahora=ahora)
+            if candidato is None:
+                return None
+            llegada_id = candidato.pk
+            llamado_en = candidato.llamado_en
+        llegada = _bloquear_llegada(llegada_id)
+        if llegada is None or llegada.paciente_id != paciente_id:
+            return None
+        if revalidar is not None and not revalidar():
+            return None
+        ahora = inyectado or timezone.now()
+        if llamado_en > ahora:
+            return None  # nunca un llamado "futuro" respecto del reloj tras la espera
+        elegido = llamado_vigente_paciente(paciente_id, ahora=ahora)
+        if elegido is None or elegido.pk != llegada.pk:
+            return None
+        if llegada.llamado_en is None or llegada.llamado_en != llamado_en:
+            return None
+        return _aplicar_ya_voy(llegada)
 
 
 def nombre_publico_paciente(paciente) -> str:

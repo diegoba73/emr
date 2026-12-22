@@ -31,13 +31,6 @@ export interface ListEstudiosParams {
   fecha_hasta?: string;
 }
 
-function unwrapList<T>(data: T[] | ApiResponse<T>): T[] {
-  if (Array.isArray(data)) {
-    return data;
-  }
-  return data.results ?? [];
-}
-
 async function fetchAllPages<T>(initialPath: string, params?: Record<string, string | number>): Promise<T[]> {
   const qs = new URLSearchParams();
   if (params) {
@@ -75,6 +68,86 @@ export const listTiposEstudioComplementario = async (): Promise<TipoEstudioCompl
   return fetchAllPages<TipoEstudioComplementario>('/estudios-complementarios/tipos/', {
     page_size: 200,
   });
+};
+
+/**
+ * M08c: profesionales y salas habilitados para UN tipo de estudio (catálogo de agenda interna).
+ * Lee las rutas locales fijas filtradas por `tipo_estudio` y recorre todas las páginas
+ * (no sigue `next` como URL: solo lo usa para saber si hay otra página). Si falta una página,
+ * la respuesta no es válida o se supera el tope, falla entera: nunca devuelve una lista parcial.
+ */
+export interface ElegiblesAgendaEstudio {
+  tipoEstudio: number;
+  medicos: number[];
+  salas: number[];
+}
+
+const CATALOGO_AGENDA_PAGE_SIZE = 200;
+const CATALOGO_AGENDA_MAX_PAGINAS = 8;
+
+export class CatalogoAgendaIncompletoError extends Error {
+  constructor() {
+    super('No se pudo cargar el catálogo de agenda del estudio.');
+    this.name = 'CatalogoAgendaIncompletoError';
+  }
+}
+
+function idPositivo(v: unknown): number | null {
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null;
+}
+
+async function leerCatalogoAgendaPorTipo(
+  ruta: '/estudios-complementarios/medico-tipos/' | '/estudios-complementarios/tipo-salas/',
+  campo: 'medico' | 'recurso',
+  tipoEstudioId: number
+): Promise<number[]> {
+  const ids = new Set<number>();
+  for (let page = 1; page <= CATALOGO_AGENDA_MAX_PAGINAS; page += 1) {
+    const response: AxiosResponse<unknown> = await api.get(ruta, {
+      params: { tipo_estudio: tipoEstudioId, page_size: CATALOGO_AGENDA_PAGE_SIZE, page },
+    });
+    const body = response?.data;
+    let filas: unknown[];
+    let hayMas: boolean;
+    if (Array.isArray(body)) {
+      filas = body;
+      hayMas = false;
+    } else if (body && typeof body === 'object') {
+      const { results, next } = body as { results?: unknown; next?: unknown };
+      if (!Array.isArray(results) || (next != null && typeof next !== 'string')) {
+        throw new CatalogoAgendaIncompletoError();
+      }
+      filas = results;
+      hayMas = Boolean(next);
+    } else {
+      throw new CatalogoAgendaIncompletoError();
+    }
+    for (const fila of filas) {
+      if (!fila || typeof fila !== 'object') throw new CatalogoAgendaIncompletoError();
+      const row = fila as Record<string, unknown>;
+      const tipo = idPositivo(row.tipo_estudio);
+      const id = idPositivo(row[campo]);
+      if (tipo === null || id === null) throw new CatalogoAgendaIncompletoError();
+      // Defensa: el servidor ya filtra por tipo; filas de otro tipo no habilitan nada.
+      if (tipo === tipoEstudioId) ids.add(id);
+    }
+    if (!hayMas) return Array.from(ids);
+    // Anuncia otra página pero no trajo filas: no avanzar en falso (evita ciclos).
+    if (filas.length === 0) throw new CatalogoAgendaIncompletoError();
+  }
+  // Más páginas que el tope: no truncar en silencio.
+  throw new CatalogoAgendaIncompletoError();
+}
+
+export const listElegiblesAgendaEstudio = async (
+  tipoEstudioId: number
+): Promise<ElegiblesAgendaEstudio> => {
+  if (idPositivo(tipoEstudioId) === null) throw new CatalogoAgendaIncompletoError();
+  const [medicos, salas] = await Promise.all([
+    leerCatalogoAgendaPorTipo('/estudios-complementarios/medico-tipos/', 'medico', tipoEstudioId),
+    leerCatalogoAgendaPorTipo('/estudios-complementarios/tipo-salas/', 'recurso', tipoEstudioId),
+  ]);
+  return { tipoEstudio: tipoEstudioId, medicos, salas };
 };
 
 export const listEstudiosComplementarios = async (
@@ -163,6 +236,17 @@ export const asignarTurnoEstudio = async (
   const response = await api.post(`/estudios-complementarios/${id}/asignar-turno/`, payload);
   return response.data;
 };
+
+/**
+ * M08: reasignar el turno de UNA sesión real tras «No asistiré» (asignar-turno + sesion_id).
+ * El canal/cobertura se conservan en el servidor; si se envían deben coincidir.
+ */
+export const reasignarTurnoSesionEstudio = async (
+  id: number,
+  sesionId: number,
+  payload: Omit<AsignarTurnoEstudioPayload, 'sesion_id'>
+): Promise<EstudioComplementario> =>
+  asignarTurnoEstudio(id, { ...payload, sesion_id: sesionId });
 
 export const reprogramarTurnoEstudio = async (
   id: number,

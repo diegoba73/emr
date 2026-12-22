@@ -65,11 +65,15 @@ export const getTableroRecepcion = async (
 
 export const checkinTurnoRecepcion = async (
   turnoId: number,
-  puestoId?: number | null
+  puestoId?: number | null,
+  opciones?: { pasarAMedico?: boolean }
 ): Promise<LlegadaRecepcion> => {
   const { data } = await api.post('/recepcion/llegadas/checkin-turno/', {
     turno_id: turnoId,
     ...(puestoId ? { puesto_id: puestoId } : {}),
+    // M08: un solo pedido (llegada + pase a cola médico). El servidor solo lo acepta
+    // para la consulta particular realmente pagada online y el rol habilitado.
+    ...(opciones?.pasarAMedico ? { pasar_a_medico: true } : {}),
   });
   return data;
 };

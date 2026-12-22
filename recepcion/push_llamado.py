@@ -7,10 +7,27 @@ import requests
 from django.conf import settings
 from django.utils import timezone
 
-from .services import nombre_publico_paciente
-
 logger = logging.getLogger(__name__)
 EXPO_SEND = 'https://exp.host/--/api/v2/push/send'
+
+
+def datos_push_llamado(llegada, *, destino: str) -> dict:
+    """
+    Datos mínimos del push de llamado (M08b). Sin nombre, DNI ni datos clínicos o de pago:
+    la app confirma el llamado vigente con GET /api/movil/llamado-activo/ antes de mostrarlo
+    y responde «Ya voy» con ``llegada_id`` + ``llamado_en``. ``institucion`` permite a la app
+    descartar un aviso de otra institución o sesión.
+    """
+    llamado_en = llegada.llamado_en
+    return {
+        'tipo': 'llamado_medico',
+        'institucion': getattr(settings, 'MOBILE_INSTITUTION_CODE', '') or '',
+        'llegada_id': llegada.pk,
+        'llamado_en': timezone.localtime(llamado_en).isoformat() if llamado_en else None,
+        'destino': destino,
+        'numero_orden_dia': llegada.numero_orden_dia,
+        'codigo_llamado': llegada.codigo_llamado or '',
+    }
 
 
 def enviar_push_llamado(llegada) -> int:
@@ -59,14 +76,7 @@ def enviar_push_llamado(llegada) -> int:
                     'ttl': 120,
                     # Android: canal "turnos" (vibración + sonido) lo crea la app al Activar avisos.
                     'mutableContent': True,
-                    'data': {
-                        'tipo': 'llamado_medico',
-                        'llegada_id': llegada.pk,
-                        'destino': destino,
-                        'paciente': nombre_publico_paciente(paciente),
-                        'numero_orden_dia': llegada.numero_orden_dia,
-                        'codigo_llamado': llegada.codigo_llamado or '',
-                    },
+                    'data': datos_push_llamado(llegada, destino=destino),
                 },
             )
             if r.ok:

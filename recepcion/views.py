@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.utils import timezone
 from django.db.models import Prefetch, Q
 from django.views.decorators.csrf import csrf_exempt
@@ -5,10 +6,12 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes, authentication_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.exceptions import ValidationError, NotFound
+from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
 
+from auditoria.audit_service import log_event
 from pacientes.models import Paciente
 from turnos.models import Turno
+from usuarios.sedes import SEDES, sedes_efectivas
 
 from .models import LlegadaRecepcion, PuestoRecepcion, ReglaRuteoRecepcion
 from .permissions import (
@@ -33,7 +36,47 @@ from .serializers import (
 )
 from . import services
 from .kiosco_origen import resolver_origen_espera_kiosco
-from .ruteo import contexto_desde_turno, resolver_puesto, ContextoRuteo, tipo_actividad_desde_turno
+from .ruteo import (
+    ContextoRuteo,
+    cargar_datos_ruteo,
+    contexto_desde_turno,
+    filtrar_datos_ruteo,
+    prefetch_sesiones_estudio,
+    resolver_puesto,
+    tipo_actividad_desde_turno,
+)
+
+
+def _pase_a_medico(request, llegada, *, canal: str):
+    """
+    «A cola médico»: recepción → EN_ESPERA (Confirmado → En atención para el paciente, M02).
+
+    Desde pendientes (``canal='pendiente'``) un segundo clic concurrente es idempotente;
+    desde llegadas conserva el contrato previo (400 si ya no está en recepción).
+    Auditoría sin PHI ni datos de pago (solo estado, canal y booleano).
+    """
+    if canal == 'pendiente' and llegada.estado_flujo == LlegadaRecepcion.EstadoFlujo.EN_ESPERA:
+        return llegada
+    antes = llegada.estado_flujo
+    # Revalida rol/cobertura/sede y vínculo bajo bloqueo (turno → llegada).
+    llegada = services.derivar_a_espera_clinica(llegada, user=request.user)
+    pagado = bool(
+        llegada.turno_id
+        and services.rol_ve_distintivo_pago(request.user)
+        and services.turno_pagado_online(llegada.turno, llegada.tipo_actividad)
+    )
+    log_event(
+        action='UPDATE',
+        actor=request.user,
+        entity_type='recepcion.LlegadaRecepcion',
+        entity_id=llegada.pk,
+        entity_repr=f'Llegada #{llegada.pk}',
+        before={'estado_flujo': antes},
+        after={'estado_flujo': llegada.estado_flujo},
+        metadata={'evento': 'pase_cola_medico', 'canal': canal, 'pagado_online': pagado},
+        module='recepcion',
+    )
+    return llegada
 
 
 class PuestoRecepcionViewSet(viewsets.ModelViewSet):
@@ -81,6 +124,16 @@ class LlegadaRecepcionViewSet(viewsets.ModelViewSet):
     filterset_fields = ['puesto', 'estado_flujo', 'tipo_actividad', 'fecha']
 
     def get_queryset(self):
+        fecha = self.request.query_params.get('fecha') or timezone.localdate().isoformat()
+        qs = self._qs_visible(self.request.user, fecha)
+        puesto = self.request.query_params.get('puesto')
+        if puesto:
+            qs = qs.filter(puesto_id=puesto)
+        return qs.order_by('checkin_en', 'id')
+
+    @staticmethod
+    def _qs_visible(user, fecha):
+        """Llegadas que el usuario ve (rol, cobertura y sede), sin filtros de la petición."""
         qs = LlegadaRecepcion.objects.select_related(
             'paciente',
             'puesto',
@@ -91,12 +144,7 @@ class LlegadaRecepcionViewSet(viewsets.ModelViewSet):
         ).prefetch_related(
             Prefetch('turno'),
         )
-        fecha = self.request.query_params.get('fecha') or timezone.localdate().isoformat()
         qs = qs.filter(fecha=fecha)
-        puesto = self.request.query_params.get('puesto')
-        if puesto:
-            qs = qs.filter(puesto_id=puesto)
-        user = self.request.user
         # Laboratorio: solo cola L (extracciones).
         if es_solo_laboratorio(user):
             qs = qs.filter(tipo_actividad='EXTRACCION').exclude(
@@ -135,9 +183,7 @@ class LlegadaRecepcionViewSet(viewsets.ModelViewSet):
                         )
                         | ~Q(estado_flujo=LlegadaRecepcion.EstadoFlujo.EN_ESPERA_RECEPCION)
                     )
-        from usuarios.sedes import sedes_efectivas
-
-        sedes = sedes_efectivas(self.request.user)
+        sedes = sedes_efectivas(user)
         if sedes is not None:
             qs = qs.filter(
                 Q(puesto__ubicacion__isnull=True)
@@ -148,7 +194,11 @@ class LlegadaRecepcionViewSet(viewsets.ModelViewSet):
                     turno__recurso__ubicacion__in=sedes,
                 )
             )
-        return qs.order_by('checkin_en', 'id')
+            # M08b: un puesto sin sede no habilita ver un turno de otra sede.
+            otras = [s for s in SEDES if s not in sedes]
+            if otras:
+                qs = qs.exclude(turno__recurso__ubicacion__in=otras)
+        return qs
 
     def create(self, request, *args, **kwargs):
         raise ValidationError('Usá checkin-turno o checkin-walkin.')
@@ -160,18 +210,35 @@ class LlegadaRecepcionViewSet(viewsets.ModelViewSet):
             raise ValidationError({'turno_id': 'Requerido.'})
         try:
             turno = Turno.objects.select_related('recurso', 'medico', 'paciente').get(pk=turno_id)
-        except Turno.DoesNotExist:
+        except (Turno.DoesNotExist, TypeError, ValueError):
             raise NotFound('Turno no encontrado.')
-        # Prefetch estudio si existe
-        try:
-            _ = turno.estudio_complementario
-        except Exception:
-            pass
-        llegada = services.checkin_turno(
-            turno=turno,
-            puesto_id=request.data.get('puesto_id'),
-            user=request.user,
-        )
+        # M08b: rol + cobertura + sede del turno antes de operar (se revalida bajo bloqueo
+        # en el servicio, que además valida el puesto explícito o automático).
+        services.validar_acceso_turno_recepcion(request.user, turno)
+        # M08b (aditivo): «A cola médico» en un clic desde pendientes, solo para la
+        # consulta particular realmente pagada online. El resto sigue el circuito normal.
+        pasar = str(request.data.get('pasar_a_medico') or '').strip().lower() in ('1', 'true', 'si', 'sí')
+        with transaction.atomic():
+            llegada = services.checkin_turno(
+                turno=turno,
+                puesto_id=request.data.get('puesto_id'),
+                user=request.user,
+            )
+            # Una llegada existente que este usuario no vería en el tablero (otra sede,
+            # otro tipo/cobertura, cola L) no se devuelve ni se opera: rollback sin datos.
+            if getattr(llegada, '_reutilizada', False) and not (
+                self._qs_visible(request.user, llegada.fecha).filter(pk=llegada.pk).exists()
+            ):
+                raise PermissionDenied(services.MSG_SIN_ACCESO_TURNO)
+            if pasar:
+                if not services.rol_ve_distintivo_pago(request.user) or not (
+                    llegada.turno_id
+                    and services.turno_pagado_online(llegada.turno, llegada.tipo_actividad)
+                ):
+                    raise ValidationError(
+                        {'pasar_a_medico': 'Este turno sigue la recepción habitual en ventanilla.'}
+                    )
+                llegada = _pase_a_medico(request, llegada, canal='pendiente')
         data = LlegadaRecepcionSerializer(llegada).data
         data['mensaje_paciente'] = getattr(llegada, '_mensaje_paciente', data.get('mensaje_paciente'))
         return Response(data, status=status.HTTP_201_CREATED)
@@ -212,7 +279,13 @@ class LlegadaRecepcionViewSet(viewsets.ModelViewSet):
             raise ValidationError(
                 {'detalle': 'No podés pasar esta llegada a la cola del médico.'}
             )
-        llegada = services.derivar_a_espera_clinica(llegada)
+        # M08b: rol + sede del turno actual (no solo el id/puesto de la llegada).
+        if llegada.turno_id:
+            services.validar_acceso_turno_recepcion(
+                request.user, llegada.turno, tipo_actividad=llegada.tipo_actividad
+            )
+        with transaction.atomic():
+            llegada = _pase_a_medico(request, llegada, canal='llegada')
         return Response(LlegadaRecepcionSerializer(llegada).data)
 
     @action(detail=True, methods=['post'], url_path='volver-recepcion')
@@ -311,8 +384,12 @@ class LlegadaRecepcionViewSet(viewsets.ModelViewSet):
         fecha = request.query_params.get('fecha') or timezone.localdate().isoformat()
         puesto_id = request.query_params.get('puesto')
         llegadas = list(self.filter_queryset(self.get_queryset()))
-        start = timezone.make_aware(datetime.strptime(fecha, '%Y-%m-%d'))
+        try:
+            start = timezone.make_aware(datetime.strptime(fecha, '%Y-%m-%d'))
+        except (TypeError, ValueError):
+            raise ValidationError({'fecha': 'Fecha inválida (AAAA-MM-DD).'})
         end = start + timedelta(days=1)
+        user = request.user
 
         turnos_qs = (
             Turno.objects.filter(
@@ -321,21 +398,74 @@ class LlegadaRecepcionViewSet(viewsets.ModelViewSet):
             )
             .exclude(estado='CANCELADO')
             .filter(paciente__isnull=False)
-            .select_related('paciente', 'medico', 'recurso')
+            .select_related('paciente', 'medico', 'recurso', 'estudio_complementario')
+            .prefetch_related(prefetch_sesiones_estudio())
         )
-        if es_medico_recepcion(request.user) and not getattr(request.user, 'is_superuser', False):
-            ids = medico_ids_para_cola(request.user)
+        # M08b: mismos filtros de rol / sede / tipo / puesto que ``get_queryset``.
+        tipos_pend = None  # None = sin filtro por tipo
+        excluir_tipos: set = set()
+        if es_solo_laboratorio(user):
+            tipos_pend = {'EXTRACCION'}
+        elif es_medico_recepcion(user) and not getattr(user, 'is_superuser', False):
+            ids = medico_ids_para_cola(user)
             turnos_qs = turnos_qs.filter(medico_id__in=ids) if ids else turnos_qs.none()
-        llegada_turno_ids = {l.turno_id for l in llegadas if l.turno_id}
+        elif not getattr(user, 'is_superuser', False):
+            if puede_operar_recepcion(user) and not es_laboratorio_recepcion(user):
+                excluir_tipos.add('EXTRACCION')
+                cov = services.cobertura_hoy(usuario=user)
+                if cov and cov.tipos:
+                    tipos_pend = set(cov.tipos)
+        sedes = sedes_efectivas(user)
+        if sedes is not None:
+            otras = [s for s in SEDES if s not in sedes]
+            if otras:
+                turnos_qs = turnos_qs.exclude(recurso__ubicacion__in=otras)
+        # Un turno con llegada del día (aunque oculta para este usuario por filtros o
+        # trasladada a otro puesto) no reaparece como pendiente.
+        llegada_turno_ids = set(
+            LlegadaRecepcion.objects.filter(fecha=start.date(), turno__isnull=False)
+            .values_list('turno_id', flat=True)
+        )
+        ve_pago = services.rol_ve_distintivo_pago(user)
+        datos_ruteo = None
+        # M08b (revisión): puestos válidos por sede del turno (común o de esa sede, y
+        # dentro de las sedes del usuario). Una lista por sede, sin lecturas extra.
+        datos_por_sede: dict = {}
         pendientes = []
+        turnos_pend = []
         for t in turnos_qs:
             if t.id in llegada_turno_ids:
                 continue
             try:
                 ctx = contexto_desde_turno(t)
-                r = resolver_puesto(ctx)
-                if puesto_id and str(r.puesto.id) != str(puesto_id):
+                if ctx.tipo_actividad in excluir_tipos:
                     continue
+                if tipos_pend is not None and ctx.tipo_actividad not in tipos_pend:
+                    continue
+                if datos_ruteo is None:
+                    datos_ruteo = cargar_datos_ruteo(fecha=start.date())
+                sede_t = services.sede_de_turno(t)
+                if sede_t not in datos_por_sede:
+                    # El puesto sugerido sale solo de puestos comunes o de las sedes del
+                    # usuario, y además comunes o de la sede del turno.
+                    datos_por_sede[sede_t] = filtrar_datos_ruteo(
+                        datos_ruteo,
+                        lambda p, s=sede_t: (
+                            services.puesto_en_sedes(p, sedes)
+                            and services.puesto_compatible_con_sede(p, s)
+                        ),
+                    )
+                datos_t = datos_por_sede[sede_t]
+                # Sin puesto válido para la sede del turno: el turno sigue visible para su
+                # sede (sin sugerencia), nunca se sugiere un puesto de otra sede.
+                r = resolver_puesto(ctx, datos=datos_t) if datos_t.activos else None
+                if puesto_id and (r is None or str(r.puesto.id) != str(puesto_id)):
+                    continue
+                # Mismo criterio de sede que las llegadas: un puesto sugerido de otra
+                # sede no muestra el turno como pendiente.
+                if r is not None and not services.puesto_en_sedes(r.puesto, sedes):
+                    continue
+                turnos_pend.append((t, ctx.tipo_actividad))
                 pendientes.append(
                     {
                         'turno_id': t.id,
@@ -349,18 +479,36 @@ class LlegadaRecepcionViewSet(viewsets.ModelViewSet):
                         'tipo_actividad': ctx.tipo_actividad,
                         'inicio': t.fecha_hora_inicio,
                         'estado': t.estado,
-                        'puesto_sugerido_id': r.puesto.id,
-                        'puesto_sugerido_label': r.puesto.label_publico,
-                        'mensaje': r.mensaje,
+                        'puesto_sugerido_id': r.puesto.id if r is not None else None,
+                        'puesto_sugerido_label': r.puesto.label_publico if r is not None else '',
+                        'mensaje': r.mensaje if r is not None else 'Asigná un puesto de recepción.',
                     }
                 )
             except Exception:
                 continue
 
+        llegadas_data = LlegadaRecepcionSerializer(llegadas, many=True).data
+        if ve_pago:
+            # Distintivo privado (aditivo): solo rol de recepción habilitado; sin importe ni CBU.
+            def _vigente(l):
+                return bool(
+                    l.turno_id
+                    and l.turno.paciente_id == l.paciente_id
+                    and l.estado_flujo not in ('CANCELADO', 'NO_ASISTIO')
+                )
+
+            pares = [(l.turno, l.tipo_actividad) for l in llegadas if _vigente(l)]
+            pagados = services.ids_turnos_pagados_online(pares + turnos_pend)
+            for l, item in zip(llegadas, llegadas_data):
+                ok = _vigente(l) and l.turno_id in pagados
+                item.update(services.campos_distintivo_pago(ok))
+            for item in pendientes:
+                item.update(services.campos_distintivo_pago(item['turno_id'] in pagados))
+
         return Response(
             {
                 'fecha': fecha,
-                'llegadas': LlegadaRecepcionSerializer(llegadas, many=True).data,
+                'llegadas': llegadas_data,
                 'turnos_pendientes_checkin': pendientes,
             }
         )

@@ -2,7 +2,8 @@ import { isRunningInExpoGo } from 'expo';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { Alert, Platform, Vibration } from 'react-native';
-import { api } from './api';
+import { api, capturarVigenciaSesion } from './api';
+import { registrarDispositivoPush, RegistroPushSesionCambiada } from './avisoRegistroPush';
 import { logPushDiagnostic, pushErrorMessage } from './pushErrors';
 
 type NotificationsModule = typeof import('expo-notifications');
@@ -18,12 +19,21 @@ function loadNotifications(): Promise<NotificationsModule | null> {
     notificationsPromise = import('expo-notifications')
       .then((Notifications) => {
         Notifications.setNotificationHandler({
-          handleNotification: async () => ({
-            shouldPlaySound: true,
-            shouldSetBadge: false,
-            shouldShowBanner: true,
-            shouldShowList: true,
-          }),
+          // M08d: con la app en primer plano, un llamado todavía no validado no muestra
+          // banner, no suena ni queda en la lista; la única alerta sale tras el GET
+          // autorizado de /llamado-activo/ (destino incluido).
+          handleNotification: async (notification) => {
+            const raw = notification.request.content.data;
+            const llamado = isLlamadoNotification(
+              raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : undefined
+            );
+            return {
+              shouldPlaySound: !llamado,
+              shouldSetBadge: false,
+              shouldShowBanner: !llamado,
+              shouldShowList: !llamado,
+            };
+          },
         });
         return Notifications;
       })
@@ -56,9 +66,10 @@ export function isLlamadoNotification(data: Record<string, unknown> | undefined)
 let llamadoAlertActivo = false;
 let vibracionInterval: ReturnType<typeof setInterval> | null = null;
 let speechLoop = false;
+/** Cada alerta (real o de prueba) tiene su ficha: un botón viejo no corta una alerta nueva. */
+let alertaFicha = 0;
 
-function stopLlamadoAlerta() {
-  llamadoAlertActivo = false;
+function cortarSonidoYVibracion() {
   speechLoop = false;
   try {
     Vibration.cancel();
@@ -95,23 +106,25 @@ function startLlamadoVibracion() {
   }
 }
 
-function startLlamadoSonido(mensaje: string) {
+function startLlamadoSonido(mensaje: string, ficha: number) {
   speechLoop = true;
+  // El bucle de una alerta anterior se corta solo aunque `speechLoop` vuelva a true.
+  const sigue = () => speechLoop && ficha === alertaFicha;
   const speak = () => {
-    if (!speechLoop) return;
+    if (!sigue()) return;
     void import('expo-speech')
       .then((Speech) => {
-        if (!speechLoop) return;
+        if (!sigue()) return;
         Speech.speak(mensaje, {
           language: 'es-AR',
           rate: 0.95,
           pitch: 1.05,
           onDone: () => {
-            if (speechLoop) setTimeout(speak, 400);
+            if (sigue()) setTimeout(speak, 400);
           },
           onStopped: () => undefined,
           onError: () => {
-            if (speechLoop) setTimeout(speak, 1200);
+            if (sigue()) setTimeout(speak, 1200);
           },
         });
       })
@@ -120,34 +133,57 @@ function startLlamadoSonido(mensaje: string) {
   speak();
 }
 
-/** Alerta en primer plano: vibra + habla en bucle hasta «Ya voy». */
-export function handleLlamadoForeground(data: Record<string, unknown> | undefined, body?: string) {
-  if (!isLlamadoNotification(data)) return;
-  if (llamadoAlertActivo) return;
-
-  const destino = typeof data?.destino === 'string' ? data.destino : '';
-  const mensaje =
-    destino ? `Te están llamando. Andá a ${destino}.` : body || 'Te están llamando. Acercate al consultorio.';
-
-  llamadoAlertActivo = true;
+function iniciarAlerta(mensaje: string): number {
+  cortarSonidoYVibracion();
+  alertaFicha++;
+  const ficha = alertaFicha;
   startLlamadoVibracion();
-  startLlamadoSonido(mensaje);
+  startLlamadoSonido(mensaje, ficha);
+  return ficha;
+}
 
-  Alert.alert(
-    'Te están llamando',
-    mensaje,
-    [
-      {
-        text: 'Ya voy',
-        onPress: () => {
-          stopLlamadoAlerta();
-          // Avisa al backend para sacar el destacado de la TV.
-          void api('/llamado-activo/', 'POST', {}).catch(() => undefined);
-        },
-      },
-    ],
-    { cancelable: false }
-  );
+function detenerSiVigente(ficha: number) {
+  if (ficha !== alertaFicha) return;
+  cortarSonidoYVibracion();
+  alertaFicha++;
+}
+
+/** Texto del llamado; el destino es siempre el que entregó el GET autorizado. */
+export function textoLlamado(destino: string): string {
+  return destino
+    ? `Te están llamando. Andá a ${destino}.`
+    : 'Te están llamando. Acercate al consultorio.';
+}
+
+/**
+ * Sonido y vibración de un llamado YA validado por GET /llamado-activo/ (lo decide el
+ * coordinador). El aviso en pantalla lo dibuja la raíz de la app (sin diálogo nativo,
+ * para poder quitarlo si el llamado se invalida). Corta cualquier alerta anterior.
+ */
+export function iniciarAlertaLlamado(destino: string) {
+  iniciarAlerta(textoLlamado(destino));
+  llamadoAlertActivo = true;
+}
+
+/** Corta sonido y vibración del llamado en pantalla (Ya voy, llamado terminado o cambio de sesión). */
+export function detenerAlertaLlamado() {
+  llamadoAlertActivo = false;
+  cortarSonidoYVibracion();
+  alertaFicha++;
+}
+
+/**
+ * Prueba de vibración de Ajustes: solo local. No consulta ni confirma llamados y no toca
+ * una alerta real; si hay un llamado en pantalla, no se prueba (devuelve false).
+ */
+export function probarAlertaLocal(): boolean {
+  if (llamadoAlertActivo) return false;
+  const ficha = iniciarAlerta('Prueba de llamado. Así te vamos a avisar.');
+  setTimeout(() => detenerSiVigente(ficha), 8000);
+  Alert.alert('Prueba de llamado', 'Así vibra y suena el celular cuando te llaman.', [
+    { text: 'Listo', onPress: () => detenerSiVigente(ficha) },
+  ]);
+  return true;
 }
 
 export function pushUnavailableInExpoGo(): boolean {
@@ -156,6 +192,8 @@ export function pushUnavailableInExpoGo(): boolean {
 
 /** Registra el celular; `servicioActivo` false = registrado pero el servidor todavía no envía avisos. */
 export async function enableReminders(): Promise<{ servicioActivo: boolean }> {
+  // Se captura antes de cualquier espera: permisos y token pueden cruzar un cambio de sesión.
+  const vigente = capturarVigenciaSesion();
   try {
     if (expoGo) {
       throw new Error(
@@ -172,29 +210,37 @@ export async function enableReminders(): Promise<{ servicioActivo: boolean }> {
     if (!projectId) {
       throw new Error('Los avisos estarán disponibles cuando se complete la configuración de la app.');
     }
-    await ensureTurnosChannel(Notifications);
-    let permissions = await Notifications.getPermissionsAsync();
-    if (permissions.status !== 'granted') {
-      permissions = await Notifications.requestPermissionsAsync();
-    }
-    if (permissions.status !== 'granted') {
-      throw new Error(
-        'Para recibir llamados y recordatorios, habilitá las notificaciones en los ajustes del celular.'
-      );
-    }
-    let token: string;
-    try {
-      token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
-    } catch (tokenError) {
-      logPushDiagnostic('getExpoPushTokenAsync', tokenError);
-      throw new Error(pushErrorMessage(tokenError));
-    }
-    const result = await api<{ servicio_activo: boolean }>('/push/', 'POST', {
-      token,
-      plataforma: Platform.OS,
+    return await registrarDispositivoPush({
+      vigente,
+      obtenerToken: async () => {
+        await ensureTurnosChannel(Notifications);
+        let permissions = await Notifications.getPermissionsAsync();
+        if (permissions.status !== 'granted') {
+          permissions = await Notifications.requestPermissionsAsync();
+        }
+        if (permissions.status !== 'granted') {
+          throw new Error(
+            'Para recibir llamados y recordatorios, habilitá las notificaciones en los ajustes del celular.'
+          );
+        }
+        try {
+          return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+        } catch (tokenError) {
+          logPushDiagnostic('getExpoPushTokenAsync', tokenError);
+          throw new Error(pushErrorMessage(tokenError));
+        }
+      },
+      enviar: (pushToken) =>
+        api<{ servicio_activo: boolean }>('/push/', 'POST', {
+          token: pushToken,
+          plataforma: Platform.OS,
+        }),
     });
-    return { servicioActivo: Boolean(result.servicio_activo) };
   } catch (error) {
+    if (error instanceof RegistroPushSesionCambiada) {
+      logPushDiagnostic('enableReminders', 'sesion cambiada');
+      throw error;
+    }
     logPushDiagnostic('enableReminders', error);
     if (error instanceof Error) {
       throw new Error(pushErrorMessage(error));
@@ -216,42 +262,52 @@ export async function tryEnablePushSilent(): Promise<boolean> {
 
 export type NotificationSubscription = { remove: () => void };
 
-/** Listeners de notificación; no-op en Expo Go. */
+/** Notificación tocada: identificador (para no abrirla dos veces) y `data` sin interpretar. */
+export type AperturaNotificacion = { clave: string; data: Record<string, unknown> };
+
+/** Hay un llamado en pantalla: los avisos de asistencia esperan para no superponerse. */
+export function hayAlertaLlamadoActiva(): boolean {
+  return llamadoAlertActivo;
+}
+
+/**
+ * Listeners de notificación; no-op en Expo Go. El destino lo decide la navegación con
+ * `destinoNotificacion` (rutas fijas validadas); acá solo se entrega `data`.
+ */
 export async function attachNotificationListeners(handlers: {
-  onResponse: (data: Record<string, unknown>, body?: string) => void;
+  onResponse: (data: Record<string, unknown>, body: string | undefined, clave: string) => void;
   onReceived: (data: Record<string, unknown>, body?: string) => void;
 }): Promise<{
-  getPendingTurno: () => { id: string; code: string } | null;
+  getPending: () => AperturaNotificacion | null;
   clearLastResponse: () => Promise<void>;
   remove: () => void;
 }> {
   const empty = {
-    getPendingTurno: () => null as { id: string; code: string } | null,
+    getPending: () => null as AperturaNotificacion | null,
     clearLastResponse: async () => undefined,
     remove: () => undefined,
   };
   const Notifications = await loadNotifications();
   if (!Notifications) return empty;
 
-  const { notificationTurnoId } = await import('./calendar');
-
-  const readResponse = (response: import('expo-notifications').NotificationResponse) => {
-    const data = response.notification.request.content.data as Record<string, unknown>;
+  const leer = (response: import('expo-notifications').NotificationResponse) => {
+    const raw = response.notification.request.content.data;
+    const data = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
     const body = response.notification.request.content.body || undefined;
-    handlers.onResponse(data, body);
+    return { data, body, clave: response.notification.request.identifier || '' };
+  };
+  const readResponse = (response: import('expo-notifications').NotificationResponse) => {
+    const { data, body, clave } = leer(response);
+    handlers.onResponse(data, body, clave);
   };
 
+  // Arranque en frío: se guarda la notificación hasta que la sesión esté lista. Un
+  // llamado no ejecuta nada: tras el login el sondeo consulta el GET autorizado.
   const initial = Notifications.getLastNotificationResponse();
-  let pending: { id: string; code: string } | null = null;
+  let pending: AperturaNotificacion | null = null;
   if (initial) {
-    const data = initial.notification.request.content.data as Record<string, unknown>;
-    if (!isLlamadoNotification(data)) {
-      const id = notificationTurnoId(data);
-      const code = data?.institucion;
-      if (id && typeof code === 'string') pending = { id, code };
-    } else {
-      readResponse(initial);
-    }
+    const { data, clave } = leer(initial);
+    if (!isLlamadoNotification(data)) pending = { clave, data };
   }
 
   const responseListener = Notifications.addNotificationResponseReceivedListener(readResponse);
@@ -261,7 +317,7 @@ export async function attachNotificationListeners(handlers: {
   });
 
   return {
-    getPendingTurno: () => pending,
+    getPending: () => pending,
     clearLastResponse: () => Notifications.clearLastNotificationResponseAsync(),
     remove: () => {
       responseListener.remove();

@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { Calendar as BigCalendarBase } from 'react-big-calendar';
 import { calendarFormats24h, localizer } from '../utils/calendarLocalizer';
 import { formatHoraDisplay } from '../utils/dateFieldFormat';
@@ -61,7 +60,10 @@ import {
 } from '../utils/turnoEstadoColors';
 import { canAsignarTurnoEstudio } from '../modules/estudios/permissions';
 import { getEstudioComplementario } from '../services/estudiosComplementariosApi';
-import { AGENDAR_ESTUDIO_QUERY } from '../utils/agendarEstudioNavigation';
+import {
+	useEnlaceAgendarEstudio,
+} from '../utils/agendarEstudioNavigation';
+import type { ReasignacionSesionEstudio } from '../components/TurnoModal';
 import type { EstudioComplementario } from '../types/estudios';
 import CalendarioDiaLista from '../components/turnos/CalendarioDiaLista';
 // Los tipos locales de `react-big-calendar` en este proyecto no incluyen props
@@ -232,50 +234,44 @@ const Turnos: React.FC = () => {
 	const [crearComoSobreturno, setCrearComoSobreturno] = useState(false);
 	const [sobreturnoMedicoId, setSobreturnoMedicoId] = useState<number | null>(null);
 	const [sobreturnoRecursoId, setSobreturnoRecursoId] = useState<number | null>(null);
-	const [searchParams, setSearchParams] = useSearchParams();
-	const [estudioAgendaPendiente, setEstudioAgendaPendiente] = useState<EstudioComplementario | null>(null);
-
 	const userCanCreateTurno = useMemo(() => canCreateTurno(currentUser), [currentUser]);
 	const userCanSobreturno = useMemo(() => canCrearSobreturno(currentUser), [currentUser]);
 	const userCanAgendarEstudio = useMemo(() => canAsignarTurnoEstudio(currentUser), [currentUser]);
+	// M08: orden (y sesión real a reasignar tras «No asistiré») del enlace, validadas contra
+	// la orden recargada y atadas a la cuenta y al enlace actuales (sin arrastre).
+	const enlaceEstudio = useEnlaceAgendarEstudio({
+		usuarioKey: currentUser ? `${currentUser.id}|${currentUser.rol}` : '',
+		puedeAgendar: userCanAgendarEstudio,
+		cargar: getEstudioComplementario,
+	});
+	const estudioAgendaPendiente: EstudioComplementario | null = enlaceEstudio.estudio;
+	const reasignacionSesion: ReasignacionSesionEstudio | null = enlaceEstudio.reasignacion;
+	const avisoEnlaceEstudio = enlaceEstudio.aviso;
+	/** El panel se abrió para asignar el estudio del enlace (no un turno libre ni edición). */
+	const [modalDeEstudio, setModalDeEstudio] = useState(false);
 	const enModoAgendarEstudio = Boolean(estudioAgendaPendiente && userCanAgendarEstudio);
 	const puedeAgendarEnCalendario = userCanCreateTurno || enModoAgendarEstudio;
 	const agendaReadOnly = useMemo(() => isAgendaReadOnlyRole(currentUser), [currentUser]);
 	const puedeVerAgenda = useMemo(() => canViewTurnosAgenda(currentUser), [currentUser]);
 
-	const clearEstudioAgendaPendiente = useCallback(() => {
-		setEstudioAgendaPendiente(null);
-		if (searchParams.has(AGENDAR_ESTUDIO_QUERY)) {
-			const next = new URLSearchParams(searchParams);
-			next.delete(AGENDAR_ESTUDIO_QUERY);
-			setSearchParams(next, { replace: true });
-		}
-	}, [searchParams, setSearchParams]);
+	const clearEstudioAgendaPendiente = enlaceEstudio.limpiar;
 
 	useEffect(() => {
-		const raw = searchParams.get(AGENDAR_ESTUDIO_QUERY);
-		if (!raw) {
-			setEstudioAgendaPendiente(null);
-			return;
+		if (estudioAgendaPendiente?.id) setFilterAgendaKind('estudio');
+	}, [estudioAgendaPendiente?.id]);
+
+	// Cambió el enlace (aun a uno inválido) o la cuenta: si el panel estaba abierto para
+	// asignar la orden anterior, se cierra; nunca se asocia otra orden/sesión con él abierto.
+	const claveEnlaceRef = useRef(enlaceEstudio.claveEnlace);
+	useEffect(() => {
+		if (claveEnlaceRef.current === enlaceEstudio.claveEnlace) return;
+		claveEnlaceRef.current = enlaceEstudio.claveEnlace;
+		if (modalDeEstudio) {
+			setModalDeEstudio(false);
+			setShowModal(false);
+			setSelectedDateTime(null);
 		}
-		const id = Number(raw);
-		if (!Number.isFinite(id) || id <= 0) return;
-		let cancelled = false;
-		(async () => {
-			try {
-				const est = await getEstudioComplementario(id);
-				if (!cancelled) {
-					setEstudioAgendaPendiente(est);
-					setFilterAgendaKind('estudio');
-				}
-			} catch {
-				if (!cancelled) setEstudioAgendaPendiente(null);
-			}
-		})();
-		return () => {
-			cancelled = true;
-		};
-	}, [searchParams]);
+	}, [enlaceEstudio.claveEnlace, modalDeEstudio]);
 
 	// Ventana horaria visible:
 	// clickeable y no haya mismatch perceptivo entre pixel clickeado y slot.
@@ -447,10 +443,12 @@ const Turnos: React.FC = () => {
 				setSobreturnoMedicoId(null);
 				setSobreturnoRecursoId(null);
 				setEditingTurno(null);
+				setModalDeEstudio(true);
 				setShowModal(true);
 				return;
 			}
 			if (!canCreateTurno(currentUser)) return;
+			setModalDeEstudio(false);
 			const comoSobreturno = Boolean(opts?.sobreturno) && canCrearSobreturno(currentUser);
 			let medicoId = opts?.medicoId ?? null;
 			let recursoId = opts?.recursoId ?? null;
@@ -1066,6 +1064,11 @@ const Turnos: React.FC = () => {
         </Box>
       </Paper>
 
+			{avisoEnlaceEstudio && (
+				<Alert severity="warning" sx={{ mt: 2 }} onClose={enlaceEstudio.cerrarAviso}>
+					{avisoEnlaceEstudio}
+				</Alert>
+			)}
 			{enModoAgendarEstudio && estudioAgendaPendiente && (
 				<Alert
 					severity="info"
@@ -1076,7 +1079,7 @@ const Turnos: React.FC = () => {
 						</Button>
 					}
 				>
-					<strong>Asignar turno de estudio:</strong> elegí día y hora en el calendario para el estudio #
+					<strong>{reasignacionSesion ? 'Reasignar turno de estudio' : 'Asignar turno de estudio'}:</strong> elegí día y hora en el calendario para el estudio #
 					{estudioAgendaPendiente.id}
 					{estudioAgendaPendiente.tipo_estudio_nombre
 						? ` (${estudioAgendaPendiente.tipo_estudio_nombre})`
@@ -1144,12 +1147,14 @@ const Turnos: React.FC = () => {
 						onChangeView={setCurrentView}
 						onSelectTurno={(t) => {
 							setEditingTurno(t);
+							setModalDeEstudio(false);
 							setShowModal(true);
 						}}
 						canCreate={puedeAgendarEnCalendario}
 						onNuevoTurno={() => {
 							setEditingTurno(null);
 							setSelectedDateTime(currentDate);
+							setModalDeEstudio(Boolean(estudioAgendaPendiente));
 							setShowModal(true);
 						}}
 					/>
@@ -1208,11 +1213,14 @@ const Turnos: React.FC = () => {
 					editingTurno
 						? `edit-${editingTurno.id}`
 						: estudioAgendaPendiente
-							? `estudio-${estudioAgendaPendiente.id}-${selectedDateTime?.getTime() ?? 'slot'}`
+							? `estudio-${estudioAgendaPendiente.id}-s${reasignacionSesion?.sesion_id ?? 0}-${selectedDateTime?.getTime() ?? 'slot'}`
 							: `new-${crearComoSobreturno ? 'st' : 'n'}-${selectedDateTime?.getTime() ?? 'x'}-${sobreturnoMedicoId ?? 'm'}`
 				}
-				open={showModal}
+				// Abierto para la orden del enlace: si ésta dejó de estar vigente (enlace nuevo,
+				// cuenta distinta, recarga), no se muestra el formulario de otra orden/sesión.
+				open={showModal && !(modalDeEstudio && !estudioAgendaPendiente)}
 				onClose={() => {
+					setModalDeEstudio(false);
 					setShowModal(false);
 					setEditingTurno(null);
 					setSelectedDateTime(null);
@@ -1227,6 +1235,7 @@ const Turnos: React.FC = () => {
 				initialRecursoId={sobreturnoRecursoId}
 				initialAgendaTipo={estudioAgendaPendiente ? 'estudio' : undefined}
 				initialEstudio={estudioAgendaPendiente}
+				reasignacionSesion={estudioAgendaPendiente ? reasignacionSesion : null}
 				forceReadOnly={
 					agendaReadOnly ||
 					(editingTurno
@@ -1239,6 +1248,7 @@ const Turnos: React.FC = () => {
 					try {
 						await refreshTurnos();
 						notifyTurnosChanged();
+						setModalDeEstudio(false);
 						setShowModal(false);
 						setEditingTurno(null);
 						setSelectedDateTime(null);

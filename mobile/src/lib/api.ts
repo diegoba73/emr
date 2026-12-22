@@ -1,26 +1,47 @@
-import { ClientOptions, createClient } from './client';
+import { ApiError, ClientOptions, createClient, createImageDownloader, createUploader, MSG_SESION_CAMBIADA } from './client';
 let token: string | null = null;
 let unauthorized = () => {};
-export const setToken = (value: string | null) => { token = value; };
+/** Sube con cada login, logout o cambio de institución, aunque se vuelva al token anterior. */
+let epocaSesion = 0;
+export const setToken = (value: string | null) => { epocaSesion++; token = value; };
 export const getToken = () => token;
 export const onUnauthorized = (handler: () => void) => { unauthorized = handler; };
 let base = '';
 let revision = 0;
-export const setInstitution = (url: string) => { revision++; token = null; base = url; };
+export const setInstitution = (url: string) => { revision++; epocaSesion++; token = null; base = url; };
 export const getApiBase = () => base;
+/**
+ * Vigencia de la sesión actual para operaciones largas (p. ej. registro push).
+ * Solo guarda la época, nunca el token; sin sesión iniciada nunca es vigente.
+ */
+export function capturarVigenciaSesion(): () => boolean {
+  const epoca = epocaSesion;
+  const conSesion = token !== null && base !== '';
+  return () => conSesion && epoca === epocaSesion;
+}
+const allowLocalHttp = () => __DEV__ && process.env.EXPO_PUBLIC_ALLOW_LOCAL_HTTP === 'true';
+
+/** Institución y token con los que arrancó la petición: se revalidan al terminar. */
+function capturarSesion() {
+  const current = revision;
+  const capturedToken = token;
+  const sigueVigente = () => current === revision && capturedToken === token;
+  // Un 401 de una petición vieja nunca cierra la sesión actual (misma clínica u otra).
+  const on401 = () => { if (sigueVigente()) unauthorized(); };
+  return { current, capturedToken, sigueVigente, on401 };
+}
+
 export async function api<T>(
   path: string,
   method = 'GET',
   body?: unknown,
   options?: ClientOptions,
 ): Promise<T> {
-  const current = revision;
-  const capturedToken = token;
-  const client = createClient(base, () => capturedToken, () => {
-    if (current === revision && capturedToken === token) unauthorized();
-  }, fetch, __DEV__ && process.env.EXPO_PUBLIC_ALLOW_LOCAL_HTTP === 'true');
+  const s = capturarSesion();
+  const client = createClient(base, () => s.capturedToken, s.on401, fetch, allowLocalHttp());
   const result = await client<T>(path, method, body, options);
-  if (current !== revision) throw new Error('La institución cambió. Volvé a consultar.');
+  if (s.current !== revision) throw new Error('La institución cambió. Volvé a consultar.');
+  if (s.capturedToken !== token) throw new ApiError(MSG_SESION_CAMBIADA, 0);
   return result;
 }
 export async function allPages<T>(path: string): Promise<T[]> {
@@ -38,29 +59,22 @@ export async function allPages<T>(path: string): Promise<T[]> {
   return rows;
 }
 
-/** Multipart upload (p. ej. foto de pedido de estudio). No fuerza Content-Type JSON. */
-export async function apiUpload<T = unknown>(path: string, form: FormData): Promise<T> {
-  const current = revision;
-  const capturedToken = token;
-  if (!base || !path.startsWith('/') || path.startsWith('//')) {
-    throw new Error('La conexión segura de la app todavía no está configurada.');
-  }
-  const response = await fetch(`${base.replace(/\/$/, '')}${path}`, {
-    method: 'POST',
-    headers: {
-      ...(capturedToken ? { Authorization: `Bearer ${capturedToken}` } : {}),
-    },
-    body: form,
-  });
-  if (current !== revision) throw new Error('La institución cambió. Volvé a consultar.');
-  const data = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) {
-    if (response.status === 401) unauthorized();
-    const detail =
-      data && typeof data === 'object' && 'detail' in data
-        ? String((data as { detail: unknown }).detail)
-        : '';
-    throw new Error(detail || `No se pudo completar la operación (${response.status}).`);
-  }
-  return data as T;
+/**
+ * Multipart upload (p. ej. foto de pedido de estudio o comprobante). No fuerza
+ * Content-Type JSON. Mismo origen HTTPS, sin redirecciones, con timeout y sin
+ * filtrar datos en los errores.
+ */
+export async function apiUpload<T = unknown>(path: string, form: FormData, options?: ClientOptions): Promise<T> {
+  const s = capturarSesion();
+  const upload = createUploader(base, () => s.capturedToken, s.on401, s.sigueVigente, fetch, allowLocalHttp());
+  const result = await upload<T>(path, form, options);
+  if (s.current !== revision) throw new Error('La institución cambió. Volvé a consultar.');
+  return result;
+}
+
+/** Imagen autenticada a memoria (data URI) para verla en pantalla, sin guardarla. */
+export async function apiImagen(path: string, options?: ClientOptions & { maxBytes?: number }) {
+  const s = capturarSesion();
+  const download = createImageDownloader(base, () => s.capturedToken, s.on401, s.sigueVigente, fetch, allowLocalHttp());
+  return download(path, options);
 }
