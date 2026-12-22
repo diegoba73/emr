@@ -1,0 +1,16 @@
+{
+  "control": [
+    { "VTOY_MENU_TIMEOUT": "8" },
+    { "VTOY_DEFAULT_MENU_MODE": "0" }
+  ],
+  "auto_install": [
+    {
+      "image": "/ISOs/Linux_Rescate/ubuntu-26.04-live-server-amd64.iso",
+      "template": [
+        "/ventoy/autoinstall/ubuntu-26.04-synesis/user-data"
+      ],
+      "timeout": 8,
+      "autosel": 1
+    }
+  ]
+}
