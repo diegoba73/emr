@@ -1,12 +1,29 @@
 import type { Tone } from '../components/ui';
 import type { ModalidadCobertura, Turno } from './types';
 
-/** Etiqueta legible del estado del turno (en lugar del código interno). */
-export function estadoTurno(t: Turno): { label: string; tone: Tone } {
-  if (t.requiere_aceptacion_paciente && ['RESERVADO', 'CONFIRMADO'].includes(t.estado)) {
+/**
+ * Etiqueta legible del estado del turno (en lugar del código interno).
+ * `rol`: el médico conserva «Atendido» para REALIZADO; el paciente ve «Realizado».
+ */
+export function estadoTurno(t: Turno, rol?: string | null): { label: string; tone: Tone } {
+  // Presentación del servidor para el paciente (TURNOS-M02); servidores previos: estado.
+  const estado = t.estado_presentacion || t.estado;
+  if (estado === 'EN_ATENCION') return { label: 'En atención', tone: 'success' };
+  if (estado === 'REALIZADO') {
+    return { label: rol === 'medico' ? 'Atendido' : 'Realizado', tone: 'neutral' };
+  }
+  if (t.requiere_aceptacion_paciente && ['RESERVADO', 'CONFIRMADO'].includes(estado)) {
     return { label: 'Nuevo horario propuesto', tone: 'warn' };
   }
-  switch (t.estado) {
+  // TURNOS-M07c: sin «falta confirmar» donde la app no confirma por el canal genérico.
+  const tipoAviso = t.aviso_asistencia?.tipo;
+  if (tipoAviso === 'PRESENCIAL' && estado === 'RESERVADO') {
+    return { label: 'Reservado', tone: 'warn' };
+  }
+  if (tipoAviso === 'PAGADO_APP' && estado === 'CONFIRMADO') {
+    return { label: 'Confirmado · abonado', tone: 'success' };
+  }
+  switch (estado) {
     case 'RESERVADO':
       return { label: 'Reservado · falta confirmar', tone: 'warn' };
     case 'CONFIRMADO':
@@ -15,8 +32,6 @@ export function estadoTurno(t: Turno): { label: string; tone: Tone } {
         : { label: 'Confirmado', tone: 'success' };
     case 'CANCELADO':
       return { label: 'Cancelado', tone: 'danger' };
-    case 'REALIZADO':
-      return { label: 'Atendido', tone: 'neutral' };
     case 'NO_ASISTIO':
       return { label: 'Ausente', tone: 'neutral' };
     default:

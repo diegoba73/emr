@@ -411,6 +411,97 @@ def _motivo_turno_desde_estudio(estudio: EstudioComplementario) -> str:
     return f'Estudio: {nombre}'[:255]
 
 
+# --------------------------------------------------------------------------
+# TURNOS-M08a: origen de la reserva y cobertura del turno de estudio.
+# --------------------------------------------------------------------------
+# ``origen_turno`` es el canal logístico del Turno (SISTEMA/TELEFONO/PRESENCIAL);
+# no es ``EstudioComplementario.origen`` (INTERNO/EXTERNO, dato clínico de la orden).
+
+MSG_ORIGEN_COBERTURA_FIJOS = (
+    'El origen de la reserva y la cobertura se conservan del turno anterior; '
+    'no se pueden cambiar al reasignar o reprogramar.'
+)
+MSG_RECURSO_OTRA_SEDE = 'El recurso pertenece a otra sede; su usuario no opera en ella.'
+
+
+def assert_recurso_en_sedes_usuario(user, recurso, *, campo: str = 'recurso_id') -> None:
+    """Sede institucional del recurso (``usuarios.sedes``); admin/sin sedes = sin filtro."""
+    from usuarios.sedes import sedes_efectivas
+
+    if recurso is None:
+        return
+    sedes = sedes_efectivas(user)
+    if sedes is not None and getattr(recurso, 'ubicacion', None) not in sedes:
+        raise ValidationError({campo: MSG_RECURSO_OTRA_SEDE})
+
+
+MSG_TURNO_OTRA_SEDE = 'El turno vigente pertenece a otra sede; su usuario no opera en ella.'
+
+
+def _assert_sedes_bajo_cerrojo(user, *, recurso_destino, turno_previo=None) -> None:
+    """M08a: sede del personal ya con indicación → sesión → turno bloqueados.
+
+    - ``turno_previo``: turno REAL de la sesión (no el espejo del estudio), p. ej. el
+      liberado por «No asistiré» o el que se reprograma.
+    - ``recurso_destino``: se relee su ubicación en BD tras el cerrojo del recurso.
+    Admin / sin sedes = sin filtro (``sedes_efectivas``). Los circuitos del paciente
+    (app/portal) no pasan por acá con su usuario.
+    """
+    from turnos.models import Recurso
+    from usuarios.sedes import sedes_efectivas
+
+    if (getattr(user, 'rol', '') or '').lower() == 'paciente':
+        return  # circuito del paciente: sin restricción de sede del personal
+    sedes = sedes_efectivas(user)
+    if sedes is None:
+        return
+    if turno_previo is not None and turno_previo.recurso_id:
+        ubic_prev = (
+            Recurso.objects.filter(pk=turno_previo.recurso_id)
+            .values_list('ubicacion', flat=True).first()
+        )
+        if ubic_prev not in sedes:
+            raise ValidationError({'detail': MSG_TURNO_OTRA_SEDE})
+    if recurso_destino is not None:
+        ubic = (
+            Recurso.objects.filter(pk=recurso_destino.pk)
+            .values_list('ubicacion', flat=True).first()
+        )
+        if ubic not in sedes:
+            raise ValidationError({'recurso_id': MSG_RECURSO_OTRA_SEDE})
+
+
+def _exigir_origen_cobertura_conservados(turno_base, origen_turno, modalidad_cobertura) -> None:
+    """Reasignación/reprogramación: valores enviados deben coincidir con el turno base."""
+    errores = {}
+    if origen_turno is not None and origen_turno != (turno_base.origen or ''):
+        errores['origen_turno'] = MSG_ORIGEN_COBERTURA_FIJOS
+    if modalidad_cobertura is not None and modalidad_cobertura != (
+        turno_base.modalidad_cobertura or ''
+    ):
+        errores['modalidad_cobertura'] = MSG_ORIGEN_COBERTURA_FIJOS
+    if errores:
+        raise ValidationError(errores)
+
+
+def _verificar_reagenda_compromiso(turno_previo, medico, paciente_id, recurso) -> None:
+    """M09a2b1: reagenda de estudio con dinero (app o ventanilla) → mismo médico, titular,
+    origen, cobertura y sala habilitada de la sede acordada. Mensajes sin datos sensibles."""
+    from movil import caja_agenda
+
+    try:
+        caja_agenda.verificar_reagenda(
+            turno_previo,
+            medico_id=getattr(medico, 'pk', None),
+            paciente_id=paciente_id,
+            recurso_id=getattr(recurso, 'pk', None),
+            origen=turno_previo.origen,
+            modalidad=turno_previo.modalidad_cobertura,
+        )
+    except caja_agenda.CompromisoAgendaError as exc:
+        raise ValidationError({exc.campo or 'detail': exc.message}) from None
+
+
 @transaction.atomic
 def asignar_turno_estudio(
     estudio: EstudioComplementario,
@@ -422,7 +513,16 @@ def asignar_turno_estudio(
     medico=None,
     sesion_id=None,
     estado_turno=None,
+    origen_turno=None,
+    modalidad_cobertura=None,
 ):
+    """Asigna turno a la sesión del estudio.
+
+    M08a: ``origen_turno``/``modalidad_cobertura`` opcionales (sin enviar = como antes:
+    origen SISTEMA, cobertura sin informar). ``PRESENCIAL`` sin ``estado_turno`` nace
+    RESERVADO para el aviso de la víspera (M07). En la reasignación tras «No asistiré»
+    se conservan los del turno liberado (enviar otros valores → 400).
+    """
     from turnos.models import Turno
     from estudios.sesion_sync import resolver_sesion_para_asignacion, sync_asignar_turno_a_sesion
 
@@ -430,6 +530,11 @@ def asignar_turno_estudio(
     estudio = EstudioComplementario.objects.select_for_update().get(pk=estudio.pk)
     assert_circuito_estudio_legacy(estudio)
     sesion = resolver_sesion_para_asignacion(estudio, sesion_id)
+    # M07a: única excepción — sesión PENDIENTE cuyo turno quedó CANCELADO por
+    # «No asistiré» del paciente. Se reemplaza ese vínculo y se registra el historial.
+    turno_reemplazado = _turno_reasignable_tras_no_asistencia(sesion)
+    # M08a: la reasignación tras «No asistiré» exige la sede del turno real liberado.
+    _assert_sedes_bajo_cerrojo(user, recurso_destino=None, turno_previo=turno_reemplazado)
 
     multi = bool(estudio.permite_multi_sesion)
     if multi:
@@ -440,8 +545,13 @@ def asignar_turno_estudio(
             raise ValidationError(
                 'Solo se puede asignar turno a estudios en estado Solicitado o Confirmado.'
             )
-        if sesion.turno_id:
+        if sesion.turno_id and turno_reemplazado is None:
             raise ValidationError('La sesión ya tiene un turno asignado.')
+    elif turno_reemplazado is not None:
+        if estudio.estado != EstudioComplementario.Estado.CONFIRMADO:
+            raise ValidationError('Solo se puede asignar turno a estudios en estado Solicitado.')
+        if estudio.turno_id not in (None, turno_reemplazado.pk):
+            raise ValidationError('El estudio ya tiene un turno asignado.')
     else:
         if estudio.estado != EstudioComplementario.Estado.SOLICITADO:
             raise ValidationError('Solo se puede asignar turno a estudios en estado Solicitado.')
@@ -473,7 +583,11 @@ def asignar_turno_estudio(
         )
 
     from estudios.disponibilidad import validar_disponibilidad_reserva_estudio
+    from turnos.paciente_reserva import bloquear_paciente
 
+    # Cerrojo del paciente antes de médico/recurso: la separación no compite con una
+    # reserva CBU del mismo paciente.
+    bloquear_paciente(estudio.paciente)
     tipificado = (
         tipo_act == EstudioComplementario.TipoActividad.ESTUDIO
         and bool(estudio.tipo_estudio_id)
@@ -485,7 +599,30 @@ def asignar_turno_estudio(
         fecha_hora_fin=fecha_hora_fin,
         exigir_franja_estudio=tipificado,
     )
+    # Sede destino releída con el recurso ya bloqueado (validar_disponibilidad...).
+    _assert_sedes_bajo_cerrojo(user, recurso_destino=recurso)
 
+    if turno_reemplazado is not None:
+        _exigir_origen_cobertura_conservados(turno_reemplazado, origen_turno, modalidad_cobertura)
+        origen_final = turno_reemplazado.origen
+        modalidad_final = turno_reemplazado.modalidad_cobertura or ''
+        # M09a2b1: con pago de app o cuenta de caja, la reasignación conserva médico,
+        # titular y la sala/sede acordadas (el médico solicitante no sustituye al
+        # prestador de la sesión con dinero). Sin compromiso: sin cambios.
+        _verificar_reagenda_compromiso(
+            turno_reemplazado, medico_turno, estudio.paciente_id, recurso,
+        )
+    else:
+        origen_final = origen_turno or Turno.Origen.SISTEMA
+        modalidad_final = modalidad_cobertura or ''
+
+    if turno_reemplazado is not None and estado_turno is None:
+        # Reasignación tras «No asistiré»: el nuevo turno vuelve a esperar la respuesta
+        # del paciente (RESERVADO → segundo aviso presencial).
+        estado_turno = Turno.Estado.RESERVADO
+    if estado_turno is None and origen_final == Turno.Origen.PRESENCIAL:
+        # M08a: ventanilla nace RESERVADO; el paciente confirma en el aviso (M07).
+        estado_turno = Turno.Estado.RESERVADO
     estado_final = estado_turno or Turno.Estado.CONFIRMADO
     if estado_final not in (Turno.Estado.RESERVADO, Turno.Estado.CONFIRMADO):
         raise ValidationError({'estado_turno': 'Estado de turno no permitido.'})
@@ -511,6 +648,9 @@ def asignar_turno_estudio(
         fecha_hora_fin=fecha_hora_fin,
         estado=estado_final,
         motivo_reserva=_motivo_turno_desde_estudio(estudio),
+        # Reasignación: conserva origen (PRESENCIAL) y cobertura del turno liberado.
+        origen=origen_final,
+        modalidad_cobertura=modalidad_final,
     )
     turno.full_clean()
     turno.save()
@@ -526,6 +666,20 @@ def asignar_turno_estudio(
     estudio.save(update_fields=['modificado_por', 'updated_at'])
 
     sync_asignar_turno_a_sesion(estudio, sesion, turno)
+
+    extra_reasignacion = {}
+    if turno_reemplazado is not None:
+        HistorialTurnoSesionActividad.objects.create(
+            sesion=sesion,
+            turno_anterior=turno_reemplazado,
+            turno_nuevo=turno,
+            actor=user,
+            motivo=MOTIVO_REASIGNACION_NO_ASISTENCIA,
+        )
+        extra_reasignacion = {
+            'turno_anterior_id': turno_reemplazado.pk,
+            'reasignacion_tras_no_asistencia': True,
+        }
 
     # Auditoría atómica en TX (rollback si falla — A4).
     AuditEvent.objects.create(
@@ -545,11 +699,207 @@ def asignar_turno_estudio(
             'numero_sesion': sesion.numero_sesion,
             'estado_anterior': anterior,
             'estado_nuevo': estudio.estado,
+            'estado_turno': turno.estado,
+            'origen_turno': turno.origen,
+            'modalidad_cobertura': turno.modalidad_cobertura,
+            **extra_reasignacion,
             **_estudio_meta(estudio),
         },
         success=True,
     )
     return estudio
+
+
+# --------------------------------------------------------------------------
+# TURNOS-M07a: «No asistiré» del paciente en un turno presencial de estudio.
+# --------------------------------------------------------------------------
+
+MOTIVO_NO_ASISTENCIA_PACIENTE = 'Paciente informó desde la app que no asistirá'
+MOTIVO_REASIGNACION_NO_ASISTENCIA = 'Reasignación tras «No asistiré» del paciente'
+
+
+class NoEsTurnoDeEstudio(Exception):
+    """El turno no está vinculado a una sesión de estudio (usar el camino de consulta)."""
+
+
+class RespuestaEstudioConflicto(Exception):
+    """El vínculo sesión/turno cambió o el estudio ya no admite la respuesta."""
+
+    def __init__(self, message: str, code: str):
+        super().__init__(message)
+        self.message = message
+        self.code = code
+
+
+ACCION_AUDIT_NO_ASISTENCIA = 'estudio_no_asistencia_paciente'
+
+
+def _evidencia_no_asistencia_estudio(estudio_id: int, sesion_id: int, turno_id: int) -> bool:
+    """Evento atómico escrito por ``registrar_no_asistencia_turno_estudio`` para ese
+    estudio, sesión y turno (una cancelación de staff o una anulación no lo dejan)."""
+    return AuditEvent.objects.filter(
+        entity_type=EstudioComplementario._meta.label,
+        entity_id=str(estudio_id),
+        success=True,
+        metadata__accion=ACCION_AUDIT_NO_ASISTENCIA,
+        metadata__sesion_id=sesion_id,
+        metadata__turno_id=turno_id,
+    ).exists()
+
+
+def _turno_reasignable_tras_no_asistencia(sesion):
+    """Turno CANCELADO por «No asistiré» del paciente en una sesión PENDIENTE (con
+    evidencia de auditoría), bloqueado en orden estudio → sesión → turno; si no, ``None``."""
+    from estudios.models import HistorialTurnoSesionActividad, SesionActividad
+    from turnos.models import Turno
+
+    if not sesion.turno_id or sesion.estado_sesion != SesionActividad.EstadoSesion.PENDIENTE:
+        return None
+    turno = Turno.objects.select_for_update().filter(pk=sesion.turno_id).first()
+    if not _turno_cumple_reasignacion(sesion, turno):
+        return None
+    return turno
+
+
+def _turno_cumple_reasignacion(sesion, turno) -> bool:
+    from turnos.models import Turno
+
+    if turno is None or turno.estado != Turno.Estado.CANCELADO:
+        return False
+    if HistorialTurnoSesionActividad.objects.filter(turno_anterior_id=turno.pk).exists():
+        return False  # ya se reasignó una vez
+    return _evidencia_no_asistencia_estudio(sesion.estudio_id, sesion.pk, turno.pk)
+
+
+def sesion_reasignable_tras_no_asistencia(sesion) -> bool:
+    """Lectura sin cerrojos (contrato del escritorio, M08a): misma regla que la
+    excepción M07a de ``asignar_turno_estudio``. La acción revalida bajo lock."""
+    from estudios.models import SesionActividad
+
+    if not sesion.turno_id or sesion.estado_sesion != SesionActividad.EstadoSesion.PENDIENTE:
+        return False
+    return _turno_cumple_reasignacion(sesion, sesion.turno)
+
+
+def ubicar_sesion_de_turno(turno_id: int):
+    """``(estudio_id, sesion_id)`` del turno, sin bloquear; ``None`` si no es de estudio.
+
+    Multisesión: por ``SesionActividad.turno``. Monosesión sin sesión materializada:
+    por el espejo ``EstudioComplementario.turno``.
+    """
+    from estudios.models import SesionActividad
+
+    fila = (
+        SesionActividad.objects.filter(turno_id=turno_id)
+        .values_list('estudio_id', 'pk')
+        .first()
+    )
+    if fila:
+        return fila
+    estudio_id = (
+        EstudioComplementario.objects.filter(turno_id=turno_id, permite_multi_sesion=False)
+        .values_list('pk', flat=True)
+        .first()
+    )
+    if estudio_id:
+        return (estudio_id, None)
+    return None
+
+
+@transaction.atomic
+def registrar_no_asistencia_turno_estudio(*, turno_id: int, user, validar, ubicacion=None):
+    """Libera el turno de estudio por «No asistiré» sin anular la indicación clínica.
+
+    Cerrojos en orden estudio → sesión → turno (compatible con asignar/reprogramar/
+    anular). ``validar(turno) -> bool`` revalida la política del canal con el turno
+    bloqueado (``True`` = ya aplicado, idempotente). Efectos, en una sola TX:
+
+    - turno → CANCELADO vía ``turno_estado.cancelar_turno`` (motivo fijo, desde el
+      módulo de estudios);
+    - estudio sigue CONFIRMADO (sin ``anular_estudio``) y conserva la referencia al
+      turno cancelado; la sesión vuelve a PENDIENTE para reasignación en ventanilla;
+    - espejo sincronizado; auditoría atómica; otras sesiones e informes intactos.
+
+    Devuelve ``(turno, applied)``.
+    """
+    from estudios.models import SesionActividad
+    from estudios.sesion_sync import asegurar_sesion_uno, sincronizar_espejo_turno
+    from turnos import turno_estado
+    from turnos.models import Turno
+
+    ubicacion = ubicacion or ubicar_sesion_de_turno(turno_id)
+    if ubicacion is None:
+        raise NoEsTurnoDeEstudio()
+    estudio_id, sesion_id = ubicacion
+
+    conflicto_horario = RespuestaEstudioConflicto(
+        'Tu turno cambió. Revisá los datos actualizados antes de responder.',
+        'horario_cambiado',
+    )
+    estudio = EstudioComplementario.objects.select_for_update().filter(pk=estudio_id).first()
+    if estudio is None:
+        raise conflicto_horario
+    if sesion_id is None:
+        sesion_id = asegurar_sesion_uno(estudio).pk
+    sesion = (
+        SesionActividad.objects.select_for_update()
+        .filter(pk=sesion_id, estudio_id=estudio.pk)
+        .first()
+    )
+    turno = Turno.objects.select_for_update().filter(pk=turno_id).first()
+    if turno is None or sesion is None or sesion.turno_id != turno.pk:
+        raise conflicto_horario
+
+    if validar(turno):
+        return turno, False
+
+    if (
+        estudio.estado != EstudioComplementario.Estado.CONFIRMADO
+        or sesion.estado_sesion != SesionActividad.EstadoSesion.PROGRAMADA
+    ):
+        raise RespuestaEstudioConflicto(
+            'Este turno ya no admite cambios desde la app.', 'no_vigente'
+        )
+    assert_circuito_estudio_legacy(estudio)
+
+    estado_anterior_turno = turno.estado
+    turno_estado.cancelar_turno(
+        turno,
+        actor=user,
+        motivo=MOTIVO_NO_ASISTENCIA_PACIENTE,
+        view_name='estudios.registrar_no_asistencia_turno_estudio',
+        desde_modulo_estudios=True,
+        extra_metadata={'respuesta_paciente': 'NO_ASISTIRE', 'canal': 'app_movil'},
+    )
+    sesion.estado_sesion = SesionActividad.EstadoSesion.PENDIENTE
+    sesion.save(update_fields=['estado_sesion', 'updated_at'])
+    sincronizar_espejo_turno(estudio)
+
+    AuditEvent.objects.create(
+        actor_id=getattr(user, 'pk', None),
+        action='UPDATE',
+        module='estudios',
+        entity_type=estudio._meta.label,
+        entity_id=str(estudio.pk),
+        entity_repr=f'estudios.EstudioComplementario:{estudio.pk}',
+        after_state=safe_model_snapshot(estudio),
+        request_id=str(get_request_id() or uuid.uuid4()),
+        metadata={
+            'accion': ACCION_AUDIT_NO_ASISTENCIA,
+            'view': 'TurnosMovil.respuesta_asistencia',
+            'turno_id': turno.pk,
+            'sesion_id': sesion.pk,
+            'numero_sesion': sesion.numero_sesion,
+            'estado_turno_anterior': estado_anterior_turno,
+            'estado_turno_nuevo': turno.estado,
+            'estado_sesion_nuevo': sesion.estado_sesion,
+            'estado_estudio': estudio.estado,
+            'motivo': MOTIVO_NO_ASISTENCIA_PACIENTE,
+            **_estudio_meta(estudio),
+        },
+        success=True,
+    )
+    return turno, True
 
 
 def _resolver_practica_estudio(*, tipo_estudio=None, practica=None) -> str:
@@ -577,12 +927,17 @@ def agendar_turno_estudio_desde_agenda(
     descripcion_clinica='',
     medico=None,
     sesion_id=None,
+    origen_turno=None,
+    modalidad_cobertura=None,
 ):
     """
     Turnera: asigna turno a un estudio ya solicitado (estudio_id) o crea uno nuevo
     (p. ej. pedido externo) y lo confirma en la misma operación.
     Alta nueva: siempre monosesión. sesion_id solo aplica al camino estudio existente.
+    ``origen`` = origen clínico del estudio (INTERNO/EXTERNO); ``origen_turno`` y
+    ``modalidad_cobertura`` = datos logísticos del Turno (M08a).
     """
+    turno_kwargs = {'origen_turno': origen_turno, 'modalidad_cobertura': modalidad_cobertura}
     if estudio is not None:
         if estudio.paciente_id != paciente.id:
             raise ValidationError(
@@ -598,6 +953,7 @@ def agendar_turno_estudio_desde_agenda(
             fecha_hora_fin=fecha_hora_fin,
             medico=medico,
             sesion_id=sesion_id,
+            **turno_kwargs,
         )
 
     practica_resuelta = _resolver_practica_estudio(
@@ -649,6 +1005,7 @@ def agendar_turno_estudio_desde_agenda(
         fecha_hora_inicio=fecha_hora_inicio,
         fecha_hora_fin=fecha_hora_fin,
         medico=medico,
+        **turno_kwargs,
     )
 
 
@@ -888,10 +1245,13 @@ def reprogramar_turno_estudio(
     motivo: str,
     medico=None,
     sesion_id=None,
+    origen_turno=None,
+    modalidad_cobertura=None,
 ):
     """
     B: turno nuevo + cancelar anterior + historial + sync + auditoría en una TX.
     Fallo → rollback; reserva anterior intacta.
+    M08a: el turno nuevo conserva origen y cobertura del anterior (valores distintos → 400).
     """
     from turnos.models import Turno
     from turnos import turno_estado
@@ -919,6 +1279,8 @@ def reprogramar_turno_estudio(
         raise ValidationError('La sesión no tiene un turno vigente para reprogramar.')
 
     turno_anterior = Turno.objects.select_for_update().get(pk=sesion.turno_id)
+    # M08a: sede del turno REAL de la sesión (no del espejo), bajo cerrojo.
+    _assert_sedes_bajo_cerrojo(user, recurso_destino=None, turno_previo=turno_anterior)
     if turno_anterior.estado not in (
         Turno.Estado.RESERVADO,
         Turno.Estado.CONFIRMADO,
@@ -926,6 +1288,7 @@ def reprogramar_turno_estudio(
         raise ValidationError(
             'No hay una reserva vigente para reprogramar.'
         )
+    _exigir_origen_cobertura_conservados(turno_anterior, origen_turno, modalidad_cobertura)
 
     if not _recurso_admitido_para_actividad(estudio, recurso):
         raise ValidationError(
@@ -933,6 +1296,10 @@ def reprogramar_turno_estudio(
         )
 
     medico_efectivo = medico if medico is not None else turno_anterior.medico
+    from turnos.paciente_reserva import bloquear_paciente
+
+    # Cerrojo del paciente antes de médico/recurso (separación vs. reservas CBU).
+    bloquear_paciente(estudio.paciente)
     tipificado = (
         getattr(estudio, 'tipo_actividad', None) == EstudioComplementario.TipoActividad.ESTUDIO
         and bool(estudio.tipo_estudio_id)
@@ -945,6 +1312,10 @@ def reprogramar_turno_estudio(
         excluir_turno_id=turno_anterior.pk,
         exigir_franja_estudio=tipificado,
     )
+    _assert_sedes_bajo_cerrojo(user, recurso_destino=recurso)
+    # M09a2b1: con pago de app o cuenta de caja, mismo médico, titular, origen, cobertura
+    # y sala habilitada de la sede acordada. Sin compromiso: sin cambios.
+    _verificar_reagenda_compromiso(turno_anterior, medico_efectivo, estudio.paciente_id, recurso)
 
     from turnos.separacion_paciente import SeparacionPacienteError, validar_separacion_paciente
 
@@ -970,6 +1341,8 @@ def reprogramar_turno_estudio(
         estado=Turno.Estado.RESERVADO if pedir_aceptacion else Turno.Estado.CONFIRMADO,
         motivo_reserva=_motivo_turno_desde_estudio(estudio),
         requiere_aceptacion_paciente=pedir_aceptacion,
+        origen=turno_anterior.origen or Turno.Origen.SISTEMA,
+        modalidad_cobertura=turno_anterior.modalidad_cobertura or '',
     )
     turno_nuevo.full_clean()
     turno_nuevo.save()
@@ -1019,6 +1392,8 @@ def reprogramar_turno_estudio(
             'numero_sesion': sesion.numero_sesion,
             'motivo': motivo_limpio,
             'requiere_aceptacion_paciente': pedir_aceptacion,
+            'origen_turno': turno_nuevo.origen,
+            'modalidad_cobertura': turno_nuevo.modalidad_cobertura,
             **_estudio_meta(estudio),
         },
         success=True,

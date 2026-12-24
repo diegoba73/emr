@@ -37,8 +37,13 @@ import {
   Visibility,
 } from '@mui/icons-material';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { turnosAgendarEstudioPath } from '../utils/agendarEstudioNavigation';
+import {
+  sesionesReasignables,
+  turnosAgendarEstudioPath,
+} from '../utils/agendarEstudioNavigation';
 import { resolveNavBack } from '../utils/navBack';
+import { labelTurnoOrigen } from '../utils/turnoOrigen';
+import { labelModalidadCobertura } from '../components/turnos/ModalidadVentanilla';
 import { useData } from '../contexts/DataContext';
 import { parseEstudiosApiError } from '../modules/estudios/apiErrors';
 import {
@@ -449,6 +454,27 @@ const EstudioComplementarioDetalle: React.FC = () => {
               Asignar turno
             </Button>
           )}
+          {/* M08: reasignar la sesión REAL cuyo paciente avisó «No asistiré» (según el
+              servidor), aunque el estado clínico del estudio ya no sea SOLICITADO. */}
+          {puedeAsignarTurno &&
+            sesionesReasignables(estudio).map((s) => (
+              <Button
+                key={`reasignar-${s.sesion_id}`}
+                variant="contained"
+                color="warning"
+                size="small"
+                startIcon={<CalendarMonth />}
+                disabled={actionLoading}
+                onClick={() =>
+                  estudio && navigate(turnosAgendarEstudioPath(estudio.id, s.sesion_id))
+                }
+              >
+                {(estudio.sesiones_turno || []).length > 1
+                  ? `Reasignar turno de la sesión ${s.numero_sesion}`
+                  : 'Reasignar turno'}{' '}
+                (avisó que no asistirá)
+              </Button>
+            ))}
           {puedeAsignarTurno && canReprogramarTurnoEstudio(estudio) && (
             <Button
               variant="outlined"
@@ -592,6 +618,15 @@ const EstudioComplementarioDetalle: React.FC = () => {
                 }`
               : '—'}
           </Typography>
+          {/* M08a (privado): canal/cobertura del turno; distinto del origen clínico. */}
+          {(estudio.turno_origen || estudio.turno_modalidad_cobertura) && (
+            <Typography variant="body2">
+              <strong>Canal del turno:</strong> {labelTurnoOrigen(estudio.turno_origen)}
+              {' · '}
+              <strong>Cobertura del turno:</strong>{' '}
+              {labelModalidadCobertura(estudio.turno_modalidad_cobertura)}
+            </Typography>
+          )}
           <Typography variant="body2">
             <strong>F. realización:</strong>{' '}
             {estudio.fecha_realizacion ? formatFechaHoraDisplay(estudio.fecha_realizacion) : '—'}

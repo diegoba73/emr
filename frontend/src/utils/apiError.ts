@@ -102,7 +102,8 @@ export const CLINICAL_ACTION_ERRORS = {
   turnoCancelar:
     'No se pudo cancelar el turno. Intentá nuevamente o consultá con administración.',
   turnoRealizado: 'No se pudo marcar el turno como realizado. Intentá nuevamente.',
-  turnoNoAsistio: 'No se pudo registrar la no asistencia. Intentá nuevamente.',
+  turnoNoAsistio:
+    'No se pudo registrar la no asistencia. Con una garantía cobrada, se registra después del horario y solo si el paciente no llegó.',
   turnoGuardar:
     'No se pudo guardar el turno. Revisá los datos ingresados o intentá nuevamente.',
   turnoReprogramar: 'No se pudo reprogramar el turno. Verificá la información ingresada.',

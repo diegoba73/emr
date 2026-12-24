@@ -125,6 +125,10 @@ def agendar_pedido_estudio(
         raise ValidationError({'inicio': str(exc)}) from exc
 
     validar_catalogo_agenda_estudio(medico=medico, tipo_estudio=tipo_estudio, recurso=recurso)
+    from turnos.paciente_reserva import bloquear_paciente
+
+    # Cerrojo del paciente antes de médico/recurso (separación vs. reservas CBU).
+    bloquear_paciente(pedido.paciente)
     validar_reserva(
         medico,
         inicio,

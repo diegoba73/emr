@@ -83,11 +83,14 @@ def validar_separacion_paciente(
     tipo_agenda: str | None = None,
     excluir_turno_id: int | None = None,
     estado: str | None = Turno.Estado.RESERVADO,
+    excluir_retencion=None,
 ) -> None:
     """
     Rechaza si el paciente ya tiene un turno activo demasiado cerca.
 
     Solo aplica a estados RESERVADO/CONFIRMADO (u omitido → se valida).
+    TURNOS-M05: también cuenta sus reservas CBU vigentes (``excluir_retencion``:
+    interno, para confirmar la propia).
     """
     if paciente is None:
         return
@@ -96,6 +99,10 @@ def validar_separacion_paciente(
 
     tipo_nuevo = (tipo_agenda or tipo_agenda_de_recurso(recurso) or 'CONSULTA').upper()
     nuevo_ini, nuevo_fin = _intervalo(inicio, fin)
+    validar_separacion_retenciones(
+        paciente=paciente, inicio=nuevo_ini, fin=nuevo_fin, tipo_nuevo=tipo_nuevo,
+        excluir_retencion=excluir_retencion,
+    )
 
     qs = (
         Turno.objects.filter(
@@ -119,6 +126,33 @@ def validar_separacion_paciente(
                 f'({_etiqueta_tipo(tipo_nuevo)}) y el otro turno del paciente '
                 f'({_etiqueta_tipo(tipo_otro)}, '
                 f'{timezone.localtime(otro_ini).strftime("%d/%m/%Y %H:%M")}).'
+            )
+
+
+def validar_separacion_retenciones(
+    *, paciente, inicio, fin, tipo_nuevo: str = 'CONSULTA', recurso=None, excluir_retencion=None,
+) -> None:
+    """Separación 30/60 min respecto de las reservas CBU vigentes del paciente.
+
+    Sin retenciones no consulta nada más que una vez ni cambia ninguna regla. Se usa
+    también en el alta de secretaría cuyo estado efectivo (CONFIRMADO) se fija después.
+    """
+    if paciente is None or not inicio:
+        return
+    from movil.retenciones import retenciones_vigentes_paciente
+
+    tipo_nuevo = (tipo_nuevo or tipo_agenda_de_recurso(recurso) or 'CONSULTA').upper()
+    nuevo_ini, nuevo_fin = _intervalo(inicio, fin)
+    for ret in retenciones_vigentes_paciente(paciente, excluir_retencion=excluir_retencion):
+        tipo_otro = tipo_agenda_de_recurso(ret.recurso)
+        requerido = minutos_separacion_requeridos(tipo_nuevo, tipo_otro)
+        if _gap_entre(nuevo_ini, nuevo_fin, ret.fecha_hora_inicio, ret.fecha_hora_fin) < timedelta(
+            minutes=requerido
+        ):
+            raise SeparacionPacienteError(
+                f'Debe haber al menos {requerido} minutos entre este turno '
+                f'({_etiqueta_tipo(tipo_nuevo)}) y una reserva del paciente pendiente de pago '
+                f'({timezone.localtime(ret.fecha_hora_inicio).strftime("%d/%m/%Y %H:%M")}).'
             )
 
 

@@ -7,7 +7,7 @@ from archivos_medicos.models import ArchivoMedico
 from catalogos.models import CirugiaAbordaje, CirugiaEspecialidad, CirugiaProcedimiento
 from pacientes.models import Paciente
 from medicos.models import Medico
-from turnos.models import Recurso
+from turnos.models import Recurso, Turno
 
 from .actividad_rules import (
     CAMPOS_A2_PROTEGIDOS,
@@ -162,7 +162,100 @@ class EstudioComplementarioDetailSerializer(serializers.ModelSerializer):
         source='turno.recurso.nombre', read_only=True, default=None
     )
     turno_estado = serializers.CharField(source='turno.estado', read_only=True, default=None)
+    # M08a (aditivo, solo lectura): canal y cobertura del turno espejo + turno real por sesión.
+    turno_origen = serializers.CharField(source='turno.origen', read_only=True, default=None)
+    turno_modalidad_cobertura = serializers.CharField(
+        source='turno.modalidad_cobertura', read_only=True, default=None
+    )
+    sesiones_turno = serializers.SerializerMethodField()
     realizado_por = serializers.IntegerField(source='realizado_por_id', read_only=True, allow_null=True)
+
+    # M08a: contrato PRIVADO del escritorio (agenda de estudios). Solo para quien puede
+    # asignar turnos de estudio y, con sedes limitadas, solo turnos de sus sedes. Para el
+    # resto (p. ej. portal del paciente) se omiten y el cuerpo preexistente no cambia.
+    _CAMPOS_TURNO_PRIVADOS = ('turno_origen', 'turno_modalidad_cobertura', 'sesiones_turno')
+
+    def _acceso_turnos_privados(self):
+        """``(autorizado, sedes)``; ``sedes=None`` = sin filtro de sede."""
+        cache = getattr(self, '_m08a_acceso', None)
+        if cache is not None:
+            return cache
+        from usuarios.sedes import sedes_efectivas
+
+        from .access import usuario_puede_asignar_turno_estudio
+
+        request = self.context.get('request') if hasattr(self, 'context') else None
+        user = getattr(request, 'user', None)
+        ok = bool(
+            user is not None
+            and getattr(user, 'is_authenticated', False)
+            and usuario_puede_asignar_turno_estudio(user)
+        )
+        self._m08a_acceso = (ok, sedes_efectivas(user) if ok else None)
+        return self._m08a_acceso
+
+    @staticmethod
+    def _turno_en_sedes(turno, sedes) -> bool:
+        if sedes is None:
+            return True
+        recurso = getattr(turno, 'recurso', None)
+        return recurso is not None and getattr(recurso, 'ubicacion', None) in sedes
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        ok, sedes = self._acceso_turnos_privados()
+        if not ok:
+            for campo in self._CAMPOS_TURNO_PRIVADOS:
+                data.pop(campo, None)
+            return data
+        espejo = getattr(instance, 'turno', None)
+        if espejo is not None and not self._turno_en_sedes(espejo, sedes):
+            data.pop('turno_origen', None)
+            data.pop('turno_modalidad_cobertura', None)
+        return data
+
+    def get_sesiones_turno(self, obj) -> list[dict]:
+        """Turno real de cada sesión y si ventanilla puede reasignarla tras «No asistiré»."""
+        from .models import SesionActividad
+        from .services import sesion_reasignable_tras_no_asistencia
+
+        if not getattr(obj, 'pk', None):
+            return []
+        ok, sedes = self._acceso_turnos_privados()
+        if not ok:
+            return []  # se omite en to_representation (sin consultas extra)
+        filas = []
+        sesiones = (
+            SesionActividad.objects.filter(estudio_id=obj.pk)
+            .select_related('turno', 'turno__recurso')
+            .order_by('numero_sesion')
+        )
+        for s in sesiones:
+            t = s.turno
+            if t is not None and not self._turno_en_sedes(t, sedes):
+                # Turno real de otra sede: solo la sesión, sin datos del turno ni
+                # reasignación (el servicio también la rechaza bajo cerrojo).
+                filas.append({
+                    'sesion_id': s.pk,
+                    'numero_sesion': s.numero_sesion,
+                    'estado_sesion': s.estado_sesion,
+                    'reasignable_tras_no_asistencia': False,
+                })
+                continue
+            filas.append({
+                'sesion_id': s.pk,
+                'numero_sesion': s.numero_sesion,
+                'estado_sesion': s.estado_sesion,
+                'turno_id': s.turno_id,
+                'turno_estado': getattr(t, 'estado', None),
+                'turno_fecha_hora_inicio': (
+                    t.fecha_hora_inicio.isoformat() if t is not None and t.fecha_hora_inicio else None
+                ),
+                'turno_origen': getattr(t, 'origen', None),
+                'turno_modalidad_cobertura': getattr(t, 'modalidad_cobertura', None),
+                'reasignable_tras_no_asistencia': sesion_reasignable_tras_no_asistencia(s),
+            })
+        return filas
     realizado_por_nombre = serializers.SerializerMethodField()
     cerrado_por = serializers.IntegerField(source='cerrado_por_id', read_only=True, allow_null=True)
     fecha_cierre = serializers.DateTimeField(read_only=True, allow_null=True)
@@ -281,6 +374,9 @@ class EstudioComplementarioDetailSerializer(serializers.ModelSerializer):
             'turno_recurso_id',
             'turno_recurso_nombre',
             'turno_estado',
+            'turno_origen',
+            'turno_modalidad_cobertura',
+            'sesiones_turno',
             'created_at',
             'updated_at',
         )
@@ -674,6 +770,15 @@ class MarcarRealizadoEstudioSerializer(serializers.Serializer):
     fecha_realizacion = serializers.DateTimeField(required=False, allow_null=True)
 
 
+def _campo_origen_turno():
+    """M08a: canal logístico del Turno (no confundir con ``origen`` clínico del estudio)."""
+    return serializers.ChoiceField(choices=Turno.Origen.choices, required=False)
+
+
+def _campo_modalidad_cobertura():
+    return serializers.ChoiceField(choices=Turno.ModalidadCobertura.choices, required=False)
+
+
 class AsignarTurnoEstudioSerializer(serializers.Serializer):
     recurso_id = serializers.PrimaryKeyRelatedField(
         queryset=Recurso.objects.filter(activo=True),
@@ -688,6 +793,8 @@ class AsignarTurnoEstudioSerializer(serializers.Serializer):
         allow_null=True,
     )
     sesion_id = serializers.IntegerField(required=False, allow_null=True)
+    origen_turno = _campo_origen_turno()
+    modalidad_cobertura = _campo_modalidad_cobertura()
 
 
 class ReprogramarTurnoEstudioSerializer(serializers.Serializer):
@@ -705,6 +812,9 @@ class ReprogramarTurnoEstudioSerializer(serializers.Serializer):
         allow_null=True,
     )
     sesion_id = serializers.IntegerField(required=False, allow_null=True)
+    # Solo de control: deben coincidir con el turno vigente (se conservan; distinto → 400).
+    origen_turno = _campo_origen_turno()
+    modalidad_cobertura = _campo_modalidad_cobertura()
 
 
 class AgendarTurnoEstudioDesdeAgendaSerializer(serializers.Serializer):
@@ -752,6 +862,8 @@ class AgendarTurnoEstudioDesdeAgendaSerializer(serializers.Serializer):
         allow_null=True,
     )
     sesion_id = serializers.IntegerField(required=False, allow_null=True)
+    origen_turno = _campo_origen_turno()
+    modalidad_cobertura = _campo_modalidad_cobertura()
 
     def validate(self, attrs):
         if attrs.get('estudio'):

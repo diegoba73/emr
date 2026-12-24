@@ -10,14 +10,15 @@ Nombre visible: **SYNESIS movil**. Fuente React Native / Expo Router en `src/app
 - Médico: sus propios turnos, calendario, respuesta de asistencia del paciente y gestión de sus turnos.
 - La app no permite configurar franjas de atención: corresponde a secretaría/administración desde el EMR.
 - El paciente no selecciona consultorio ni prioridad. El servidor determina esos datos.
-- Recordatorio push alrededor de 24 horas antes, con enlace al turno; requiere iniciar sesión y activar avisos.
+- Recordatorios push de asistencia ~48 horas antes y el día anterior (entre las 10 y las 21), con enlace al turno; requieren iniciar sesión y activar avisos.
+- Al abrir la app el día anterior, si falta responder, una ventana pregunta si el paciente va a asistir (no depende del push).
 - Confirmar asistencia no equivale a la confirmación administrativa del turno. No responder no cancela automáticamente.
 
 ## Estado y pendientes externos
 
 Backend móvil y API pública ICPL en producción. Versión de app: **1.2.0**.
 - **Google Play:** perfil EAS `production` → `.aab` (`distribution: store`). Ver `docs/mobile-produccion.md` §3a.
-- **APK por QR:** perfil EAS `preview`. Ver `docs/mobile-produccion.md` §3b / §4.
+- **Distribución:** solo Google Play (sin APK ni QR de descarga).
 - Push Android: requiere `google-services.json` + FCM V1 en EAS (`docs/mobile-push-fcm.md`). Sin eso aparece “Default FirebaseApp is not initialized”.
 - Pendientes: política de privacidad / ficha Play; APNs / iPhone; activar `MOBILE_PUSH_ENABLED` en prod solo con OK.
 
@@ -83,7 +84,7 @@ Se procesan hasta 100 envíos y 100 recibos por ejecución: monitorear retrasos 
 Monitorear salida y estados ERROR/pendientes antiguos en RecordatorioTurno; no registrar tokens ni datos clínicos.
 
 El proceso vuelve a comprobar estado, fecha, sesión y asistencia antes del envío. Una reprogramación descarta el aviso anterior y reinicia la confirmación de asistencia.
-Reservas hechas con menos de 24 horas reciben el aviso en el siguiente ciclo.
+Los turnos confirmados con menos de 48 horas reciben el aviso en el siguiente ciclo; si eso ocurre el día anterior al turno, no se envía además el aviso del día anterior.
 Hay reintentos acotados y deduplicación por turno/dispositivo/fecha. Un timeout después de aceptar el proveedor puede producir un duplicado: no se garantiza entrega exactamente una vez.
 ACEPTADO significa que Expo aceptó el envío; ENTREGADO significa aceptación por FCM/APNs, no lectura ni entrega comprobada al teléfono.
 Los avisos muestran texto genérico sin nombre del paciente, médico ni información clínica.
@@ -102,7 +103,6 @@ Luego de crear las cuentas bajo la titularidad del responsable de la app:
 6. Probar acceso, reserva concurrente, cancelación, reprogramación, permisos denegados, sesión vencida y avisos con app abierta/cerrada. Comprobar que abrir una notificación exige la sesión correcta.
 7. Android Play Store: `npm run check:production` y luego `npx eas-cli@latest build --profile production --platform android` (genera `.aab`).
 8. Subir con Play Console o `npx eas-cli@latest submit --profile production --platform android --latest` (track interno/draft). Completar ficha, privacidad y Data safety antes de pedir revisión. Esta documentación no publica automáticamente.
-9. APK sideload/QR: `npx eas-cli@latest build --profile preview --platform android`.
 
 Documentación oficial:
 - [Expo SDK 57](https://docs.expo.dev/versions/v57.0.0/)

@@ -142,6 +142,7 @@ class RecursoViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         before = safe_model_snapshot(self.get_object())
         with transaction.atomic():
+            # M09a2b1: ``RecursoSerializer.update`` bloquea, relee y protege sede/tipo.
             instance = serializer.save()
             _safe_audit(
                 log_update,
@@ -266,11 +267,32 @@ class TurnoViewSet(viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         self._deny_readonly_roles_on_write()
-        return super().update(request, *args, **kwargs)
+        user = request.user
+        if _rol_usuario(user) in {'paciente', 'medico'} or not _puede_gestionar_turnos_global(user):
+            # Sin cambios: ``perform_update`` rechaza a estos roles.
+            return super().update(request, *args, **kwargs)
+        partial = kwargs.pop('partial', False)
+        lookup = self.lookup_url_kwarg or self.lookup_field
+        with transaction.atomic():
+            # M08a: cerrojo del turno ANTES de leer la instancia y validar el serializer.
+            # Así una respuesta móvil de asistencia (o cancelación) ya confirmada no se
+            # pisa con una copia vieja de la fila. Orden: turno → paciente → médico → recurso.
+            from movil import caja_agenda
+
+            caja_agenda.bloquear_previos(kwargs[lookup])  # estudio → sesión antes del turno
+            self._get_turno_locked_for_estado_action(kwargs[lookup])
+            # Instancia fresca, con el acceso filtrado (sede) y permisos DRF del objeto.
+            instance = self.get_object()
+            serializer = self.get_serializer(instance, data=request.data, partial=partial)
+            serializer.is_valid(raise_exception=True)
+            self.perform_update(serializer)
+        if getattr(instance, '_prefetched_objects_cache', None):
+            instance._prefetched_objects_cache = {}
+        return Response(serializer.data)
 
     def partial_update(self, request, *args, **kwargs):
-        self._deny_readonly_roles_on_write()
-        return super().partial_update(request, *args, **kwargs)
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
 
     @action(detail=False, methods=['post'], url_path='reservar-horario')
     def reservar_horario(self, request):
@@ -306,18 +328,18 @@ class TurnoViewSet(viewsets.ModelViewSet):
             paciente = ensure_paciente_linked_to_user(request.user)
             if not paciente:
                 raise ValidationError('Su usuario no tiene una ficha de paciente vinculada.')
+            # Cerrojo del paciente ANTES de médico/recurso (orden global): serializa con
+            # las reservas CBU del mismo paciente al validar separación.
+            from turnos.paciente_reserva import bloquear_paciente
+
+            bloquear_paciente(paciente)
             from pacientes.cobertura_reserva import assert_cobertura_para_modalidad
-            from movil.pago_reserva import assert_reserva_pago_ok
 
             modalidad = datos.validated_data.get('modalidad_cobertura', '')
+            # Reglas propias del canal (la app agrega franja/cobro); el portal no.
+            self._validar_canal_reserva_paciente(paciente, horario, modalidad)
             assert_cobertura_para_modalidad(paciente, modalidad)
-            assert_reserva_pago_ok(paciente=paciente, tipo='CONSULTA')
-            from turnos.paciente_reserva import turno_activo_futuro
-            if turno_activo_futuro(paciente):
-                raise ValidationError(
-                    'Ya tenés un turno reservado. Si necesitás cambiarlo o sacar otro, '
-                    'comunicate con secretaría.'
-                )
+            self._validar_tope_reserva_paciente(paciente, horario.medico)
             inicio = datos.validated_data['inicio']
             slot = duracion_de(horario.medico)
             fin = inicio + slot
@@ -354,6 +376,75 @@ class TurnoViewSet(viewsets.ModelViewSet):
             _safe_audit(log_create, actor=request.user, entity=turno, module='turnos',
                         metadata={'view': 'TurnoViewSet.reservar_horario'})
         return Response(self.get_serializer(turno).data, status=201)
+
+    def _validar_canal_reserva_paciente(self, paciente, horario, modalidad) -> None:
+        """Punto de extensión por canal, dentro del atomic y antes del tope.
+
+        Portal web: sin reglas extra (cobertura, mensajes y tope de siempre, nunca
+        condicionados por el cobro móvil). ``TurnosMovil`` lo sobrescribe con la
+        franja CONSULTA en consultorio y el cobro de la app.
+        """
+        return None
+
+    def _validar_tope_reserva_paciente(self, paciente, medico) -> None:
+        """Punto de extensión del tope de reservas propias (portal: uno futuro global).
+
+        ``TurnosMovil`` lo sobrescribe con el tope por especialidad. El canal lo
+        define la ruta/clase, nunca el cliente.
+        """
+        from turnos.paciente_reserva import turno_activo_futuro
+        if turno_activo_futuro(paciente):
+            raise ValidationError(
+                'Ya tenés un turno reservado. Si necesitás cambiarlo o sacar otro, '
+                'comunicate con secretaría.'
+            )
+
+    def _puede_reprogramar(self, user, turno) -> bool:
+        """Punto de extensión de la política de reprogramación (web: política normal)."""
+        return turno_estado.puede_reprogramar_turno(user, turno)
+
+    def _motivo_bloqueo_reprogramar(self, user, turno) -> str:
+        return 'No tiene permiso para reprogramar este turno.'
+
+    def _politica_reprogramacion_paciente(self):
+        """Validación final de la política de paciente dentro de ``reprogramar_turno``.
+
+        ``None`` = política normal (web). La app devuelve su propia función.
+        """
+        return None
+
+    def _bloquear_si_consulta_en_curso(self, request, turno) -> None:
+        """Gancho de acciones del paciente con el turno bloqueado.
+
+        Web/staff: sin cambios. La app rechaza si la consulta ya está en atención
+        o realizada (presentación del paciente).
+        """
+        return None
+
+    def _preparar_reprogramacion(self, user, turno, nuevo_inicio) -> bool:
+        """Gancho previo a ``reprogramar_turno``, con el turno ya bloqueado.
+
+        Web/staff: sin cambios (el servicio bloquea al paciente). La app lo usa para
+        rechazar el mismo horario y bloquear al paciente; devuelve ``True`` si ya lo
+        bloqueó, para que el servicio no repita el cerrojo (una vez por flujo).
+        """
+        return False
+
+    def _notificar_reprogramacion(self, outcome, response):
+        """Avisos al paciente tras reprogramar (web/staff: push + WhatsApp existente)."""
+        from .notificar_reprogramacion import notificar_reprogramacion
+
+        turno_notif = (
+            Turno.objects.select_related('paciente', 'medico')
+            .filter(pk=outcome.turno.pk)
+            .first()
+        )
+        if turno_notif is not None:
+            notif = notificar_reprogramacion(turno_notif)
+            data = dict(response.data)
+            data['notificacion'] = notif.as_dict()
+            response.data = data
+        return response
 
     def _validar_agenda(self, serializer, instance=None):
         from medicos.agenda import validar_reserva, duracion_de, recurso_de_franja_publicada
@@ -403,6 +494,52 @@ class TurnoViewSet(viewsets.ModelViewSet):
             permitir_sobreturno=permitir_sobreturno,
         )
 
+    def _bloquear_paciente_de(self, serializer, instance=None) -> None:
+        """Cerrojo del paciente efectivo (nuevo o actual) antes de médico/recurso."""
+        from turnos.paciente_reserva import bloquear_paciente
+
+        data = serializer.validated_data
+        paciente = data['paciente'] if 'paciente' in data else getattr(instance, 'paciente', None)
+        if paciente is not None:
+            bloquear_paciente(paciente)
+
+    def _revalidar_separacion(self, serializer, *, estado, instance=None) -> None:
+        """Separación del paciente DENTRO del atomic, con el estado efectivo.
+
+        El serializer valida antes (fuera del atomic) y con el estado enviado: un alta sin
+        estado o con DISPONIBLE que se guarda CONFIRMADO, o un PATCH de paciente que
+        compite con una reserva CBU, no deben eludirla. Misma regla de separación de
+        siempre (incluye reservas CBU vigentes); no agrega reglas del canal móvil.
+        """
+        from turnos.separacion_paciente import SeparacionPacienteError, validar_separacion_paciente
+
+        if estado not in (Turno.Estado.RESERVADO, Turno.Estado.CONFIRMADO):
+            return
+        data = serializer.validated_data
+        campos = ('paciente', 'medico', 'recurso', 'fecha_hora_inicio', 'fecha_hora_fin')
+        if instance is not None and not any(
+            k in data and data[k] != getattr(instance, k) for k in campos
+        ):
+            return
+
+        def valor(k):
+            return data[k] if k in data else getattr(instance, k, None)
+
+        paciente, inicio = valor('paciente'), valor('fecha_hora_inicio')
+        if paciente is None or not inicio:
+            return
+        try:
+            validar_separacion_paciente(
+                paciente=paciente,
+                inicio=inicio,
+                fin=valor('fecha_hora_fin'),
+                recurso=valor('recurso'),
+                excluir_turno_id=getattr(instance, 'pk', None),
+                estado=estado,
+            )
+        except SeparacionPacienteError as exc:
+            raise ValidationError({'fecha_hora_inicio': exc.message}) from exc
+
     def perform_create(self, serializer):
         """
         Matriz de creación (C5.8.1): solo secretaría/admin crean turnos por API.
@@ -421,26 +558,128 @@ class TurnoViewSet(viewsets.ModelViewSet):
         if not _puede_gestionar_turnos_global(user):
             raise PermissionDenied('No tiene permiso para crear turnos.')
 
-        from usuarios.sedes import sedes_efectivas
+        self._assert_recurso_en_sede(user, serializer.validated_data.get('recurso'))
 
-        sedes = sedes_efectivas(user)
-        recurso = serializer.validated_data.get('recurso')
-        if sedes is not None and recurso is not None and recurso.ubicacion not in sedes:
-            raise ValidationError({
-                'recurso_id': f'El recurso pertenece a {recurso.ubicacion}; su usuario solo opera en {", ".join(sedes)}.',
-            })
+        # M08a: alta de ventanilla (origen PRESENCIAL explícito) nace RESERVADO para el
+        # aviso de la víspera (M07). Sin origen o con SISTEMA/TELEFONO: CONFIRMADO, como antes.
+        origen = serializer.validated_data.get('origen') or Turno.Origen.SISTEMA
+        es_ventanilla = origen == Turno.Origen.PRESENCIAL
+        if es_ventanilla and serializer.validated_data.get('paciente') is None:
+            raise ValidationError({'paciente_id': 'El turno presencial requiere paciente.'})
+        estado_alta = Turno.Estado.RESERVADO if es_ventanilla else Turno.Estado.CONFIRMADO
 
         with transaction.atomic():
+            # Orden de cerrojos: paciente → médico → recurso (validar_reserva). El estado
+            # efectivo del alta lo fija el servidor, aunque el cliente omita o envíe otro.
+            self._bloquear_paciente_de(serializer)
             self._validar_agenda(serializer)
-            instance = serializer.save(estado=Turno.Estado.CONFIRMADO)
+            # La franja publicada puede fijar otro recurso: revalidar su sede.
+            self._assert_recurso_en_sede(user, serializer.validated_data.get('recurso'))
+            self._revalidar_separacion(serializer, estado=estado_alta)
+            instance = serializer.save(estado=estado_alta)
 
             _safe_audit(
                 log_create,
                 actor=user,
                 entity=instance,
                 module="turnos",
-                metadata={"view": "TurnoViewSet.perform_create"},
+                metadata={
+                    "view": "TurnoViewSet.perform_create",
+                    "origen": instance.origen,
+                    "modalidad_cobertura": instance.modalidad_cobertura,
+                    "estado_alta": instance.estado,
+                },
             )
+
+    @staticmethod
+    def _assert_recurso_en_sede(user, recurso) -> None:
+        from usuarios.sedes import sedes_efectivas
+
+        sedes = sedes_efectivas(user)
+        if sedes is not None and recurso is not None and recurso.ubicacion not in sedes:
+            raise ValidationError({
+                'recurso_id': f'El recurso pertenece a {recurso.ubicacion}; su usuario solo opera en {", ".join(sedes)}.',
+            })
+
+    @staticmethod
+    def _sedes_personal(user):
+        """Sedes que restringen al PERSONAL (``None`` = sin filtro).
+
+        Pacientes (portal/app) no quedan alcanzados: la restricción de sede es de la
+        agenda institucional, no del circuito del paciente.
+        """
+        from usuarios.sedes import sedes_efectivas
+
+        if _rol_usuario(user) == 'paciente':
+            return None
+        return sedes_efectivas(user)
+
+    def _validador_sede_reprogramacion(self, user):
+        """Valida, dentro de la operación, la sede del recurso FINAL resuelto."""
+        sedes = self._sedes_personal(user)
+        if sedes is None:
+            return None
+
+        def validar(recurso) -> None:
+            if recurso is None:
+                return
+            # Ubicación vigente en BD (no la del objeto en memoria).
+            ubicacion = (
+                Recurso.objects.filter(pk=recurso.pk).values_list('ubicacion', flat=True).first()
+            )
+            if ubicacion not in sedes:
+                raise ValidationError({
+                    'recurso_id': (
+                        'El horario elegido corresponde a un consultorio de otra sede; '
+                        f'su usuario solo opera en {", ".join(sedes)}.'
+                    ),
+                })
+
+        return validar
+
+    def _proteger_origen_y_cobertura(self, serializer, instance) -> None:
+        """M08a: PATCH/PUT no recalifica el canal ni altera la cobertura de un turno pagado.
+
+        - ``origen``: fijo desde el alta (define avisos M07 y políticas de la app).
+        - ``modalidad_cobertura``: editable por el personal salvo que el turno (o su
+          cadena de reprogramaciones) tenga un pago de la app.
+        Reenviar el mismo valor es idempotente.
+        """
+        data = serializer.validated_data
+        if 'origen' in data and (data['origen'] or '') != (instance.origen or ''):
+            raise ValidationError({
+                'origen': 'El origen de la reserva no se modifica una vez otorgado el turno.',
+            })
+        if 'modalidad_cobertura' in data and (data['modalidad_cobertura'] or '') != (
+            instance.modalidad_cobertura or ''
+        ):
+            from movil.retenciones import turno_con_pago_app
+
+            if turno_con_pago_app(instance):
+                raise ValidationError({
+                    'modalidad_cobertura': (
+                        'Este turno tiene un pago registrado desde la app: la cobertura '
+                        'no se puede cambiar. Comunicate con administración.'
+                    ),
+                })
+
+    @staticmethod
+    def _proteger_compromiso_agenda(serializer, instance) -> None:
+        """M09a2b1: con pago de app o cuenta de caja en la cadena, la edición directa no
+        cambia paciente, médico, origen, cobertura, franja, estado ni mueve el recurso
+        fuera de la sede/tipo/habilitación acordados. Sin compromiso: sin cambios.
+
+        Regla única en ``caja_agenda.proteger_edicion_turno`` (estudio → sesión → turno →
+        pacientes → médicos → recursos, ordenados por pk, con relectura bajo cerrojo). Se
+        invoca ANTES de ``_bloquear_paciente_de``; el recurso final que fija la franja se
+        revalida en ``TurnoSerializer.update`` (misma regla) al guardar.
+        """
+        from movil import caja_agenda
+
+        try:
+            caja_agenda.proteger_edicion_turno(instance.pk, serializer.validated_data)
+        except caja_agenda.CompromisoAgendaError as exc:
+            raise ValidationError({exc.campo or 'detail': exc.message}) from None
 
     def _reject_direct_estado_change(self, serializer) -> None:
         """C5.9.2: ningún rol cambia estado por PATCH/PUT; usar acciones de negocio."""
@@ -457,7 +696,9 @@ class TurnoViewSet(viewsets.ModelViewSet):
         """Matriz de modificación (C5.8.1): solo secretaría/admin mutan la agenda."""
         user = self.request.user
         rol = _rol_usuario(user)
-        instance = self.get_object()
+        # Personal: ``update`` ya bloqueó el turno y construyó el serializer sobre la
+        # instancia fresca; se usa esa misma (no una segunda lectura).
+        instance = serializer.instance if serializer.instance is not None else self.get_object()
         self._reject_direct_estado_change(serializer)
         before = safe_model_snapshot(instance)
 
@@ -474,7 +715,25 @@ class TurnoViewSet(viewsets.ModelViewSet):
             raise PermissionDenied('No tiene permiso para modificar turnos.')
 
         with transaction.atomic():
+            # Turno → paciente → médico → recurso (mismo orden que reprogramar). El turno
+            # ya está bloqueado (``update``); se reafirma el cerrojo (no-op en la misma TX)
+            # y el estado efectivo es el de la instancia leída bajo cerrojo.
+            estado_efectivo = (
+                Turno.objects.select_for_update(of=('self',)).filter(pk=instance.pk)
+                .order_by('pk').values_list('estado', flat=True).first()
+            ) or instance.estado
+            # Sede vigente del turno (leída bajo cerrojo).
+            self._assert_recurso_en_sede(user, instance.recurso)
+            self._proteger_origen_y_cobertura(serializer, instance)
+            # Cerrojos ordenados ANTES de ``_bloquear_paciente_de`` (nunca invertidos).
+            self._proteger_compromiso_agenda(serializer, instance)
+            self._bloquear_paciente_de(serializer, instance)
             self._validar_agenda(serializer, instance)
+            # Sede destino: el recurso final (enviado o fijado por la franja publicada).
+            self._assert_recurso_en_sede(
+                user, serializer.validated_data.get('recurso', instance.recurso)
+            )
+            self._revalidar_separacion(serializer, instance=instance, estado=estado_efectivo)
             instance = serializer.save()
 
             _safe_audit(
@@ -546,6 +805,7 @@ class TurnoViewSet(viewsets.ModelViewSet):
             turno = self._get_turno_locked_for_estado_action(pk)
             if not turno_estado.puede_confirmar_turno(request.user, turno):
                 raise PermissionDenied('No tiene permiso para confirmar este turno.')
+            self._bloquear_si_consulta_en_curso(request, turno)
             try:
                 outcome = turno_estado.confirmar_turno(
                     turno,
@@ -589,7 +849,7 @@ class TurnoViewSet(viewsets.ModelViewSet):
         from estudios.pedido_paciente import salas_ids_para_tipo, tipo_estudio_de_turno
 
         turno = self.get_object()
-        if not turno_estado.puede_reprogramar_turno(request.user, turno):
+        if not self._puede_reprogramar(request.user, turno):
             raise PermissionDenied('No puede consultar horarios de reprogramación para este turno.')
         fecha_str = request.query_params.get('fecha')
         if not fecha_str:
@@ -625,6 +885,14 @@ class TurnoViewSet(viewsets.ModelViewSet):
 
         if tipo_agenda is None:
             tipo_agenda = tipo_para_recurso(turno.recurso) or 'CONSULTA'
+
+        # M08a: personal con sedes limitadas solo ve franjas de consultorios de su sede.
+        sedes = self._sedes_personal(request.user)
+        if sedes is not None:
+            en_sede = set(
+                Recurso.objects.filter(ubicacion__in=sedes).values_list('pk', flat=True)
+            )
+            recurso_ids = en_sede if recurso_ids is None else set(recurso_ids) & en_sede
 
         slots = list(
             slots_disponibles(
@@ -665,11 +933,25 @@ class TurnoViewSet(viewsets.ModelViewSet):
                 recurso_obj = Recurso.objects.get(pk=recurso_id)
             except (Recurso.DoesNotExist, ValueError, TypeError):
                 raise ValidationError({'recurso_id': 'Recurso no válido.'}) from None
+            if self._sedes_personal(request.user) is not None:
+                self._assert_recurso_en_sede(request.user, recurso_obj)
 
         with transaction.atomic():
             turno = self._get_turno_locked_for_estado_action(pk)
-            if not turno_estado.puede_reprogramar_turno(request.user, turno):
-                raise PermissionDenied('No tiene permiso para reprogramar este turno.')
+            if not self._puede_reprogramar(request.user, turno):
+                raise PermissionDenied(self._motivo_bloqueo_reprogramar(request.user, turno))
+            # M08a: la reprogramación conserva origen y cobertura (turno_estado los copia).
+            for campo, actual in (
+                ('origen', turno.origen or ''),
+                ('modalidad_cobertura', turno.modalidad_cobertura or ''),
+            ):
+                if campo in request.data and (request.data.get(campo) or '') != actual:
+                    raise ValidationError({
+                        campo: 'El origen y la cobertura se conservan al reprogramar.',
+                    })
+            paciente_bloqueado = bool(
+                self._preparar_reprogramacion(request.user, turno, fecha_hora_inicio)
+            )
             try:
                 outcome = turno_estado.reprogramar_turno(
                     turno,
@@ -679,25 +961,18 @@ class TurnoViewSet(viewsets.ModelViewSet):
                     motivo=motivo,
                     medico=medico_obj,
                     recurso=recurso_obj,
-                    view_name='TurnoViewSet.reprogramar',
+                    view_name=f'{type(self).__name__}.reprogramar',
+                    politica_paciente=self._politica_reprogramacion_paciente(),
+                    paciente_bloqueado=paciente_bloqueado,
+                    # M08a: sede del recurso FINAL (franja), con o sin recurso_id.
+                    validar_recurso_final=self._validador_sede_reprogramacion(request.user),
                 )
             except turno_estado.TurnoEstadoTransitionError as exc:
                 raise ValidationError({'detail': str(exc)}) from exc
 
         response = self._estado_action_response(outcome)
         if outcome.applied:
-            from .notificar_reprogramacion import notificar_reprogramacion
-
-            turno_notif = (
-                Turno.objects.select_related('paciente', 'medico')
-                .filter(pk=outcome.turno.pk)
-                .first()
-            )
-            if turno_notif is not None:
-                notif = notificar_reprogramacion(turno_notif)
-                data = dict(response.data)
-                data['notificacion'] = notif.as_dict()
-                response.data = data
+            response = self._notificar_reprogramacion(outcome, response)
         return response
 
     @action(detail=True, methods=['post'], url_path='marcar-realizado')

@@ -120,6 +120,12 @@
 
 - Andamiaje cobro/garantía app (`CONSULTA` / `GARANTIA_OS`; estados PENDIENTE/PAGADO/ANULADO). Flag `MOBILE_PAGO_RESERVA_ENABLED` apagado por defecto (sin MP).
 
+### ConfiguracionConsultaOnline (movil) — anticipación [TURNOS-M06c]
+
+- `anticipacion_minima_dias_habiles` PositiveInteger, default **2**, validadores 2…3650 y **CheckConstraint** `cfg_consulta_anticipacion_dias_rango` (2 ≤ valor ≤ 3650; el máximo es solo técnico: ≈ 14 años calendario, acota el cálculo de fechas). Migración 0009: `min(3650, max(2, ceil(horas / 24)))` desde `anticipacion_minima_horas`; horas heredadas > 87 600 saturan en 3650 y no se preservan literalmente (la columna en horas conserva el valor). Días hábiles completos entre la fecha local de la solicitud y la del turno (ver `DOC_REGLAS_NEGOCIO`).
+- `anticipacion_minima_horas` (M04, default 24) se **conserva** como legado: espejo informativo (= días × 24) que se reescribe al guardar desde la app; no decide la reserva.
+- Migración aditiva `movil 0009_anticipacion_dias_habiles`: AddField + RunPython (`max(2, ceil(horas/24))` por fila existente) + AddConstraint; no borra ni renombra columnas. Reversión en copias: `migrate movil 0008` (quita solo la columna nueva).
+
 ### Atencion
 
 - `turno` OneToOne SET_NULL null → Turno, `related_name='atencion'`
@@ -410,3 +416,11 @@ Cambio adicional en `EstudioMicrobiologia.ESTADO_CHOICES`: se agregan `LISTO_PAR
 
 - Señales Django registradas.
 - Políticas de retención y borrado de archivos en media.
+
+### `movil.CompensacionTurno` (TURNOS-M09b, migración `movil.0013`, aditiva)
+
+Una por turno cancelado; a lo sumo una abierta o devuelta por retención. Estados `PENDIENTE` → `REUBICADA`, o `PENDIENTE` → `DEVOLUCION_SOLICITADA` → `DEVUELTA`. Titular, médico e importe se leen de la retención. La 0013 agrega el origen `DEVOLUCION_CBU` a `MovimientoCaja`.
+
+### `movil.CierreCaja` (TURNOS-M09c, migración `movil.0014`, aditiva)
+
+Foto inmutable por profesional, tipo (`DIA`/`MES`) y fecha inicial: totales, ids de movimientos incluidos y sedes. En PostgreSQL, triggers impiden modificar o borrar.

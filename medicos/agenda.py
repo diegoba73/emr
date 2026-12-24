@@ -164,7 +164,36 @@ def intervalos(medico, fecha, tipo=None):
                 inicio = final
 
 
-def ocupado(medico, inicio, fin, recurso=None, excluir=None):
+def retencion_bloquea(medico, inicio, fin, recurso=None, *, excluir_retencion=None):
+    """TURNOS-M05: retención CBU vigente del médico O del recurso solapada.
+
+    Se ve como «no disponible» en todos los canales (sin revelar datos). Sin
+    retenciones cargadas rigen las reglas de siempre, pero la consulta a la tabla es
+    directa: la migración ``movil.0008`` DEBE aplicarse antes de desplegar este código
+    (si falta, el error es visible; no se silencia).
+    """
+    if not inicio or not fin:
+        return False
+    from movil.retenciones import retencion_solapada
+
+    return retencion_solapada(medico, inicio, fin, recurso, excluir_retencion=excluir_retencion)
+
+
+def ocupado(medico, inicio, fin, recurso=None, excluir=None, *, excluir_retencion=None, _retenidos=None):
+    """Turno activo o retención CBU vigente (médico O recurso) en [inicio, fin).
+
+    ``excluir_retencion``: INTERNO, solo para confirmar la propia retención.
+    ``_retenidos``: intervalos precargados (una consulta por día al generar slots).
+    """
+    if _retenidos is not None:
+        from movil.retenciones import solapa_en_memoria
+
+        if solapa_en_memoria(
+            _retenidos, getattr(medico, 'pk', None), getattr(recurso, 'pk', None), inicio, fin,
+        ):
+            return True
+    elif retencion_bloquea(medico, inicio, fin, recurso, excluir_retencion=excluir_retencion):
+        return True
     from turnos.models import Turno
     from django.db.models import Q
     qs = Turno.objects.exclude(estado__in=['CANCELADO', 'DISPONIBLE'])
@@ -187,14 +216,28 @@ def slots_disponibles(medico, fecha, tipo=None, recurso_ids=None):
     permitidos = set(recurso_ids) if recurso_ids is not None else None
     vistos = set()
     minutes = duracion_minutos(medico)
-    for horario, inicio, fin in intervalos(medico, fecha, tipo):
+    candidatos = list(intervalos(medico, fecha, tipo))
+    retenidos = []
+    if candidatos:
+        from movil.retenciones import intervalos_retenidos
+
+        # Una sola consulta de retenciones por día (sin N+1 por slot).
+        retenidos = intervalos_retenidos(
+            medico,
+            min(a for _, a, _ in candidatos),
+            max(b for _, _, b in candidatos),
+            {h.recurso_id for h, _, _ in candidatos},
+        )
+    for horario, inicio, fin in candidatos:
         # Sin consultorio/sala en la franja no se ofrece el slot (evita alta incorrecta).
         if not horario.recurso_id:
             continue
         if permitidos is not None and horario.recurso_id not in permitidos:
             continue
         key = (inicio, horario.tipo)
-        if inicio <= timezone.now() or key in vistos or ocupado(medico, inicio, fin, horario.recurso):
+        if inicio <= timezone.now() or key in vistos or ocupado(
+            medico, inicio, fin, horario.recurso, _retenidos=retenidos,
+        ):
             continue
         vistos.add(key)
         yield {
@@ -293,6 +336,7 @@ def validar_reserva(
     exigir_horario=False,
     horario_id=None,
     permitir_sobreturno=False,
+    excluir_retencion=None,
 ):
     if inicio and timezone.is_naive(inicio):
         inicio = timezone.make_aware(inicio, timezone.get_current_timezone())
@@ -344,8 +388,11 @@ def validar_reserva(
         recurso_efectivo = horario.recurso
         if recurso_efectivo:
             Recurso.objects.select_for_update().get(pk=recurso_efectivo.pk)
+    # TURNOS-M05: una retención CBU vigente (pago en curso) no admite sobreturno encima.
+    if retencion_bloquea(medico, inicio, fin, recurso_efectivo, excluir_retencion=excluir_retencion):
+        raise ValidationError('El horario ya está ocupado. Seleccione otro.')
     # Sobreturno (secretaría): permite un turno extra sobre un slot ya ocupado.
     if permitir_sobreturno:
         return
-    if ocupado(medico, inicio, fin, recurso_efectivo, excluir):
+    if ocupado(medico, inicio, fin, recurso_efectivo, excluir, excluir_retencion=excluir_retencion):
         raise ValidationError('El horario ya está ocupado. Seleccione otro.')

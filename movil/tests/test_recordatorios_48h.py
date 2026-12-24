@@ -1,4 +1,4 @@
-"""Aviso de asistencia ~48 hs antes + adelanto a viernes si cae finde."""
+"""Avisos de asistencia: ~48 hs antes (adelanto a viernes si cae finde) y día anterior."""
 
 from datetime import datetime, time, timedelta
 from unittest.mock import Mock, patch
@@ -14,6 +14,7 @@ from movil.models import DispositivoPush, RecordatorioTurno, SesionMovil
 from movil.recordatorios import (
     momento_aviso_asistencia_48h,
     preparar_recordatorios_asistencia,
+    preparar_recordatorios_asistencia_vispera,
 )
 from pacientes.models import Paciente
 from turnos.models import Turno
@@ -180,3 +181,76 @@ def test_aviso_estoy_en_sala_una_hora_antes(settings):
         assert 'sala' in body.lower()
         assert send.call_args.kwargs['json']['data']['tipo'] == 'estoy_en_sala'
         assert send.call_args.kwargs['json']['data']['turno_id'] == t.pk
+
+
+def _vispera_y_turno():
+    """Martes 10:00 (víspera) y turno del miércoles a las 15:00."""
+    martes = timezone.localdate() + timedelta(days=1)
+    while martes.weekday() != 1:
+        martes += timedelta(days=1)
+    return martes, _turno_confirmado_con_push(inicio=_aware(martes + timedelta(days=1), 15))
+
+
+def _aviso_48h_enviado(turno, cuando):
+    return RecordatorioTurno.objects.create(
+        turno=turno,
+        dispositivo=DispositivoPush.objects.get(),
+        fecha_turno=turno.fecha_hora_inicio,
+        tipo='ASISTENCIA',
+        estado='ENTREGADO',
+        proximo_intento=cuando,
+    )
+
+
+def test_vispera_avisa_una_vez_aunque_ya_salio_el_de_48h():
+    martes, t = _vispera_y_turno()
+    _aviso_48h_enviado(t, _aware(martes - timedelta(days=1), 15))
+    assert preparar_recordatorios_asistencia_vispera(now=_aware(martes, 10)) == 1
+    assert preparar_recordatorios_asistencia_vispera(now=_aware(martes, 12)) == 0
+
+
+def test_vispera_respeta_dia_y_franja_horaria():
+    martes, _ = _vispera_y_turno()
+    lunes, miercoles = martes - timedelta(days=1), martes + timedelta(days=1)
+    for momento in (
+        _aware(lunes, 12), _aware(martes, 9, 59), _aware(martes, 21), _aware(miercoles, 11),
+    ):
+        assert preparar_recordatorios_asistencia_vispera(now=momento) == 0
+
+
+def test_vispera_no_duplica_el_aviso_48h_del_mismo_dia():
+    martes, t = _vispera_y_turno()
+    _aviso_48h_enviado(t, _aware(martes, 9))
+    assert preparar_recordatorios_asistencia_vispera(now=_aware(martes, 10)) == 0
+
+
+def test_vispera_no_avisa_si_ya_confirmo_asistencia():
+    martes, t = _vispera_y_turno()
+    t.asistencia_confirmada_en = timezone.now()
+    t.save(update_fields=['asistencia_confirmada_en'])
+    assert preparar_recordatorios_asistencia_vispera(now=_aware(martes, 10)) == 0
+
+
+def test_vispera_envio_y_vencimiento_a_medianoche(settings):
+    from movil.recordatorios import enviar_pendientes
+
+    settings.MOBILE_PUSH_ENABLED = True
+    martes, t = _vispera_y_turno()
+    assert preparar_recordatorios_asistencia_vispera(now=_aware(martes, 10)) == 1
+    r = RecordatorioTurno.objects.get(tipo='ASISTENCIA_VISPERA')
+    with patch(
+        'movil.recordatorios.requests.post',
+        return_value=Mock(json=lambda: {'data': {'status': 'ok', 'id': 't-v'}}),
+    ) as send:
+        assert enviar_pendientes(now=_aware(martes, 10)) == 1
+        assert 'Mañana a las 15:00' in send.call_args.kwargs['json']['body']
+        assert send.call_args.kwargs['json']['data']['turno_id'] == t.pk
+
+        # Reintento que quedó para después de medianoche: «mañana» ya es falso.
+        send.reset_mock()
+        r.estado = 'PENDIENTE'
+        r.save()
+        assert enviar_pendientes(now=_aware(martes + timedelta(days=1), 8)) == 0
+        send.assert_not_called()
+    r.refresh_from_db()
+    assert r.estado == 'OMITIDO'

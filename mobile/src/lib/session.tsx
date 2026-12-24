@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState, PropsWithChildren } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import { api, setToken, onUnauthorized, setInstitution } from './api';
+import { api, getToken, setToken, onUnauthorized, setInstitution } from './api';
 import { Perfil } from './types';
 import { Clinic, findClinic } from './clinics';
 import { catalogue } from './catalogue';
@@ -10,7 +10,9 @@ const Session = createContext<{
   user: Perfil | null; clinic: Clinic | null; loading: boolean;
   link: (code: string) => Promise<void>; changeClinic: () => Promise<void>;
   login: (username: string, password: string) => Promise<void>; logout: () => Promise<void>;
-}>({ user:null, clinic:null, loading:true, link:async()=>{}, changeClinic:async()=>{}, login:async()=>{}, logout:async()=>{} });
+  /** Relee `/me/` (capacidades y modo de reserva); ignora la respuesta si la sesión cambió. */
+  refreshUser: () => Promise<Perfil | null>;
+}>({ user:null, clinic:null, loading:true, link:async()=>{}, changeClinic:async()=>{}, login:async()=>{}, logout:async()=>{}, refreshUser:async()=>null });
 async function verifyClinic(c: Clinic) {
   const identity = await api<{code:string}>('/institucion/');
   if (identity.code !== c.code) throw new Error('La institución no coincide con el servidor configurado. Contactá a soporte.');
@@ -70,12 +72,21 @@ export function SessionProvider({ children }: PropsWithChildren) {
     await api('/logout/','POST');
     await clear();
   };
+  const refreshUser = useCallback(async () => {
+    const tk = getToken();
+    if (!tk) return null;
+    const perfil = await api<Perfil>('/me/');
+    // `api` ya rechaza si cambió la institución o el token; doble control antes de publicar.
+    if (getToken() !== tk) return null;
+    setUser(perfil);
+    return perfil;
+  }, []);
   const changeClinic = async()=>{
     if (user) await logout();
     else await clear();
     await SecureStore.deleteItemAsync(KEY);
     setInstitution(''); setClinic(null);
   };
-  return <Session.Provider value={{user,clinic,loading,link,changeClinic,login,logout}}>{children}</Session.Provider>;
+  return <Session.Provider value={{user,clinic,loading,link,changeClinic,login,logout,refreshUser}}>{children}</Session.Provider>;
 }
 export const useSession = () => useContext(Session);

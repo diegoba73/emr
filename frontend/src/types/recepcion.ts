@@ -100,6 +100,12 @@ export interface LlegadaRecepcion {
   zona_llamado?: string;
   mensaje_paciente?: string | null;
   prioridad?: PrioridadHorarioRecepcion;
+  /**
+   * M08 (privado, aditivo): solo llega al rol de recepción habilitado por el servidor.
+   * Nunca importe ni datos bancarios. Ausente = no se muestra ni se habilita nada.
+   */
+  pagado_online?: boolean;
+  distintivo_pago?: string | null;
 }
 
 export interface TurnoPendienteCheckin {
@@ -112,9 +118,13 @@ export interface TurnoPendienteCheckin {
   tipo_actividad: string;
   inicio: string;
   estado: string;
-  puesto_sugerido_id: number;
-  puesto_sugerido_label: string;
+  /** null si la sede del turno no tiene puesto propio ni común (M08b). */
+  puesto_sugerido_id: number | null;
+  puesto_sugerido_label: string | null;
   mensaje: string;
+  /** M08 (privado, aditivo): ver `LlegadaRecepcion.pagado_online`. */
+  pagado_online?: boolean;
+  distintivo_pago?: string | null;
 }
 
 export interface TableroRecepcion {

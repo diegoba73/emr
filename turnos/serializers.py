@@ -111,6 +111,22 @@ class RecursoSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['created_at', 'updated_at']
 
+    def update(self, instance, validated_data):
+        """M09a2b1: sede/tipo fijos con turnos en cadenas con dinero (regla única en
+        ``caja_agenda``). Se relee la fila bajo cerrojo: una instancia desactualizada
+        nunca revierte la sede al guardar solo el nombre."""
+        from django.db import transaction
+
+        from movil import caja_agenda
+
+        with transaction.atomic():
+            try:
+                caja_agenda.proteger_cambio_recurso(instance.pk, validated_data)
+            except caja_agenda.CompromisoAgendaError as exc:
+                raise serializers.ValidationError({'detail': exc.message}) from None
+            instance.refresh_from_db()
+            return super().update(instance, validated_data)
+
 
 class TurnoSerializer(serializers.ModelSerializer):
     """
@@ -333,6 +349,22 @@ class TurnoSerializer(serializers.ModelSerializer):
         )
         return row
 
+    def update(self, instance, validated_data):
+        """M09a2b1: toda escritura directa pasa por la regla única de ``caja_agenda``
+        (también la ruta que no usa el endpoint): cerrojos ordenados, relectura bajo
+        cerrojo y revalidación del recurso final. Un guardado inocuo no se bloquea."""
+        from django.db import transaction
+
+        from movil import caja_agenda
+
+        with transaction.atomic():
+            try:
+                caja_agenda.proteger_edicion_turno(instance.pk, validated_data)
+            except caja_agenda.CompromisoAgendaError as exc:
+                raise serializers.ValidationError({exc.campo or 'detail': exc.message}) from None
+            instance.refresh_from_db()
+            return super().update(instance, validated_data)
+
     def validate(self, attrs):
         """
         Validación crítica:
@@ -465,6 +497,29 @@ class TurnoSerializer(serializers.ModelSerializer):
                 )
             except SeparacionPacienteError as exc:
                 raise serializers.ValidationError({'fecha_hora_inicio': exc.message}) from exc
+        elif paciente and inicio and inst is None and 'estado' not in attrs:
+            # TURNOS-M05: el alta de secretaría fija CONFIRMADO después de validar; las
+            # reservas CBU vigentes del paciente cuentan igual (sin otras reglas nuevas).
+            from turnos.separacion_paciente import (
+                SeparacionPacienteError,
+                validar_separacion_retenciones,
+            )
+
+            try:
+                validar_separacion_retenciones(
+                    paciente=paciente, inicio=inicio, fin=fin, tipo_nuevo='', recurso=recurso,
+                )
+            except SeparacionPacienteError as exc:
+                raise serializers.ValidationError({'fecha_hora_inicio': exc.message}) from exc
+
+        if inst is not None and (
+            ('paciente' in attrs and (paciente.id if paciente else None) != inst.paciente_id)
+            or ('medico' in attrs and (medico.id if medico else None) != inst.medico_id)
+        ):
+            from movil.retenciones import MSG_PAGO_NO_TRASLADABLE, turno_con_pago_app
+
+            if turno_con_pago_app(inst):
+                raise serializers.ValidationError({'paciente_id': MSG_PAGO_NO_TRASLADABLE})
 
         return attrs
 

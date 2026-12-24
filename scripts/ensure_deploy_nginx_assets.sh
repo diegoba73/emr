@@ -11,7 +11,6 @@ need=(
   deploy/frontend-nginx.Dockerfile
   deploy/nginx/nginx.emr.conf
   deploy/nginx.emr.test.conf
-  deploy/nginx/synesis-movil-apk.snippet.conf
 )
 missing=0
 for f in "${need[@]}"; do

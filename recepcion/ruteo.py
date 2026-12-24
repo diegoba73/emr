@@ -57,26 +57,60 @@ def _elegir_menor_cola(puestos: list[PuestoRecepcion], colas: dict[int, int]) ->
     return min(puestos, key=lambda p: (colas.get(p.id, 0), p.orden, p.id))
 
 
-def resolver_puesto(ctx: ContextoRuteo, *, fecha=None) -> ResultadoRuteo:
+@dataclass
+class DatosRuteo:
+    """Lecturas del día para resolver muchos turnos sin consultas por turno (tablero)."""
+
+    colas: dict
+    activos: list
+    reglas: list
+
+
+def cargar_datos_ruteo(*, fecha=None) -> DatosRuteo:
+    fecha = fecha or timezone.localdate()
+    return DatosRuteo(
+        colas=_cola_abierta_por_puesto(fecha),
+        activos=list(PuestoRecepcion.objects.filter(activo=True).order_by('orden', 'id')),
+        reglas=list(
+            ReglaRuteoRecepcion.objects.filter(activo=True, puesto__activo=True)
+            .select_related('puesto')
+            .order_by('prioridad', 'id')
+        ),
+    )
+
+
+def filtrar_datos_ruteo(datos: DatosRuteo, permitido) -> DatosRuteo:
+    """
+    Copia de ``datos`` limitada a los puestos con ``permitido(puesto)`` (sedes del usuario
+    y del turno). Las reglas hacia puestos excluidos se descartan, así el balanceo y el
+    fallback eligen solo entre puestos válidos. Sin lecturas extra.
+    """
+    return DatosRuteo(
+        colas=datos.colas,
+        activos=[p for p in datos.activos if permitido(p)],
+        reglas=[rg for rg in datos.reglas if permitido(rg.puesto)],
+    )
+
+
+def resolver_puesto(
+    ctx: ContextoRuteo, *, fecha=None, datos: Optional[DatosRuteo] = None
+) -> ResultadoRuteo:
     """
     1) Si hay reglas que matchean el tipo → solo esos puestos (prioridad + menor cola).
        Así EXTRACCION no cae en un puesto modo TODO genérico (ej. consultas).
     2) Si no hay regla: puestos modo TODO → menor cola.
     3) Fallback: puesto es_fallback activo.
+
+    ``datos`` (opcional): lecturas precargadas con ``cargar_datos_ruteo`` (mismo resultado).
     """
-    fecha = fecha or timezone.localdate()
-    colas = _cola_abierta_por_puesto(fecha)
-    activos = list(
-        PuestoRecepcion.objects.filter(activo=True).order_by('orden', 'id')
-    )
+    if datos is None:
+        datos = cargar_datos_ruteo(fecha=fecha)
+    colas = datos.colas
+    activos = datos.activos
     if not activos:
         raise ValueError('No hay puestos de recepción activos. Configurá al menos uno.')
 
-    reglas = (
-        ReglaRuteoRecepcion.objects.filter(activo=True, puesto__activo=True)
-        .select_related('puesto')
-        .order_by('prioridad', 'id')
-    )
+    reglas = datos.reglas
     por_regla: list[tuple[PuestoRecepcion, Optional[int], str]] = []
     for regla in reglas:
         if not _regla_matchea(regla, ctx):
@@ -116,16 +150,61 @@ def resolver_puesto(ctx: ContextoRuteo, *, fecha=None) -> ResultadoRuteo:
     )
 
 
+_TIPOS_ESTUDIO = ('ESTUDIO', 'PROCEDIMIENTO', 'CIRUGIA')
+
+
+def _estudio_por_sesion(turno):
+    """
+    Estudio de una ``SesionActividad`` cuyo turno es este (sesiones 2..N de un estudio
+    multisesión, que no son el espejo ``EstudioComplementario.turno``).
+
+    Usa el prefetch ``sesiones_actividad`` (con ``estudio``) si existe; si no, una sola
+    consulta acotada. Sin turno persistido → ``None``.
+    """
+    if not getattr(turno, 'pk', None):
+        return None
+    cache = getattr(turno, '_prefetched_objects_cache', None) or {}
+    if 'sesiones_actividad' in cache:
+        sesiones = sorted(cache['sesiones_actividad'], key=lambda s: (s.numero_sesion, s.pk))
+        sesion = sesiones[0] if sesiones else None
+    else:
+        from estudios.models import SesionActividad
+
+        sesion = (
+            SesionActividad.objects.filter(turno_id=turno.pk)
+            .select_related('estudio')
+            .order_by('numero_sesion', 'id')
+            .first()
+        )
+    return sesion.estudio if sesion is not None else None
+
+
+def prefetch_sesiones_estudio():
+    """``Prefetch`` para listar turnos y derivar el tipo sin consultas por turno."""
+    from django.db.models import Prefetch
+    from estudios.models import SesionActividad
+
+    return Prefetch(
+        'sesiones_actividad',
+        queryset=SesionActividad.objects.select_related('estudio').order_by('numero_sesion', 'id'),
+    )
+
+
 def tipo_actividad_desde_turno(turno) -> str:
-    """Deriva tipo de actividad de un Turno (estudio vinculado / recurso)."""
+    """Deriva tipo de actividad de un Turno (estudio vinculado / sesión de estudio / recurso)."""
     ec = getattr(turno, 'estudio_complementario', None)
     if ec is not None:
         try:
             tipo = getattr(ec, 'tipo_actividad', None) or 'ESTUDIO'
-            if tipo in ('ESTUDIO', 'PROCEDIMIENTO', 'CIRUGIA'):
+            if tipo in _TIPOS_ESTUDIO:
                 return tipo
         except Exception:
             return 'ESTUDIO'
+    else:
+        estudio_sesion = _estudio_por_sesion(turno)
+        if estudio_sesion is not None:
+            tipo = getattr(estudio_sesion, 'tipo_actividad', None) or 'ESTUDIO'
+            return tipo if tipo in _TIPOS_ESTUDIO else 'ESTUDIO'
     recurso = getattr(turno, 'recurso', None)
     tipo_r = getattr(recurso, 'tipo_recurso', None) if recurso else None
     if tipo_r == 'EXTRACCIONES':

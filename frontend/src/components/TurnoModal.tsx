@@ -5,6 +5,7 @@ import {
   Box,
   TextField,
   FormControl,
+  FormHelperText,
   InputLabel,
   Select,
   MenuItem,
@@ -55,12 +56,25 @@ import {
 import { isTurnoEstudio, listRecursosEstudioAgenda } from '../utils/recursosEstudio';
 import { estudioNombreDeTurno, getTurnoAgendaKind, TURNO_KIND_META } from '../utils/turnoKind';
 import { TURNO_ORIGEN_OPTIONS } from '../utils/turnoOrigen';
+import ModalidadVentanilla, {
+  MENSAJE_MODALIDAD_REQUERIDA,
+  esModalidadValida,
+  modalidadEfectiva,
+  origenAltaPorDefecto,
+  type EleccionModalidad,
+  type ModalidadCobertura,
+} from './turnos/ModalidadVentanilla';
 import { Link as RouterLink } from 'react-router-dom';
 import AgendaTipoSelector, { type AgendaTipo } from './turnos/AgendaTipoSelector';
 import ProgramacionTurnoForm from './turnos/ProgramacionTurnoForm';
 import PacienteAgendaSelect from './turnos/PacienteAgendaSelect';
 import ReprogramarTurnoDialog from './turnos/ReprogramarTurnoDialog';
-import { asignarTurnoEstudio, agendarTurnoEstudioDesdeAgenda, listTiposEstudioComplementario } from '../services/estudiosComplementariosApi';
+import {
+  asignarTurnoEstudio,
+  agendarTurnoEstudioDesdeAgenda,
+  listElegiblesAgendaEstudio,
+  listTiposEstudioComplementario,
+} from '../services/estudiosComplementariosApi';
 import { parseEstudiosApiError } from '../modules/estudios/apiErrors';
 import { canAsignarTurnoEstudio } from '../modules/estudios/permissions';
 import type { EstudioComplementario, TipoEstudioComplementario } from '../types/estudios';
@@ -94,6 +108,17 @@ interface TurnoFormData {
   prioridad: 'NORMAL' | 'ALTA' | 'URGENTE';
 }
 
+/**
+ * M08: sesión REAL de un estudio a reasignar tras «No asistiré» (de `sesiones_turno`).
+ * Canal y cobertura se conservan del turno original; no se pueden cambiar acá.
+ */
+export interface ReasignacionSesionEstudio {
+  sesion_id: number;
+  numero_sesion?: number;
+  turno_origen?: 'SISTEMA' | 'TELEFONO' | 'PRESENCIAL' | null;
+  turno_modalidad_cobertura?: 'PARTICULAR' | 'OBRA_SOCIAL' | '' | null;
+}
+
 interface TurnoModalProps {
   open: boolean;
   onClose: () => void;
@@ -112,6 +137,8 @@ interface TurnoModalProps {
   initialEsSobreturno?: boolean;
   initialMedicoId?: number | null;
   initialRecursoId?: number | null;
+  /** Con `initialEstudio`: reasignar esa sesión (envía `sesion_id` a asignar-turno). */
+  reasignacionSesion?: ReasignacionSesionEstudio | null;
 }
 
 const TurnoModal: React.FC<TurnoModalProps> = ({
@@ -127,6 +154,7 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
   initialEsSobreturno = false,
   initialMedicoId = null,
   initialRecursoId = null,
+  reasignacionSesion = null,
 }) => {
   const {
     recursos: recursosRaw,
@@ -135,28 +163,39 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
     refreshTurnos,
     pacientes: pacientesRaw,
     loadPacientes,
+    medicos: medicosRaw,
+    loadMedicos,
   } = useData();
-  const recursos = recursosRaw ?? [];
-  const pacientes = pacientesRaw ?? [];
+  const recursos = useMemo(() => recursosRaw ?? [], [recursosRaw]);
+  const pacientes = useMemo(() => pacientesRaw ?? [], [pacientesRaw]);
+  const medicos: Medico[] = useMemo(() => medicosRaw ?? [], [medicosRaw]);
   const queryClient = useQueryClient();
   const { openMotivoDialog, dialogProps: motivoDialogProps } = useMotivoDialog();
 
+  // Últimos valores, leídos dentro de efectos que solo deben reaccionar a sus claves.
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
+  const editingTurnoRef = useRef(editingTurno);
+  editingTurnoRef.current = editingTurno;
+
   /** Turno recargado del API (incluye `atencion` anidada) al abrir el panel */
   const [turnoEfectivo, setTurnoEfectivo] = useState<Turno | undefined>(undefined);
+  const editingTurnoId = editingTurno?.id;
   useEffect(() => {
+    const turno = editingTurnoRef.current;
     if (!open) {
       setTurnoEfectivo(undefined);
       return;
     }
-    if (!editingTurno?.id) {
-      setTurnoEfectivo(editingTurno);
+    if (!editingTurnoId) {
+      setTurnoEfectivo(turno);
       return;
     }
-    setTurnoEfectivo(editingTurno);
+    setTurnoEfectivo(turno);
     let cancelled = false;
     (async () => {
       try {
-        const t = await apiService.getTurno(editingTurno.id);
+        const t = await apiService.getTurno(editingTurnoId);
         if (!cancelled) {
           setTurnoEfectivo(t);
         }
@@ -166,7 +205,7 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open, editingTurno?.id]);
+  }, [open, editingTurnoId]);
 
   /** Usar para reglas de UI (atención/consulta); puede incluir datos más recientes que `editingTurno` */
   const turnoVista = turnoEfectivo ?? editingTurno;
@@ -259,6 +298,25 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
     estado: 'RESERVADO',
     prioridad: 'NORMAL',
   });
+
+  // M08: cobertura del alta (consulta/estudio). Sugerida por la ficha hasta que se elija;
+  // la elección manual queda atada al paciente para el que se hizo.
+  const [eleccionModalidad, setEleccionModalidad] = useState<EleccionModalidad | null>(null);
+  const [faltaModalidad, setFaltaModalidad] = useState(false);
+  const pacienteModalidad: Paciente | null =
+    selectedPaciente ||
+    (initialEstudio?.paciente_id
+      ? pacientes.find((x) => x.id === initialEstudio.paciente_id) || null
+      : null);
+  // Nunca en ediciones ni para el rol paciente.
+  const modalidad: ModalidadCobertura | '' =
+    !open || editingTurno || currentUser?.rol === 'PACIENTE'
+      ? ''
+      : modalidadEfectiva(pacienteModalidad, eleccionModalidad);
+  const elegirModalidad = (m: ModalidadCobertura | '') => {
+    setEleccionModalidad({ pacienteId: pacienteModalidad?.id ?? null, valor: m });
+    if (esModalidadValida(m)) setFaltaModalidad(false);
+  };
 
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [selectedAtencionId, setSelectedAtencionId] = useState<number | null>(null);
@@ -564,6 +622,85 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
     };
   }, [estudioFormActivo, loadPacientes, pacientes.length, initialEstudio?.tipo_estudio, initialEstudio?.id]);
 
+  // Estudio fijo (asignar/reasignar): solo profesionales y salas habilitados para su tipo
+  // en el catálogo de agenda (el servidor revalida al asignar).
+  // Lectura completa (todas las páginas) filtrada por tipo; si falla, error sin lista parcial.
+  // La clave ata el resultado al tipo, al paciente de la orden y a la cuenta: una respuesta
+  // vieja (otro tipo/paciente/cuenta) nunca habilita profesionales ni salas.
+  const tipoEstudioElegible =
+    lockEstudioSelection && initialEstudio?.tipo_estudio ? initialEstudio.tipo_estudio : null;
+  const claveElegibles = tipoEstudioElegible
+    ? `${tipoEstudioElegible}|${initialEstudio?.paciente_id ?? ''}|${currentUser?.id ?? ''}`
+    : null;
+  const [elegibles, setElegibles] = useState<{
+    clave: string;
+    medicos: number[];
+    salas: number[];
+    error: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!estudioFormActivo || !tipoEstudioElegible || !claveElegibles) {
+      setElegibles(null);
+      return;
+    }
+    let cancelled = false;
+    setElegibles(null);
+    void loadMedicos?.();
+    listElegiblesAgendaEstudio(tipoEstudioElegible)
+      .then((res) => {
+        if (cancelled) return;
+        setElegibles({
+          clave: claveElegibles,
+          medicos: res.medicos,
+          salas: res.salas,
+          error: false,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setElegibles({ clave: claveElegibles, medicos: [], salas: [], error: true });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [estudioFormActivo, tipoEstudioElegible, claveElegibles, loadMedicos]);
+  const elegiblesVigentes =
+    elegibles && claveElegibles && elegibles.clave === claveElegibles ? elegibles : null;
+  const salasEstudioVisibles = useMemo(() => {
+    if (!tipoEstudioElegible) return recursosEstudio;
+    if (!elegiblesVigentes) return [];
+    return recursosEstudio.filter((r) => elegiblesVigentes.salas.includes(r.id));
+  }, [tipoEstudioElegible, elegiblesVigentes, recursosEstudio]);
+  const medicosEstudioElegibles = useMemo(
+    () =>
+      elegiblesVigentes
+        ? medicos.filter((m) => m.activo !== false && elegiblesVigentes.medicos.includes(m.id))
+        : [],
+    [elegiblesVigentes, medicos]
+  );
+  // Sala/profesional preseleccionados que no corresponden al estudio: se descartan.
+  useEffect(() => {
+    if (!tipoEstudioElegible || !elegiblesVigentes) return;
+    setFormData((prev) => {
+      if (prev.recurso && salasEstudioVisibles.some((s) => String(s.id) === prev.recurso)) {
+        return prev;
+      }
+      const sig = salasEstudioVisibles[0] ? String(salasEstudioVisibles[0].id) : '';
+      return prev.recurso === sig ? prev : { ...prev, recurso: sig };
+    });
+    if (!lockMedicoField) {
+      setFormData((prev) =>
+        prev.medico && !elegiblesVigentes.medicos.includes(Number(prev.medico))
+          ? { ...prev, medico: '' }
+          : prev
+      );
+      setSelectedMedico((prev) =>
+        prev && !elegiblesVigentes.medicos.includes(prev.id) ? null : prev
+      );
+    }
+  }, [tipoEstudioElegible, elegiblesVigentes, salasEstudioVisibles, lockMedicoField]);
+
   // Si el perfil médico llega después de abrir el modal (p. ej. post-login), sincronizar el formulario.
   useEffect(() => {
     if (!open || !lockMedicoField) return;
@@ -582,6 +719,13 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
       } as Medico;
     });
   }, [open, lockMedicoField, currentUser, currentUser?.medico?.id]);
+
+  // M08: al cerrar se descarta la elección manual de cobertura.
+  useEffect(() => {
+    if (open) return;
+    setEleccionModalidad(null);
+    setFaltaModalidad(false);
+  }, [open]);
 
   // Efecto para actualizar el estado del formulario cuando cambia el estado del turno
   useEffect(() => {
@@ -679,7 +823,9 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
     }
 
     const baseEstado = (estadosDisponibles.length > 0 ? estadosDisponibles[0].value : 'RESERVADO') as 'RESERVADO' | 'CONFIRMADO' | 'REALIZADO' | 'CANCELADO';
-    const duracionMedico = currentUser?.medico?.duracion_slot_min || 20;
+    // Datos de perfil leídos al reiniciar (no disparan un reinicio del formulario por sí solos).
+    const usuario = currentUserRef.current;
+    const duracionMedico = usuario?.medico?.duracion_slot_min || 20;
 
     if (selectedDateTime && !Number.isNaN(selectedDateTime.getTime())) {
       setFormData({
@@ -690,7 +836,8 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
         horaInicio: formatHora(selectedDateTime),
         duracionMin: duracionMedico,
         motivo: '',
-        origen: 'SISTEMA',
+        // M08: alta nueva desde el escritorio → PRESENCIAL por defecto (paciente: SISTEMA).
+        origen: origenAltaPorDefecto(currentUser?.rol),
         estado: baseEstado,
         prioridad: 'NORMAL',
       });
@@ -703,19 +850,19 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
         horaInicio: '',
         duracionMin: duracionMedico,
         motivo: '',
-        origen: 'SISTEMA',
+        origen: origenAltaPorDefecto(currentUser?.rol),
         estado: baseEstado,
         prioridad: 'NORMAL',
       });
     }
     setSelectedPaciente(null);
     setSelectedMedico(null);
-    if (lockMedicoField && currentUser?.medico?.id) {
-      const m = currentUser.medico;
+    if (lockMedicoField && usuario?.medico?.id) {
+      const m = usuario.medico;
       setSelectedMedico({
         id: m.id,
-        nombre: (m as Medico).nombre || currentUser.first_name || '',
-        apellido: (m as Medico).apellido || currentUser.last_name || '',
+        nombre: (m as Medico).nombre || usuario.first_name || '',
+        apellido: (m as Medico).apellido || usuario.last_name || '',
         matricula: m.matricula || '',
         duracion_slot_min: (m as Medico).duracion_slot_min || duracionMedico,
       } as Medico);
@@ -777,6 +924,36 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
           setEstudioFormError('Seleccioná el médico del estudio (catálogo agenda).');
           return;
         }
+        if (tipoEstudioElegible) {
+          if (!elegiblesVigentes) {
+            setEstudioFormError('Todavía se verifica qué profesional y sala corresponden. Probá en un momento.');
+            return;
+          }
+          if (elegiblesVigentes.error) {
+            setEstudioFormError(
+              'No se pudo verificar qué profesional y sala corresponden a este estudio. Volvé a intentar.'
+            );
+            return;
+          }
+          if (!elegiblesVigentes.salas.includes(Number(formData.recurso))) {
+            setEstudioFormError('La sala elegida no está habilitada para este estudio.');
+            return;
+          }
+          if (!elegiblesVigentes.medicos.includes(medicoIdEstudio)) {
+            setEstudioFormError('El profesional elegido no está habilitado para este estudio.');
+            return;
+          }
+        }
+        // Alta (no reasignación) del personal: cobertura explícita y válida.
+        if (
+          !reasignacionSesion?.sesion_id &&
+          currentUser?.rol !== 'PACIENTE' &&
+          !esModalidadValida(modalidad)
+        ) {
+          setFaltaModalidad(true);
+          setEstudioFormError(MENSAJE_MODALIDAD_REQUERIDA);
+          return;
+        }
         const turnoPayload = {
           recurso_id: Number(formData.recurso),
           fecha_hora_inicio: inicio.toISOString(),
@@ -784,8 +961,26 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
           medico_id: medicoIdEstudio,
         };
 
-        if (lockEstudioSelection && initialEstudio?.id) {
-          await asignarTurnoEstudio(initialEstudio.id, turnoPayload);
+        // M08: canal/cobertura del TURNO (no el origen clínico del estudio).
+        const camposAlta = {
+          origen_turno: formData.origen,
+          ...(esModalidadValida(modalidad) ? { modalidad_cobertura: modalidad } : {}),
+        };
+        if (lockEstudioSelection && initialEstudio?.id && reasignacionSesion?.sesion_id) {
+          // Reasignación tras «No asistiré»: sesión real + canal/cobertura originales
+          // (el servidor los conserva; si se envían deben coincidir). Nunca PRESENCIAL impuesto.
+          await asignarTurnoEstudio(initialEstudio.id, {
+            ...turnoPayload,
+            sesion_id: reasignacionSesion.sesion_id,
+            ...(reasignacionSesion.turno_origen
+              ? { origen_turno: reasignacionSesion.turno_origen }
+              : {}),
+            ...(reasignacionSesion.turno_modalidad_cobertura
+              ? { modalidad_cobertura: reasignacionSesion.turno_modalidad_cobertura }
+              : {}),
+          });
+        } else if (lockEstudioSelection && initialEstudio?.id) {
+          await asignarTurnoEstudio(initialEstudio.id, { ...turnoPayload, ...camposAlta });
         } else {
           await agendarTurnoEstudioDesdeAgenda({
             paciente_id: pacienteId,
@@ -793,6 +988,7 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
             origen: estudioOrigen,
             descripcion_clinica: formData.motivo || '',
             ...turnoPayload,
+            ...camposAlta,
           });
         }
         await refreshTurnos();
@@ -893,12 +1089,22 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
       // Motivo y origen de reserva (staff puede setear teléfono/presencial)
       payload.motivo_reserva = formData.motivo || '';
       payload.origen = formData.origen || 'SISTEMA';
+      if (!isPaciente() && !esModalidadValida(modalidad)) {
+        setFaltaModalidad(true);
+        toast.error(MENSAJE_MODALIDAD_REQUERIDA);
+        setLoading(false);
+        return;
+      }
+      if (esModalidadValida(modalidad)) payload.modalidad_cobertura = modalidad;
+      // El servidor fija el estado del alta (PRESENCIAL nace RESERVADO).
+      if (payload.origen === 'PRESENCIAL') payload.estado = 'RESERVADO';
 
       // Rol PACIENTE: si el cliente ya conoce el id de ficha, lo enviamos; si no, el
       // backend (ensure_paciente_linked_to_user) resuelve o devuelve error claro.
       if (currentUser?.rol === 'PACIENTE' && currentUser.paciente?.id) {
         payload.paciente_id = Number(currentUser.paciente.id);
         payload.origen = 'SISTEMA';
+        delete payload.modalidad_cobertura;
       }
 
       // No enviar prioridad ya que no existe en el modelo del backend
@@ -1410,20 +1616,138 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
                   />
                 </>
               )}
-              <FormControl fullWidth sx={{ mb: 2 }} required disabled={recursosEstudio.length === 0}>
-                <InputLabel>Sala de estudio</InputLabel>
+              {tipoEstudioElegible && elegiblesVigentes?.error && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  No se pudo verificar qué profesional y sala corresponden a este estudio. Cerrá y
+                  volvé a abrir el formulario.
+                </Alert>
+              )}
+              <FormControl
+                fullWidth
+                sx={{ mb: 2 }}
+                required
+                disabled={salasEstudioVisibles.length === 0}
+              >
+                <InputLabel id="turno-modal-sala-estudio-label">Sala de estudio</InputLabel>
                 <Select
-                  value={formData.recurso}
+                  labelId="turno-modal-sala-estudio-label"
+                  value={
+                    salasEstudioVisibles.some((r) => String(r.id) === formData.recurso)
+                      ? formData.recurso
+                      : ''
+                  }
                   label="Sala de estudio"
                   onChange={(e) => setFormData({ ...formData, recurso: String(e.target.value) })}
                 >
-                  {recursosEstudio.map((r) => (
+                  {salasEstudioVisibles.map((r) => (
                     <MenuItem key={r.id} value={String(r.id)}>
                       {r.nombre} ({r.ubicacion})
                     </MenuItem>
                   ))}
                 </Select>
+                {tipoEstudioElegible && elegiblesVigentes && !elegiblesVigentes.error &&
+                  salasEstudioVisibles.length === 0 && (
+                    <FormHelperText>
+                      No hay salas habilitadas para este estudio en el catálogo de agenda.
+                    </FormHelperText>
+                  )}
               </FormControl>
+              {/* El estudio exige profesional: antes quedaba oculto con estudio fijo. */}
+              {lockMedicoField ? (
+                <TextField
+                  fullWidth
+                  label="👨‍⚕️ Profesional del estudio"
+                  value={getMedicoLabel(selectedMedico) || 'Médico asignado'}
+                  disabled
+                  sx={{ mb: 2 }}
+                />
+              ) : tipoEstudioElegible ? (
+                <Autocomplete
+                  options={medicosEstudioElegibles}
+                  value={
+                    medicosEstudioElegibles.find((m) => String(m.id) === formData.medico) || null
+                  }
+                  onChange={(_e, newValue) => {
+                    setSelectedMedico(newValue);
+                    setFormData((prev) => ({
+                      ...prev,
+                      medico: newValue ? String(newValue.id) : '',
+                    }));
+                  }}
+                  getOptionLabel={(m) => `${m.apellido || ''}, ${m.nombre || ''}`.trim()}
+                  isOptionEqualToValue={(a, b) => a.id === b.id}
+                  disabled={!elegiblesVigentes || elegiblesVigentes.error}
+                  noOptionsText="Sin profesionales habilitados"
+                  sx={{ mb: 2 }}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="👨‍⚕️ Profesional del estudio"
+                      required
+                      helperText={
+                        !elegiblesVigentes
+                          ? 'Cargando profesionales habilitados…'
+                          : medicosEstudioElegibles.length === 0 && !elegiblesVigentes.error
+                            ? 'No hay profesionales habilitados para este estudio en el catálogo de agenda.'
+                            : 'Solo profesionales habilitados para este estudio.'
+                      }
+                    />
+                  )}
+                />
+              ) : (
+                <AsyncAutocomplete<Medico>
+                  label="👨‍⚕️ Profesional del estudio"
+                  endpoint="/medicos/"
+                  getOptionLabel={(option) =>
+                    `${option.apellido || ''}, ${option.nombre || ''}`.trim()
+                  }
+                  onChange={(newValue) => {
+                    setSelectedMedico(newValue);
+                    setFormData((prev) => ({
+                      ...prev,
+                      medico: newValue ? String(newValue.id) : '',
+                    }));
+                  }}
+                  value={selectedMedico}
+                  required
+                  placeholder="Buscar profesional por nombre, apellido o matrícula..."
+                  debounceMs={500}
+                  minSearchLength={2}
+                  sx={{ mb: 2 }}
+                />
+              )}
+              {currentUser?.rol !== 'PACIENTE' && (
+                <Box sx={{ mb: 2 }}>
+                  {reasignacionSesion ? (
+                    <>
+                      <Alert severity="info" sx={{ mb: 1.5 }}>
+                        Reasignación de la sesión
+                        {reasignacionSesion.numero_sesion
+                          ? ` ${reasignacionSesion.numero_sesion}`
+                          : ''}{' '}
+                        porque el paciente avisó que no asistiría. Se conservan canal y cobertura
+                        del turno original.
+                      </Alert>
+                      <ModalidadVentanilla
+                        idPrefix="turno-modal-reasignar"
+                        soloLectura
+                        origen={reasignacionSesion.turno_origen || 'SISTEMA'}
+                        modalidad={reasignacionSesion.turno_modalidad_cobertura || ''}
+                      />
+                    </>
+                  ) : (
+                    <ModalidadVentanilla
+                      idPrefix="turno-modal-estudio"
+                      origen={formData.origen}
+                      onOrigenChange={(o) => setFormData((prev) => ({ ...prev, origen: o }))}
+                      modalidad={modalidad}
+                      onModalidadChange={elegirModalidad}
+                      disabled={loading}
+                      error={faltaModalidad}
+                    />
+                  )}
+                </Box>
+              )}
             </>
           )}
 
@@ -1657,7 +1981,21 @@ const TurnoModal: React.FC<TurnoModalProps> = ({
             </FormControl>
           </Box>
 
-          {!isPaciente() && (
+          {!isPaciente() && !editingTurno && (
+            <Box sx={{ mb: 2 }}>
+              <ModalidadVentanilla
+                idPrefix="turno-modal-consulta"
+                origen={formData.origen}
+                onOrigenChange={(o) => setFormData((prev) => ({ ...prev, origen: o }))}
+                modalidad={modalidad}
+                onModalidadChange={elegirModalidad}
+                disabled={!canEditFormFields()}
+                error={faltaModalidad}
+              />
+            </Box>
+          )}
+          {/* Edición/histórico: se muestra el canal real, sin imponer PRESENCIAL. */}
+          {!isPaciente() && editingTurno && (
             <FormControl fullWidth sx={{ mb: 2 }} disabled={!canEditFormFields()}>
               <InputLabel>Origen de la reserva</InputLabel>
               <Select

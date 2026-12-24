@@ -119,7 +119,7 @@ def _expo_headers() -> dict[str, str]:
     return h
 
 
-def _enviar_push(turno) -> int:
+def _enviar_push(turno, *, body: str | None = None, tipo: str = 'turno_reprogramado') -> int:
     if not getattr(settings, 'MOBILE_PUSH_ENABLED', False):
         return 0
     paciente = getattr(turno, 'paciente', None)
@@ -138,12 +138,12 @@ def _enviar_push(turno) -> int:
         sesion__user__is_active=True,
     )
     pide_aceptacion = bool(getattr(turno, 'requiere_aceptacion_paciente', False))
-    if pide_aceptacion:
+    if body is None and pide_aceptacion:
         body = (
             f'Su turno fue reprogramado para el {_formato_fecha_hora(turno.fecha_hora_inicio)}. '
             'Abrí la app para aceptar o rechazar el nuevo horario.'
         )
-    else:
+    elif body is None:
         body = (
             f'Su turno fue reprogramado para el {_formato_fecha_hora(turno.fecha_hora_inicio)}. '
             'Abrí la app para ver el detalle.'
@@ -162,7 +162,7 @@ def _enviar_push(turno) -> int:
                     'body': body,
                     'data': {
                         'turno_id': turno.pk,
-                        'tipo': 'turno_reprogramado',
+                        'tipo': tipo,
                         'requiere_aceptacion': pide_aceptacion,
                         'institucion': getattr(settings, 'MOBILE_INSTITUTION_CODE', ''),
                     },
@@ -180,6 +180,121 @@ def _enviar_push(turno) -> int:
         except (requests.RequestException, ValueError, TypeError, AttributeError):
             logger.exception('Error enviando push de reprogramación turno_id=%s', turno.pk)
     return enviados
+
+
+# Autogestión desde la app: un solo POST a Expo por operación (Expo admite hasta
+# 100 mensajes del mismo proyecto por lote), sin reintentos y con timeouts cortos,
+# para no acercarse al timeout del cliente móvil (15 s) luego de confirmar el cambio.
+EXPO_LOTE_MAX = 100
+# (conexión, lectura) en segundos. Son límites por fase de requests (la lectura se
+# mide entre bytes recibidos), no un plazo total garantizado de la llamada.
+EXPO_LOTE_TIMEOUT = (3.0, 5.0)
+_PREFIJOS_TOKEN_EXPO = ('ExponentPushToken[', 'ExpoPushToken[')
+
+
+def _token_expo_valido(token: str) -> bool:
+    return bool(token) and token.startswith(_PREFIJOS_TOKEN_EXPO) and token.endswith(']')
+
+
+def _enviar_push_lote(turno, *, title: str, body: str, tipo: str) -> int:
+    """Un único lote a Expo para los dispositivos activos y válidos del paciente.
+
+    Devuelve la cantidad de mensajes ACEPTADOS por Expo (ticket ``ok``), que no es
+    lo mismo que entregados. Tokens sin repetir; no registra tokens ni payloads.
+    """
+    if not getattr(settings, 'MOBILE_PUSH_ENABLED', False):
+        return 0
+    paciente = getattr(turno, 'paciente', None)
+    user_id = getattr(paciente, 'user_id', None) if paciente else None
+    if not user_id:
+        return 0
+
+    from movil.models import DispositivoPush
+
+    now = timezone.now()
+    tokens: list[str] = []
+    vistos: set[str] = set()
+    for token in (
+        DispositivoPush.objects.filter(
+            activo=True,
+            sesion__user_id=user_id,
+            sesion__revocada=False,
+            sesion__expira_en__gt=now,
+            sesion__user__is_active=True,
+        )
+        .order_by('-id')
+        .values_list('token', flat=True)
+    ):
+        if token in vistos or not _token_expo_valido(token):
+            continue
+        vistos.add(token)
+        tokens.append(token)
+        if len(tokens) >= EXPO_LOTE_MAX:
+            break
+    if not tokens:
+        return 0
+
+    data = {
+        'turno_id': turno.pk,
+        'tipo': tipo,
+        'requiere_aceptacion': False,
+        'institucion': getattr(settings, 'MOBILE_INSTITUTION_CODE', ''),
+    }
+    mensajes = [
+        {'to': token, 'title': title, 'body': body, 'data': data,
+         'sound': 'default', 'channelId': 'turnos'}
+        for token in tokens
+    ]
+    try:
+        response = requests.post(
+            EXPO_SEND, headers=_expo_headers(), timeout=EXPO_LOTE_TIMEOUT, json=mensajes,
+        )
+        response.raise_for_status()
+        tickets = response.json().get('data', [])
+    except (requests.RequestException, ValueError, TypeError, AttributeError) as exc:
+        logger.warning(
+            'Push de autogestión no enviado turno_id=%s error=%s', turno.pk, type(exc).__name__
+        )
+        return 0
+    if not isinstance(tickets, list):
+        return 0
+
+    aceptados = 0
+    no_registrados: list[str] = []
+    for token, ticket in zip(tokens, tickets):
+        if not isinstance(ticket, dict):
+            continue
+        if ticket.get('status') == 'ok':
+            aceptados += 1
+        elif (ticket.get('details') or {}).get('error') == 'DeviceNotRegistered':
+            no_registrados.append(token)
+    if no_registrados:
+        DispositivoPush.objects.filter(token__in=no_registrados).update(activo=False)
+    return aceptados
+
+
+def avisar_reprogramacion_autogestion(turno) -> int:
+    """Push único al paciente que se reprogramó desde la app. Sin WhatsApp.
+
+    Solo fecha/hora del propio turno (sin médico, montos ni datos de pago). Un
+    único lote a Expo con tiempo acotado. Devuelve mensajes aceptados por Expo
+    (no garantiza entrega). Nunca lanza: un fallo del canal no afecta la
+    reprogramación ya confirmada. Secretaría sigue con ``notificar_reprogramacion``.
+    """
+    try:
+        body = (
+            f'Tu turno quedó reprogramado para el '
+            f'{_formato_fecha_hora(turno.fecha_hora_inicio)}. '
+            'Abrí la app para ver el detalle.'
+        )
+        return _enviar_push_lote(
+            turno, title='SYNESIS · turno reprogramado', body=body, tipo='turno_reprogramado',
+        )
+    except Exception:
+        logger.exception(
+            'Fallo inesperado en push de autogestión turno_id=%s', getattr(turno, 'pk', None)
+        )
+        return 0
 
 
 def notificar_reprogramacion(turno) -> NotificacionReprogramacion:

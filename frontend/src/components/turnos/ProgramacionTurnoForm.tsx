@@ -24,9 +24,9 @@ import {
   asignarTurnoEstudio,
   createEstudioComplementario,
   agendarTurnoEstudioDesdeAgenda,
+  listElegiblesAgendaEstudio,
   listTiposEstudioComplementario,
 } from '../../services/estudiosComplementariosApi';
-import { listMedicoTipos, listTipoSalas } from '../../services/pedidosEstudioApi';
 import {
   getCirugiaAbordajes,
   getCirugiaEspecialidades,
@@ -39,7 +39,15 @@ import { formatLocalDateTimeSeconds } from '../../utils/formatLocalDateTime';
 import { formatPacienteLabel } from '../../utils/pacienteFormat';
 import { getSafeClinicalActionMessage, CLINICAL_ACTION_ERRORS } from '../../utils/apiError';
 import { canCrearSobreturno } from '../../utils/turnoPermissions';
-import { TURNO_ORIGEN_OPTIONS } from '../../utils/turnoOrigen';
+import type { TurnoOrigen } from '../../utils/turnoOrigen';
+import ModalidadVentanilla, {
+  MENSAJE_MODALIDAD_REQUERIDA,
+  esModalidadValida,
+  modalidadEfectiva,
+  origenAltaPorDefecto,
+  type EleccionModalidad,
+  type ModalidadCobertura,
+} from './ModalidadVentanilla';
 import { getHorarios, type SlotMedico } from '../../services/agendaMedica';
 import type { Medico, Paciente, Recurso } from '../../types';
 import type {
@@ -127,7 +135,14 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
   const [medico, setMedico] = useState<Medico | null>(null);
   const [anestesista, setAnestesista] = useState<Medico | null>(null);
   const [motivo, setMotivo] = useState('');
-  const [origenTurno, setOrigenTurno] = useState<'SISTEMA' | 'TELEFONO' | 'PRESENCIAL'>('SISTEMA');
+  // M08: alta nueva de ventanilla → PRESENCIAL por defecto (editable: teléfono/sistema).
+  const [origenTurno, setOrigenTurno] = useState<TurnoOrigen>(() =>
+    origenAltaPorDefecto(currentUser?.rol)
+  );
+  // Cobertura: sugerida por la ficha del paciente hasta que la secretaría la elija. La
+  // elección manual queda atada a ESE paciente (no se arrastra si se cambia de paciente).
+  const [eleccionModalidad, setEleccionModalidad] = useState<EleccionModalidad | null>(null);
+  const [faltaModalidad, setFaltaModalidad] = useState(false);
   const [practica, setPractica] = useState<EstudioPractica>('');
   const [tipoEstudioId, setTipoEstudioId] = useState<number | undefined>();
   const [procSeleccionado, setProcSeleccionado] = useState<{
@@ -154,8 +169,13 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
   const [cirEspOptions, setCirEspOptions] = useState<CirugiaEspecialidadCatalogo[]>([]);
   const [cirProcOptions, setCirProcOptions] = useState<CirugiaProcedimientoCatalogo[]>([]);
   const [cirAbrOptions, setCirAbrOptions] = useState<CirugiaAbordajeCatalogo[]>([]);
-  const [medicoIdsCatalogo, setMedicoIdsCatalogo] = useState<number[]>([]);
-  const [salaIdsCatalogo, setSalaIdsCatalogo] = useState<number[]>([]);
+  // Catálogo médico↔tipo y tipo↔sala del estudio elegido, atado a tipo + paciente + cuenta.
+  const [catalogoEstudio, setCatalogoEstudio] = useState<{
+    clave: string;
+    medicos: number[];
+    salas: number[];
+    error: boolean;
+  } | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -174,13 +194,24 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
       ),
     [recursos]
   );
+  const estudioTipificado = tipoActividad === 'ESTUDIO' && Boolean(tipoEstudioId);
+  const claveCatalogoEstudio = estudioTipificado
+    ? `${tipoEstudioId}|${paciente?.id ?? ''}|${currentUser?.id ?? ''}`
+    : null;
+  const catalogoVigente =
+    catalogoEstudio && claveCatalogoEstudio && catalogoEstudio.clave === claveCatalogoEstudio
+      ? catalogoEstudio
+      : null;
+  const catalogoEstudioError = Boolean(catalogoVigente?.error);
+  const medicoIdsCatalogo = useMemo(() => catalogoVigente?.medicos ?? [], [catalogoVigente]);
+  const salaIdsCatalogo = useMemo(() => catalogoVigente?.salas ?? [], [catalogoVigente]);
   const medicosDisponibles = useMemo(() => {
-    if (tipoActividad !== 'ESTUDIO' || !tipoEstudioId) {
+    if (!estudioTipificado) {
       return medicos || [];
     }
-    // Sin asociaciones (o fallo de carga → arrays vacíos): no habilitar todos.
+    // Sin asociaciones, cargando o con fallo de carga: no habilitar a todos los de la clínica.
     return (medicos || []).filter((m) => medicoIdsCatalogo.includes(m.id));
-  }, [tipoActividad, tipoEstudioId, medicoIdsCatalogo, medicos]);
+  }, [estudioTipificado, medicoIdsCatalogo, medicos]);
 
   useEffect(() => {
     loadMedicos?.();
@@ -233,39 +264,38 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
   }, [medico?.id, medico?.duracion_slot_min]);
 
   // Catálogo médico↔tipo y tipo↔sala para alta directa de estudio.
+  // Lectura completa por tipo (todas las páginas). Cambiar tipo, paciente o cuenta cancela la
+  // respuesta pendiente y no conserva el horario ni un profesional no habilitado.
   useEffect(() => {
-    if (tipoActividad !== 'ESTUDIO' || !tipoEstudioId) {
-      setMedicoIdsCatalogo([]);
-      setSalaIdsCatalogo([]);
+    if (!estudioTipificado || !tipoEstudioId || !claveCatalogoEstudio) {
+      setCatalogoEstudio(null);
       return;
     }
     let active = true;
-    Promise.all([listMedicoTipos(), listTipoSalas(tipoEstudioId)])
-      .then(([mt, salas]) => {
+    setCatalogoEstudio(null);
+    setSlot(null);
+    listElegiblesAgendaEstudio(tipoEstudioId)
+      .then((res) => {
         if (!active) return;
-        setMedicoIdsCatalogo(
-          mt.filter((r) => r.tipo_estudio === tipoEstudioId).map((r) => r.medico)
-        );
-        setSalaIdsCatalogo(salas.map((s) => s.recurso));
-        setMedico((prev) => {
-          if (!prev) return prev;
-          const ids = mt
-            .filter((r) => r.tipo_estudio === tipoEstudioId)
-            .map((r) => r.medico);
-          return ids.length && !ids.includes(prev.id) ? null : prev;
+        setCatalogoEstudio({
+          clave: claveCatalogoEstudio,
+          medicos: res.medicos,
+          salas: res.salas,
+          error: false,
         });
+        setMedico((prev) => (prev && !res.medicos.includes(prev.id) ? null : prev));
         setSlot(null);
       })
       .catch(() => {
-        if (active) {
-          setMedicoIdsCatalogo([]);
-          setSalaIdsCatalogo([]);
-        }
+        if (!active) return;
+        setCatalogoEstudio({ clave: claveCatalogoEstudio, medicos: [], salas: [], error: true });
+        setMedico(null);
+        setSlot(null);
       });
     return () => {
       active = false;
     };
-  }, [tipoActividad, tipoEstudioId]);
+  }, [estudioTipificado, tipoEstudioId, claveCatalogoEstudio]);
 
   // Sobreturno de consulta: consultorio = franja del médico que cubre esa hora (no elección libre).
   useEffect(() => {
@@ -378,6 +408,24 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
     setRecursoId(null);
   };
 
+  // El rol paciente no envía cobertura (sus restricciones viven en la app/portal).
+  const modalidad: ModalidadCobertura | '' = esPaciente
+    ? ''
+    : modalidadEfectiva(paciente, eleccionModalidad);
+  const elegirModalidad = (m: ModalidadCobertura | '') => {
+    setEleccionModalidad({ pacienteId: paciente?.id ?? null, valor: m });
+    if (esModalidadValida(m)) setFaltaModalidad(false);
+  };
+
+  /** M08: canal + cobertura del Turno (consulta y estudio). Nunca procedimiento/cirugía. */
+  const camposVentanilla = (): {
+    origen_turno: TurnoOrigen;
+    modalidad_cobertura?: ModalidadCobertura;
+  } => ({
+    origen_turno: origenTurno,
+    ...(esModalidadValida(modalidad) ? { modalidad_cobertura: modalidad } : {}),
+  });
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -385,6 +433,16 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
     const pacienteId = paciente?.id || (esPaciente ? currentUser?.paciente?.id : 0) || 0;
     if (!pacienteId) {
       setError('Seleccioná el paciente.');
+      return;
+    }
+    // Alta del personal de consulta/estudio: cobertura explícita y válida (nunca en blanco).
+    if (
+      !esPaciente &&
+      (tipoActividad === 'CONSULTA' || tipoActividad === 'ESTUDIO') &&
+      !esModalidadValida(modalidad)
+    ) {
+      setFaltaModalidad(true);
+      setError(MENSAJE_MODALIDAD_REQUERIDA);
       return;
     }
     if (!medico?.id) {
@@ -423,9 +481,11 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
             recurso_id: rid,
             fecha_hora_inicio: formatLocalDateTimeSeconds(inicio),
             fecha_hora_fin: formatLocalDateTimeSeconds(fin),
-            estado: 'CONFIRMADO',
+            // El servidor fija el estado (PRESENCIAL nace RESERVADO); se envía coherente.
+            estado: origenTurno === 'PRESENCIAL' ? 'RESERVADO' : 'CONFIRMADO',
             motivo_reserva: motivo || '',
             origen: origenTurno,
+            ...(modalidad ? { modalidad_cobertura: modalidad } : {}),
             es_sobreturno: true,
           } as any);
           await refreshTurnos?.();
@@ -456,9 +516,10 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
           recurso_id: slot.recurso_id,
           fecha_hora_inicio: formatLocalDateTimeSeconds(inicio),
           fecha_hora_fin: formatLocalDateTimeSeconds(fin),
-          estado: 'CONFIRMADO',
+          estado: origenTurno === 'PRESENCIAL' ? 'RESERVADO' : 'CONFIRMADO',
           motivo_reserva: motivo || '',
           origen: origenTurno,
+          ...(modalidad ? { modalidad_cobertura: modalidad } : {}),
         } as any);
         await refreshTurnos?.();
         notifyTurnosChanged();
@@ -484,6 +545,23 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
         setError('El horario no tiene sala asignada. Revisá Horarios de atención (tipo Estudio).');
         return;
       }
+      // Estudio tipificado: profesional y sala deben estar en el catálogo completo vigente.
+      if (estudioTipificado) {
+        if (!catalogoVigente || catalogoVigente.error) {
+          setError(
+            'No se pudo verificar qué profesional y sala corresponden a este estudio. Reintentá en unos minutos.'
+          );
+          return;
+        }
+        if (!catalogoVigente.medicos.includes(medico.id)) {
+          setError('El profesional elegido no está habilitado para este estudio.');
+          return;
+        }
+        if (!catalogoVigente.salas.includes(slot.recurso_id)) {
+          setError('La sala del horario no está habilitada para este estudio.');
+          return;
+        }
+      }
       setSaving(true);
       try {
         const inicio = new Date(slot.inicio);
@@ -497,6 +575,7 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
           origen,
           descripcion_clinica: descripcion || motivo || '',
           medico_id: medico.id,
+          ...(esPaciente ? {} : camposVentanilla()),
         });
         await refreshTurnos?.();
         notifyTurnosChanged();
@@ -623,9 +702,11 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
             label={tipoActividad === 'CIRUGIA' ? 'Cirujano' : 'Profesional / médico'}
             required
             helperText={
-              tipoActividad === 'ESTUDIO' && tipoEstudioId && medicoIdsCatalogo.length === 0
-                ? 'Ningún médico en el catálogo para este estudio. Configuralo en Catálogo agenda estudios.'
-                : undefined
+              estudioTipificado && catalogoEstudioError
+                ? 'No se pudo cargar el catálogo de este estudio. Reintentá en unos minutos.'
+                : estudioTipificado && catalogoVigente && medicoIdsCatalogo.length === 0
+                  ? 'Ningún médico en el catálogo para este estudio. Configuralo en Catálogo agenda estudios.'
+                  : undefined
             }
           />
         )}
@@ -661,23 +742,16 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
 
       {tipoActividad === 'CONSULTA' && (
         <>
-          <FormControl fullWidth>
-            <InputLabel>Origen de la reserva</InputLabel>
-            <Select
-              label="Origen de la reserva"
-              value={origenTurno}
-              onChange={(e) =>
-                setOrigenTurno(e.target.value as 'SISTEMA' | 'TELEFONO' | 'PRESENCIAL')
-              }
-              disabled={saving}
-            >
-              {TURNO_ORIGEN_OPTIONS.map((o) => (
-                <MenuItem key={o.value} value={o.value}>
-                  {o.label}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+          <ModalidadVentanilla
+            idPrefix="programacion-consulta"
+            origen={origenTurno}
+            onOrigenChange={setOrigenTurno}
+            modalidad={modalidad}
+            onModalidadChange={elegirModalidad}
+            mostrarModalidad={!esPaciente}
+            disabled={saving}
+            error={faltaModalidad}
+          />
           <TextField
             label="Motivo de consulta"
             value={motivo}
@@ -791,11 +865,30 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
         </>
       )}
 
+      {tipoActividad === 'ESTUDIO' && !esPaciente && (
+        <ModalidadVentanilla
+          idPrefix="programacion-estudio"
+          origen={origenTurno}
+          onOrigenChange={setOrigenTurno}
+          modalidad={modalidad}
+          onModalidadChange={elegirModalidad}
+          disabled={saving}
+          error={faltaModalidad}
+        />
+      )}
+
       {tipoActividad !== 'CONSULTA' && (
         <>
           <FormControl fullWidth>
-            <InputLabel>Origen</InputLabel>
-            <Select label="Origen" value={origen} onChange={(e) => setOrigen(e.target.value)}>
+            <InputLabel id="programacion-origen-clinico-label">
+              {tipoActividad === 'ESTUDIO' ? 'Origen clínico del estudio' : 'Origen'}
+            </InputLabel>
+            <Select
+              labelId="programacion-origen-clinico-label"
+              label={tipoActividad === 'ESTUDIO' ? 'Origen clínico del estudio' : 'Origen'}
+              value={origen}
+              onChange={(e) => setOrigen(e.target.value)}
+            >
               {ORIGEN_OPTIONS.map((o) => (
                 <MenuItem key={o.value} value={o.value}>
                   {o.label}
@@ -830,11 +923,7 @@ const ProgramacionTurnoForm: React.FC<ProgramacionTurnoFormProps> = ({
             value={slot}
             onChange={setSlot}
             disabled={saving}
-            recursoIdsPermitidos={
-              tipoActividad === 'ESTUDIO' && tipoEstudioId
-                ? salaIdsCatalogo
-                : null
-            }
+            recursoIdsPermitidos={estudioTipificado ? salaIdsCatalogo : null}
             tipoEstudioId={
               tipoActividad === 'ESTUDIO' && tipoEstudioId ? tipoEstudioId : null
             }
