@@ -43,7 +43,11 @@ Regla del asistente:
 
 ### Deploy por pasos
 
-`bash scripts/deploy_prod_pasos.sh <paso>` se corre desde la PC local, un paso por vez y con el OK correspondiente: `estado`, `preparar` (backup, imágenes para volver atrás, pull y build backend), `migrar`, `build-web`, `avance` y `activar`. `volver` reactiva las imágenes anteriores sin tocar la base. El código está dentro de las imágenes: hay que construir el backend antes de migrar.
+`bash scripts/deploy_prod_pasos.sh <paso>` se corre desde la PC local, un paso por vez y con el OK correspondiente: `estado`, `preparar` (backup, imágenes para volver atrás, pull y build backend), `migrar`, `build-web` y `activar`. `volver` reactiva las imágenes anteriores sin tocar la base. El código está dentro de las imágenes: hay que construir el backend antes de migrar.
+
+- **La web se arma en la PC local, no en el servidor.** `build-web` necesita Docker en la PC; copia la imagen terminada y corta la copia si la clínica deja de responder. El 24/12/2026 el armado en el servidor agotó la memoria y dejó el sistema sin responder.
+- **`docker-compose.mobile.server.yml` va siempre** junto a `docker-compose.server.yml` al recrear el backend: apaga `DEBUG` y define la institución. Sin él, `DEBUG` queda encendido; con `DEBUG` apagado y sin institución, la app móvil deja de funcionar.
+- Cada imagen lleva la etiqueta `synesis.commit`. El script no migra ni activa si no coincide con el código del servidor, y `activar` revisa la configuración antes de cortar el servicio.
 
 ## Aislamiento: no mezclar con la otra app
 
