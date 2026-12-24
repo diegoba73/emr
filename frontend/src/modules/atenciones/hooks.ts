@@ -19,6 +19,7 @@ export interface AtencionFilters {
   end_date?: string;
   search?: string;
   paciente?: number;
+  page_size?: number;
 }
 
 const buildParams = (filters: AtencionFilters | undefined) => {
@@ -33,6 +34,7 @@ const buildParams = (filters: AtencionFilters | undefined) => {
   if (filters.start_date) params.fecha_admision__gte = filters.start_date;
   if (filters.end_date) params.fecha_admision__lte = filters.end_date;
   if (filters.search) params.search = filters.search;
+  if (filters.page_size) params.page_size = filters.page_size;
   return params;
 };
 
