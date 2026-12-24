@@ -87,6 +87,35 @@ def test_consultas_paciente_solo_finalizadas_sin_notas(movil_ctx):
     assert row['tipo_intervencion'] == 'CONSULTA'
 
 
+def test_consultas_muestra_fecha_de_atencion_no_de_cierre(movil_ctx):
+    """Una guardia vieja cerrada hoy conserva su fecha y no pasa adelante de una más nueva."""
+    ahora = timezone.now()
+    ids = []
+    for dias_admision, dias_cierre in ((60, 0), (5, 5)):
+        atencion = Atencion.objects.create(
+            paciente=movil_ctx['p'],
+            medico_principal=movil_ctx['m'],
+            tipo_atencion=Recurso.TipoRecurso.CONSULTORIO,
+            tipo_intervencion=Atencion.TipoIntervencion.CONSULTA,
+            contexto_atencion=Atencion.ContextoAtencion.GUARDIA,
+            estado_clinico=Atencion.EstadoClinico.ABIERTA,
+        )
+        # fecha_admision es auto_now_add: solo se puede fijar con update.
+        Atencion.objects.filter(pk=atencion.pk).update(
+            estado_clinico=Atencion.EstadoClinico.FINALIZADA,
+            fecha_admision=ahora - timedelta(days=dias_admision),
+            fecha_cierre=ahora - timedelta(days=dias_cierre),
+        )
+        ids.append(atencion.pk)
+    vieja, nueva = ids
+
+    r = movil_ctx['c'].get('/api/movil/consultas/')
+
+    assert r.status_code == 200, r.data
+    assert [row['id'] for row in r.data['results']] == [nueva, vieja]
+    assert r.data['results'][1]['fecha'] == (ahora - timedelta(days=60)).isoformat()
+
+
 def test_consultas_medico_403(movil_ctx):
     c = _login_medico(movil_ctx)
     assert c.get('/api/movil/consultas/').status_code == 403
