@@ -29,7 +29,7 @@ Cada uno se autoriza por separado.
 | 2 | `estado`: ver qué versión está publicada | 1 min | no |
 | 3 | `preparar`: backup de la base y armado del backend | unos 2 min | no |
 | 4 | `migrar` | 1 a 2 min | no |
-| 5 | `build-web` | 30 a 90 min | no, el sistema sigue en uso |
+| 5 | `build-web` (se arma en la PC local) | 5 a 15 min | no |
 | 6 | `activar` | alrededor de 1 min | **sí** |
 
 Los pasos 2 a 6 son `bash scripts/deploy_prod_pasos.sh <paso>`. Para volver atrás está `volver` (versión anterior; la base no se toca).
