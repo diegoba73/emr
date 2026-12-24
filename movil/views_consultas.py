@@ -44,7 +44,7 @@ class ConsultasMovil(APIView):
                 estado_clinico=Atencion.EstadoClinico.FINALIZADA,
             )
             .select_related('medico_principal')
-            .order_by('-fecha_cierre', '-fecha_admision', '-id')[:100]
+            .order_by('-fecha_admision', '-id')[:100]
         )
         results = []
         for a in qs:
@@ -55,7 +55,8 @@ class ConsultasMovil(APIView):
                     getattr(medico, 'nombre_completo', None)
                     or f'{medico.apellido or ""}, {medico.nombre or ""}'.strip(', ')
                 )
-            fecha = a.fecha_cierre or a.fecha_admision
+            # Fecha de la atención, no del cierre: una guardia puede cerrarse días después.
+            fecha = a.fecha_admision
             results.append(
                 {
                     'id': a.pk,
