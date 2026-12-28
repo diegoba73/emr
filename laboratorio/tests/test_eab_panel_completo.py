@@ -9,6 +9,7 @@ from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 
+from laboratorio.hemograma_resultados import asegurar_resultados_paneles_derivados
 from laboratorio.models import PanelExamen, SolicitudExamen, TipoExamen
 from laboratorio.orden_grupos_informe import construir_grupos_informe
 from laboratorio.serializers import SolicitudExamenSerializer
@@ -106,6 +107,21 @@ def test_sueltos_sin_gas_no_se_titulan_eab(pedir):
     """Glucemia + hematocrito + láctico sueltos no son un EAB de quirófano."""
     grupos = _grupos(pedir(examenes=["GLU", "HTO", "LACT"]))
     assert not [g for g in grupos if g.startswith("PAN_EAB")]
+
+
+@pytest.mark.parametrize("codigo_panel", ["PAN_EAB_ART", "PAN_EAB_VEN"])
+def test_determinacion_sacada_a_mano_del_panel_no_vuelve(pedir, codigo_panel):
+    """El laboratorio edita el panel en el catálogo: no hace falta tocar código."""
+    PanelExamen.objects.get(codigo=codigo_panel).tipos_examen.remove(
+        TipoExamen.objects.get(codigo="LACT")
+    )
+    sol = pedir(codigo_panel)
+    asegurar_resultados_paneles_derivados(sol)
+    codigos = set(sol.resultados.values_list("tipo_examen__codigo", flat=True))
+    assert "LACT" not in codigos
+    assert EXTRAS - {"LACT"} <= codigos
+    assert list(_grupos(sol)) == [codigo_panel]
+    assert [t.tipo_contenedor_codigo for t in resolver_tubos_para_solicitud(sol)] == ["HEPARINA"]
 
 
 def test_migracion_agrega_y_revierte_sin_tocar_lo_demas(pedir):

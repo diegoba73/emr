@@ -42,9 +42,20 @@ _PANELES_ASEGURAR = frozenset(
     }
 )
 
+# Se completan con lo que tenga hoy el panel en el catálogo editable, no con la
+# lista del código: si el laboratorio saca una determinación, no se repone.
+_PANELES_SEGUN_CATALOGO_EDITABLE = frozenset({"PAN_EAB_ART", "PAN_EAB_VEN"})
+
 
 def _asegurar_codigos_panel(solicitud: SolicitudExamen, panel_codigo: str) -> int:
-    codigos_panel = list(PANEL_COMPONENTES_BY_CODIGO.get(panel_codigo) or [])
+    if panel_codigo in _PANELES_SEGUN_CATALOGO_EDITABLE:
+        codigos_panel = list(
+            TipoExamen.objects.filter(paneles__codigo=panel_codigo)
+            .order_by("id")
+            .values_list("codigo", flat=True)
+        )
+    else:
+        codigos_panel = list(PANEL_COMPONENTES_BY_CODIGO.get(panel_codigo) or [])
     if not codigos_panel:
         return 0
 
