@@ -314,19 +314,19 @@ LEGACY_EXAMEN_A_PANEL: dict[str, str] = {
     "PTOG": "PAN_CTOG",
 }
 
-# Componentes EAB (jeringas art/ven). FIO2 es compartido entre ambos paneles.
+# Determinaciones que el equipo de gases informa junto con el gas (misma jeringa).
+COMPONENTES_EAB_EXTRA: list[str] = ["NA", "K", "CL", "CA_ION", "LACT"]
+# Componentes EAB (jeringas art/ven). FIO2 y los extras son compartidos entre ambos.
 COMPONENTES_EAB_ART: list[str] = [
     "FIO2", "PH_ART", "PO2_ART", "PCO2_ART", "SAT_O2_ART", "HCO3_ART", "BE_ART",
+    *COMPONENTES_EAB_EXTRA,
 ]
 COMPONENTES_EAB_VEN: list[str] = [
     "FIO2", "PH_VEN", "PO2_VEN", "PCO2_VEN", "SAT_O2_VEN", "HCO3_VEN", "BE_VEN",
+    *COMPONENTES_EAB_EXTRA,
 ]
-# EAB quirófano: gas + iono (Na/K/Cl) + Ca iónico + lactato + HTO + glucosa.
-# El EAB estándar (PAN_EAB_ART/VEN) solo tiene el gas; iono/lactato/CA_ION
-# se agregan por reglas de pedido (UI + acompañamiento), no como componentes.
-COMPONENTES_EAB_QUIROFANO_EXTRA: list[str] = [
-    "NA", "K", "CL", "CA_ION", "LACT", "HTO", "GLU",
-]
+# EAB quirófano: lo mismo que el estándar + HTO + glucosa.
+COMPONENTES_EAB_QUIROFANO_EXTRA: list[str] = ["HTO", "GLU"]
 COMPONENTES_EAB_Q_ART: list[str] = list(COMPONENTES_EAB_ART) + list(
     COMPONENTES_EAB_QUIROFANO_EXTRA
 )

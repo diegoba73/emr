@@ -57,7 +57,7 @@ EXAMENES_GUARDIA_PERMITIDOS = frozenset(
         "UREA",
         "CREATI",
         "CA_ION",
-        # Acompañamiento automático del EAB estándar (pedido de gases).
+        # Componente del EAB; también pedible suelto.
         "LACT",
         "TROP_US",
         "TROP_I",

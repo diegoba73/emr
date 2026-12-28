@@ -192,9 +192,11 @@ class TestSeedCatalogoSolicitudPapel:
         pan_ven = PanelExamen.objects.get(codigo="PAN_EAB_VEN")
         assert [te.codigo for te in ordenar_queryset_panel(pan_art)] == [
             "FIO2", "PH_ART", "PO2_ART", "PCO2_ART", "SAT_O2_ART", "HCO3_ART", "BE_ART",
+            "NA", "K", "CL", "CA_ION", "LACT",
         ]
         assert [te.codigo for te in ordenar_queryset_panel(pan_ven)] == [
             "FIO2", "PH_VEN", "PO2_VEN", "PCO2_VEN", "SAT_O2_VEN", "HCO3_VEN", "BE_VEN",
+            "NA", "K", "CL", "CA_ION", "LACT",
         ]
         pan_q = PanelExamen.objects.get(codigo="PAN_EAB_Q_ART")
         assert [te.codigo for te in ordenar_queryset_panel(pan_q)] == [

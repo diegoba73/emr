@@ -5,8 +5,6 @@ import pytest
 from django.core.management import call_command
 
 from laboratorio.acompanamiento_pedido import (
-    EXAMENES_ACOMPANAN_EAB,
-    codigos_acompanamiento_pedido,
     paneles_acompanamiento_pedido,
 )
 from laboratorio.hemograma_resultados import asegurar_resultados_paneles_derivados
@@ -16,72 +14,15 @@ from pacientes.models import Paciente
 from usuarios.models import User
 
 
-def test_coag_sin_hemo_pide_panel_hemo():
+def test_coag_agrega_hemograma():
     assert paneles_acompanamiento_pedido(codigos_panel={"PAN_COAG"}) == ["PAN_HEMO"]
-    assert (
-        codigos_acompanamiento_pedido(
-            codigos_examen=set(),
-            codigos_panel={"PAN_COAG"},
-        )
-        == []
-    )
+    assert paneles_acompanamiento_pedido(codigos_panel={"PAN_COAG", "PAN_HEMO"}) == []
 
 
-def test_coag_con_hemo_no_pide_panel():
-    assert (
-        paneles_acompanamiento_pedido(codigos_panel={"PAN_COAG", "PAN_HEMO"})
-        == []
-    )
-
-
-def test_eab_estandar_pide_iono_ca_lact():
-    assert codigos_acompanamiento_pedido(
-        codigos_examen=set(),
-        codigos_panel={"PAN_EAB_ART"},
-    ) == list(EXAMENES_ACOMPANAN_EAB)
-    assert codigos_acompanamiento_pedido(
-        codigos_examen=set(),
-        codigos_panel={"PAN_EAB_VEN"},
-    ) == list(EXAMENES_ACOMPANAN_EAB)
-    assert "HTO" not in EXAMENES_ACOMPANAN_EAB
-    assert "GLU" not in EXAMENES_ACOMPANAN_EAB
-
-
-def test_eab_con_paquete_ya_presente():
-    assert (
-        codigos_acompanamiento_pedido(
-            codigos_examen=set(EXAMENES_ACOMPANAN_EAB),
-            codigos_panel={"PAN_EAB_VEN"},
-        )
-        == []
-    )
-
-
-def test_eab_quirofano_no_pide_acompanamiento():
-    assert (
-        codigos_acompanamiento_pedido(
-            codigos_examen=set(),
-            codigos_panel={"PAN_EAB_Q_ART"},
-        )
-        == []
-    )
-    assert (
-        codigos_acompanamiento_pedido(
-            codigos_examen=set(),
-            codigos_panel={"PAN_EAB_ART", "PAN_EAB_Q_ART"},
-        )
-        == []
-    )
-
-
-def test_eab_y_coag_pide_hemo_y_paquete_eab():
-    assert paneles_acompanamiento_pedido(
-        codigos_panel={"PAN_COAG", "PAN_EAB_ART"}
-    ) == ["PAN_HEMO"]
-    assert codigos_acompanamiento_pedido(
-        codigos_examen=set(),
-        codigos_panel={"PAN_COAG", "PAN_EAB_ART"},
-    ) == list(EXAMENES_ACOMPANAN_EAB)
+def test_eab_no_agrega_paneles():
+    """El gas trae iono/Ca iónico/lactato como componentes: no arrastra otro panel."""
+    for codigo in ("PAN_EAB_ART", "PAN_EAB_VEN", "PAN_EAB_Q_ART", "PAN_EAB_Q_VEN"):
+        assert paneles_acompanamiento_pedido(codigos_panel={codigo}) == []
 
 
 @pytest.mark.django_db
@@ -169,7 +110,7 @@ def test_agregar_eab_estandar_trae_iono_ca_lact_sin_hto(db):
     assert {"NA", "K", "CL", "CA_ION", "LACT"} <= codigos
     assert "HTO" not in codigos
     assert "GLU" not in codigos
-    assert sol.paneles.filter(codigo="PAN_EAB_ART").exists()
+    assert list(sol.paneles.values_list("codigo", flat=True)) == ["PAN_EAB_ART"]
 
 
 @pytest.mark.django_db
@@ -205,7 +146,8 @@ def test_asegurar_agrega_paquete_eab_a_orden_abierta(db):
     )
     eab = PanelExamen.objects.get(codigo="PAN_EAB_ART")
     sol.paneles.add(eab)
-    for te in eab.tipos_examen.all():
+    # Orden previa al cambio de catálogo: solo tiene el gas.
+    for te in eab.tipos_examen.exclude(codigo__in=["NA", "K", "CL", "CA_ION", "LACT"]):
         ResultadoExamen.objects.create(solicitud=sol, tipo_examen=te)
         sol.tipos_examen.add(te)
     assert not sol.resultados.filter(tipo_examen__codigo="LACT").exists()

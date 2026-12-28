@@ -37,6 +37,8 @@ _PANELES_ASEGURAR = frozenset(
         "PAN_UREA_U24",
         "PAN_CREA_U24",
         "PAN_ENA",
+        "PAN_EAB_ART",
+        "PAN_EAB_VEN",
     }
 )
 
@@ -182,12 +184,8 @@ def _asegurar_legacy_ena(solicitud: SolicitudExamen) -> int:
 
 
 def _asegurar_acompanamientos_pedido(solicitud: SolicitudExamen) -> int:
-    """Asegura acompañamientos (p. ej. hemograma con coag, iono/LACT/CA_ION con EAB)."""
-    from laboratorio.acompanamiento_pedido import (
-        codigos_acompanamiento_pedido,
-        paneles_acompanamiento_pedido,
-    )
-    from laboratorio.examen_orina_micro import valor_inicial_resultado
+    """Asegura acompañamientos (p. ej. hemograma con coag)."""
+    from laboratorio.acompanamiento_pedido import paneles_acompanamiento_pedido
     from laboratorio.models import PanelExamen
 
     try:
@@ -206,37 +204,7 @@ def _asegurar_acompanamientos_pedido(solicitud: SolicitudExamen) -> int:
         if not solicitud.paneles.filter(pk=panel.pk).exists():
             solicitud.paneles.add(panel)
         creados += _asegurar_codigos_panel(solicitud, pan_code)
-        panel_codigos.add(pan_code)
 
-    existentes = {
-        (getattr(te, "codigo", None) or "").strip().upper()
-        for te in TipoExamen.objects.filter(
-            id__in=solicitud.resultados.values_list("tipo_examen_id", flat=True)
-        )
-    }
-    faltan = codigos_acompanamiento_pedido(
-        codigos_examen=existentes, codigos_panel=panel_codigos
-    )
-    if not faltan:
-        return creados
-
-    tipos = {
-        te.codigo: te
-        for te in TipoExamen.objects.filter(codigo__in=faltan, activo=True)
-    }
-    for codigo in faltan:
-        te = tipos.get(codigo)
-        if te is None:
-            continue
-        _, was_created = ResultadoExamen.objects.get_or_create(
-            solicitud=solicitud,
-            tipo_examen=te,
-            defaults={"valor_obtenido": valor_inicial_resultado(te)},
-        )
-        if was_created:
-            creados += 1
-            if not solicitud.tipos_examen.filter(pk=te.pk).exists():
-                solicitud.tipos_examen.add(te)
     return creados
 
 

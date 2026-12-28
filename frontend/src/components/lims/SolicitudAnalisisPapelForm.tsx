@@ -25,16 +25,13 @@ import {
   CARTUCHO_CARDIACO_CODIGOS,
   CAIE_INCLUYE_CODIGOS,
   COAG_INCLUYE_CODIGOS,
-  EAB_INCLUYE_CODIGOS,
   EAB_QUIROFANO_INCLUYE_CODIGOS,
-  EAB_QUIROFANO_SOLO_CODIGOS,
   EXAMENES_CUBIERTOS_POR_PANEL,
   PANEL_COAGULOGRAMA,
   PANEL_HEMOGRAMA,
   RAC_INCLUYE_CODIGOS,
   RAR_INCLUYE_CODIGOS,
   esCodigoCartuchoCardiaco,
-  esPanelEab,
   esPanelEabQuirofano,
 } from '../../modules/laboratorio/solicitudAnalisisSelectionRules';
 
@@ -360,9 +357,10 @@ export function useSolicitudAnalisisSelection(
   const [selectedExamenesIds, setSelectedExamenesIds] = React.useState<Set<number>>(
     () => new Set()
   );
-  // Glucosa / hematocrito que agregó un panel de quirófano (no el usuario a mano):
-  // se quitan al destildar el último panel de quirófano.
+  // Lo que agregó un panel de quirófano (no el usuario a mano): se quita al
+  // destildar el último panel de quirófano.
   const autoQuirofanoRef = React.useRef<Set<number>>(new Set());
+  const autoQuirofanoPanelesRef = React.useRef<Set<number>>(new Set());
 
   const examIdByCodigo = React.useMemo(() => {
     const m = new Map<string, number>();
@@ -404,21 +402,32 @@ export function useSolicitudAnalisisSelection(
     (id: number) => {
       const codigo = panelCodigoById.get(id);
       const selecting = !selectedPanelesIds.has(id);
+      // Tocado a mano: deja de ser "agregado por quirófano".
+      autoQuirofanoPanelesRef.current.delete(id);
+      const panelesQuirofano = esPanelEabQuirofano(codigo)
+        ? EAB_QUIROFANO_INCLUYE_CODIGOS.paneles
+            .map((c) => panelIdByCodigo.get(c))
+            .filter((x): x is number => x != null)
+        : [];
+      const quedaOtroQuirofano = Array.from(selectedPanelesIds).some(
+        (pid) => pid !== id && esPanelEabQuirofano(panelCodigoById.get(pid))
+      );
+      const quitarPaneles = new Set<number>();
+      if (selecting) {
+        panelesQuirofano.forEach((panId) => {
+          if (!selectedPanelesIds.has(panId)) autoQuirofanoPanelesRef.current.add(panId);
+        });
+      } else if (esPanelEabQuirofano(codigo) && !quedaOtroQuirofano) {
+        autoQuirofanoPanelesRef.current.forEach((panId) => quitarPaneles.add(panId));
+        autoQuirofanoPanelesRef.current = new Set();
+      }
       setSelectedPanelesIds((prev) => {
         const next = new Set(prev);
         if (selecting) {
           next.add(id);
-          // EAB estándar → ionograma. Quirófano → ionograma (misma base).
-          if (esPanelEab(codigo) || esPanelEabQuirofano(codigo)) {
-            const panelesExtra = esPanelEabQuirofano(codigo)
-              ? EAB_QUIROFANO_INCLUYE_CODIGOS.paneles
-              : EAB_INCLUYE_CODIGOS.paneles;
-            for (const panCodigo of panelesExtra) {
-              const panId = panelIdByCodigo.get(panCodigo);
-              if (panId != null) next.add(panId);
-            }
-          }
-          // Coagulograma → hemograma (misma mecánica que EAB → ionograma).
+          // Quirófano → ionograma. El EAB estándar ya lo trae en el panel.
+          panelesQuirofano.forEach((panId) => next.add(panId));
+          // Coagulograma → hemograma.
           if ((codigo || '').toUpperCase() === PANEL_COAGULOGRAMA) {
             for (const panCodigo of COAG_INCLUYE_CODIGOS.paneles) {
               const panId = panelIdByCodigo.get(panCodigo);
@@ -427,24 +436,22 @@ export function useSolicitudAnalisisSelection(
           }
         } else {
           next.delete(id);
+          quitarPaneles.forEach((panId) => next.delete(panId));
         }
         return next;
       });
       if (selecting && esPanelEabQuirofano(codigo)) {
         // Quirófano: lactato + CA_ION + glucosa + hematocrito.
         setSelectedExamenesIds((prev) => {
-          for (const c of EAB_QUIROFANO_SOLO_CODIGOS) {
+          for (const c of EAB_QUIROFANO_INCLUYE_CODIGOS.examenes) {
             const exId = examIdByCodigo.get(c);
             if (exId != null && !prev.has(exId)) autoQuirofanoRef.current.add(exId);
           }
           return addExamenesByCodigo(prev, EAB_QUIROFANO_INCLUYE_CODIGOS.examenes);
         });
       } else if (!selecting && esPanelEabQuirofano(codigo)) {
-        // Destildar quirófano: si no queda otro panel de quirófano, sacar solo
-        // glucosa/hematocrito que agregó la regla. Iono, lactato y Ca iónico quedan.
-        const quedaOtroQuirofano = Array.from(selectedPanelesIds).some(
-          (pid) => pid !== id && esPanelEabQuirofano(panelCodigoById.get(pid))
-        );
+        // Destildar quirófano: si no queda otro panel de quirófano, sacar lo que
+        // agregó la regla.
         if (!quedaOtroQuirofano && autoQuirofanoRef.current.size) {
           const quitar = new Set(autoQuirofanoRef.current);
           autoQuirofanoRef.current = new Set();
@@ -454,11 +461,6 @@ export function useSolicitudAnalisisSelection(
             return next;
           });
         }
-      } else if (selecting && esPanelEab(codigo)) {
-        // Estándar: lactato + CA_ION (iono ya se agregó como panel arriba).
-        setSelectedExamenesIds((prev) =>
-          addExamenesByCodigo(prev, EAB_INCLUYE_CODIGOS.examenes)
-        );
       }
       if (
         selecting &&
@@ -521,6 +523,7 @@ export function useSolicitudAnalisisSelection(
 
   const resetSelection = React.useCallback(() => {
     autoQuirofanoRef.current = new Set();
+    autoQuirofanoPanelesRef.current = new Set();
     setSelectedPanelesIds(new Set());
     setSelectedExamenesIds(new Set());
   }, []);
@@ -528,6 +531,7 @@ export function useSolicitudAnalisisSelection(
   /** Quita paneles/exámenes por id sin toggles encadenados (evita estado stale). */
   const deselectMany = React.useCallback((panelIds: number[], examenIds: number[]) => {
     if (panelIds.length) {
+      panelIds.forEach((id) => autoQuirofanoPanelesRef.current.delete(id));
       setSelectedPanelesIds((prev) => {
         const next = new Set(prev);
         panelIds.forEach((id) => next.delete(id));
