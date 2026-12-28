@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from django.db.models import Q
 from django.utils import timezone
 from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
@@ -37,6 +38,9 @@ class InformeMicroPdfError(ValueError):
 
 
 ESTADOS_INFORME_FINAL_ENTREGABLE = frozenset({"EMITIDO", "VALIDADO"})
+
+
+ROTULO_ANTIBIOGRAMA_EN_PROCESO = "EN PROCESO (resultados sujetos a cambios)"
 
 
 def nombre_archivo_pdf_micro(estudio_id: int) -> str:
@@ -482,37 +486,41 @@ def _construir_story_micro(
                     )
                 )
 
-        # Antibiograma solo si hay COMPLETO:
+        # Antibiograma: COMPLETO, o sin completar pero con antibióticos cargados
+        # (rotulado EN PROCESO, para no omitir datos que el médico ya ve en pantalla).
         # - Con ATB → hoja nueva + bloque junto (no partir / no hoja en blanco).
         # - Sin ATB → no forzar 2ª hoja; conclusión/aislados quedan en la 1ª si caben.
-        abs_completos = list(
-            Antibiograma.objects.filter(
-                aislado__estudio_id=estudio.pk,
-                estado="COMPLETO",
+        abs_informables = list(
+            Antibiograma.objects.filter(aislado__estudio_id=estudio.pk)
+            .filter(
+                Q(estado="COMPLETO")
+                | (
+                    Q(estado__in=("PENDIENTE", "EN_PROCESO"), resultados__isnull=False)
+                    & ~Q(aislado__estado="DESCARTADO")
+                )
             )
+            .distinct()
             .select_related("aislado", "aislado__microorganismo")
             .prefetch_related("resultados__antibiotico")
             .order_by("pk")
         )
-        if abs_completos:
-            resultados_por_ab = [list(ab.resultados.all()) for ab in abs_completos]
+        if abs_informables:
+            resultados_por_ab = [list(ab.resultados.all()) for ab in abs_informables]
             n_filas_datos = sum(len(rs) for rs in resultados_por_ab)
             ab_styles = _estilos_antibiograma_una_hoja(n_filas_datos)
             pad = ab_styles["pad"]
 
             bloque_ab: list[Any] = [Paragraph("ANTIBIOGRAMA", ab_styles["panel"])]
-            for ab, resultados in zip(abs_completos, resultados_por_ab):
+            for ab, resultados in zip(abs_informables, resultados_por_ab):
                 aislado = ab.aislado
                 micro = aislado.microorganismo if aislado else None
                 micro_lbl = (
                     f"{micro.codigo} — {micro.nombre}" if micro else f"Aislado #{aislado.pk}"
                 )
-                bloque_ab.append(
-                    Paragraph(
-                        esc(f"Antibiograma #{ab.pk} · {micro_lbl}"),
-                        ab_styles["title"],
-                    )
-                )
+                titulo_ab = f"Antibiograma #{ab.pk} · {micro_lbl}"
+                if ab.estado != "COMPLETO":
+                    titulo_ab += f" · {ROTULO_ANTIBIOGRAMA_EN_PROCESO}"
+                bloque_ab.append(Paragraph(esc(titulo_ab), ab_styles["title"]))
                 if not resultados:
                     bloque_ab.append(
                         Paragraph("Sin resultados cargados.", ab_styles["empty"])

@@ -413,6 +413,7 @@ Extensión de la cadena B3.3:
 - PATCH de informe solo en `BORRADOR`. No hay edición silenciosa de informe validado.
 - Sin DELETE físico de informes.
 - PDF/envío de informe micro: `GET/POST …/microbiologia/estudios/{id}/informe-pdf|enviar-informe/` — FINAL EMITIDO/VALIDADO o PRELIMINAR EMITIDO (banner preliminar). UI: panel Informes + superficies clínicas (360, guardia, internación, consulta).
+- Antibiograma en el PDF micro: sale si está `COMPLETO`, o si está sin completar pero tiene antibióticos cargados (rotulado «EN PROCESO»). No salen los `CANCELADO`, los que no tienen resultados ni los sin completar de aislados `DESCARTADO`.
 
 ---
 
