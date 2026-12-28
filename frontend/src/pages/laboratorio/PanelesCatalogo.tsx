@@ -264,8 +264,7 @@ const PanelesCatalogo: React.FC = () => {
       {rows.length === 0 && !loading && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           No hay paneles. Creá uno o ejecutá{' '}
-          <code>python manage.py reparar_paneles_iaca</code> /{' '}
-          <code>seed_catalogo_solicitud_papel</code>.
+          <code>python manage.py seed_catalogo_solicitud_papel</code>.
         </Alert>
       )}
 

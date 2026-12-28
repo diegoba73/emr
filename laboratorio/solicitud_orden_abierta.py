@@ -490,7 +490,7 @@ def _resolver_tipo_examen_ids(
         )
         from laboratorio.acompanamiento_pedido import expandir_acompanamientos_en_sets
 
-        # Hemograma con coag + EAB (iono/lactato/CA_ION), etc.
+        # Hemograma con coag, etc.
         expandir_acompanamientos_en_sets(tipos=tipos, paneles_ok=paneles_ok)
         if insumos_faltan:
             tipos.update(

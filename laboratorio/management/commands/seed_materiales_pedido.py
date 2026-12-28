@@ -5,11 +5,9 @@ y extensión de catálogos de microbiología.
 Uso:
     python manage.py seed_materiales_pedido
     python manage.py seed_materiales_pedido --dry-run
-    python manage.py seed_materiales_pedido --solo-nuevos
-    python manage.py seed_materiales_pedido --solo-nuevos --dry-run
 
---solo-nuevos: solo crea códigos ausentes; no actualiza ni desactiva existentes
-(recomendado en producción con órdenes vivas).
+Solo crea códigos ausentes: nunca modifica, reactiva ni desactiva los existentes, así
+se respeta lo editado en los catálogos. ``--solo-nuevos`` se acepta por compatibilidad.
 """
 
 from __future__ import annotations
@@ -31,7 +29,7 @@ from laboratorio.tubos_catalogo import CONTENEDORES_TODOS, tubo_codigo_para_exam
 class Command(BaseCommand):
     help = (
         "Carga materiales de pedido (clínico + micro). "
-        "Con --solo-nuevos no muta filas ya existentes."
+        "Solo crea lo que falta; no modifica filas existentes."
     )
 
     def add_arguments(self, parser):
@@ -43,15 +41,11 @@ class Command(BaseCommand):
         parser.add_argument(
             "--solo-nuevos",
             action="store_true",
-            help=(
-                "Solo crea códigos que faltan. No actualiza nombre/tubo/"
-                "requiere_muestra ni desactiva catálogo micro existente."
-            ),
+            help="Sin efecto: es el único comportamiento. Se acepta por compatibilidad.",
         )
 
     def handle(self, *args, **options):
         dry_run = options["dry_run"]
-        solo_nuevos = options["solo_nuevos"]
         self.stats = {
             "contenedores_creados": 0,
             "contenedores_omitidos": 0,
@@ -65,33 +59,19 @@ class Command(BaseCommand):
 
         if dry_run:
             self.stdout.write(self.style.WARNING("Modo dry-run: no se guardarán cambios."))
-        if solo_nuevos:
-            self.stdout.write(
-                self.style.WARNING(
-                    "Modo --solo-nuevos: no se actualizan ni desactivan existentes."
-                )
-            )
-
         with transaction.atomic():
-            self._ensure_contenedores(dry_run=dry_run, solo_nuevos=solo_nuevos)
-            muestras = self._ensure_muestras(dry_run=dry_run, solo_nuevos=solo_nuevos)
-            examenes_map = self._ensure_examenes(
-                muestras, dry_run=dry_run, solo_nuevos=solo_nuevos
-            )
-            self._ensure_paneles(
-                examenes_map, dry_run=dry_run, solo_nuevos=solo_nuevos
-            )
+            self._ensure_contenedores(dry_run=dry_run)
+            muestras = self._ensure_muestras(dry_run=dry_run)
+            examenes_map = self._ensure_examenes(muestras, dry_run=dry_run)
+            self._ensure_paneles(examenes_map, dry_run=dry_run)
             if not dry_run:
                 stats = seed_catalogos_microbiologia(
-                    update_existing=not solo_nuevos,
-                    deactivate_missing=not solo_nuevos,
+                    update_existing=False,
+                    deactivate_missing=False,
                 )
                 self.stdout.write(
-                    f"  Micro: cultivos +{stats['cultivos_creados']}/"
-                    f"~{stats['cultivos_actualizados']}"
-                    f"/-{stats.get('cultivos_desactivados', 0)}, "
-                    f"muestras +{stats['muestras_creadas']}/"
-                    f"~{stats['muestras_actualizadas']}"
+                    f"  Micro: cultivos +{stats['cultivos_creados']}, "
+                    f"muestras +{stats['muestras_creadas']}"
                 )
             if dry_run:
                 transaction.set_rollback(True)
@@ -109,7 +89,7 @@ class Command(BaseCommand):
         )
         self.stdout.write(self.style.SUCCESS("Materiales de pedido cargados correctamente."))
 
-    def _ensure_contenedores(self, *, dry_run: bool, solo_nuevos: bool) -> None:
+    def _ensure_contenedores(self, *, dry_run: bool) -> None:
         for codigo, nombre, color, aditivo in CONTENEDORES_TODOS:
             defaults = {
                 "nombre": nombre,
@@ -120,11 +100,6 @@ class Command(BaseCommand):
             existing = TipoContenedor.objects.filter(codigo=codigo).first()
             if existing is not None:
                 self.stats["contenedores_omitidos"] += 1
-                if not solo_nuevos and not dry_run:
-                    for k, v in defaults.items():
-                        setattr(existing, k, v)
-                    existing.save()
-                    self.stdout.write(f"  Contenedor {codigo}: actualizado")
                 continue
 
             self.stats["contenedores_creados"] += 1
@@ -132,20 +107,13 @@ class Command(BaseCommand):
             if not dry_run:
                 TipoContenedor.objects.create(codigo=codigo, **defaults)
 
-    def _ensure_muestras(
-        self, *, dry_run: bool, solo_nuevos: bool
-    ) -> dict[str, TipoMuestra]:
+    def _ensure_muestras(self, *, dry_run: bool) -> dict[str, TipoMuestra]:
         out: dict[str, TipoMuestra] = {}
         for codigo, data in todas_muestras_clinicas().items():
             defaults = {**data, "activo": True}
             existing = TipoMuestra.objects.filter(codigo=codigo).first()
             if existing is not None:
                 self.stats["muestras_omitidas"] += 1
-                if not solo_nuevos and not dry_run:
-                    for k, v in defaults.items():
-                        setattr(existing, k, v)
-                    existing.save()
-                    self.stdout.write(f"  Muestra {codigo}: actualizado")
                 out[codigo] = existing
                 continue
 
@@ -183,7 +151,6 @@ class Command(BaseCommand):
         muestras: dict[str, TipoMuestra],
         *,
         dry_run: bool,
-        solo_nuevos: bool,
     ) -> dict[str, TipoExamen]:
         out: dict[str, TipoExamen] = {}
         contenedores = {
@@ -195,20 +162,6 @@ class Command(BaseCommand):
             if existing is not None:
                 self.stats["examenes_omitidos"] += 1
                 out[codigo] = existing
-                if not solo_nuevos and not dry_run:
-                    muestra = self._resolve_muestra(muestras, item.muestra, dry_run)
-                    tubo_codigo = tubo_codigo_para_examen(codigo, item.muestra)
-                    tubo = contenedores.get(tubo_codigo) if tubo_codigo else None
-                    existing.nombre = item.nombre
-                    existing.tipo_muestra_requerida = muestra
-                    existing.tipo_resultado = item.tipo_resultado
-                    existing.abreviatura = item.abreviatura or ""
-                    existing.unidad_default = item.unidad_default or ""
-                    existing.activo = True
-                    existing.tipo_contenedor = tubo
-                    existing.requiere_muestra = True
-                    existing.save()
-                    self.stdout.write(f"  Examen {codigo}: actualizado")
                 continue
 
             muestra = self._resolve_muestra(muestras, item.muestra, dry_run)
@@ -266,7 +219,6 @@ class Command(BaseCommand):
         examenes_map: dict[str, TipoExamen],
         *,
         dry_run: bool,
-        solo_nuevos: bool,
     ) -> None:
         for panel_def in todos_paneles_materiales():
             componentes = [
@@ -285,18 +237,6 @@ class Command(BaseCommand):
             existing = PanelExamen.objects.filter(codigo=panel_def.codigo).first()
             if existing is not None:
                 self.stats["paneles_omitidos"] += 1
-                if solo_nuevos:
-                    continue
-                if not dry_run:
-                    existing.nombre = panel_def.nombre
-                    existing.activo = True
-                    existing.save()
-                    # Solo en modo full se reemplaza M2M (no en --solo-nuevos).
-                    if componentes:
-                        existing.tipos_examen.set(componentes)
-                    self.stdout.write(
-                        f"  Panel {panel_def.codigo} ({len(componentes)} ítems): actualizado"
-                    )
                 continue
 
             self.stats["paneles_creados"] += 1

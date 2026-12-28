@@ -272,7 +272,7 @@ def _acomp_eab_excluidos_de_tubo(solicitud: SolicitudExamen, examenes) -> frozen
     try:
         paneles = {
             (c or "").strip().upper()
-            for c in solicitud.paneles.values_list("codigo", flat=True)
+            for c in (p.codigo for p in solicitud.paneles.all())
         }
     except Exception:
         paneles = set()
@@ -289,6 +289,27 @@ def _acomp_eab_excluidos_de_tubo(solicitud: SolicitudExamen, examenes) -> frozen
             excluir.add("HTO")
 
     return frozenset(excluir)
+
+
+def examenes_que_definen_material(solicitud: SolicitudExamen, examenes: list) -> list:
+    """
+    Exámenes cuyo material se muestra antes de generar tubos.
+
+    Con gases, lo que sale de la misma jeringa (iono, Ca iónico, lactato, FiO2…)
+    no suma suero, EDTA ni otra heparina. Sin gases, no filtra nada.
+    """
+    if not _orden_tiene_eab(examenes):
+        return examenes
+    omitir = (
+        _acomp_eab_excluidos_de_tubo(solicitud, examenes)
+        | _CODIGOS_HEPARINA_COMPARTEN_EAB
+        | EXAMENES_SIN_CONTENEDOR
+    )
+    return [
+        e
+        for e in examenes
+        if (getattr(e, "codigo", None) or "").strip().upper() not in omitir
+    ]
 
 
 def _remap_heparina_suelta_a_jeringa_eab(

@@ -7,13 +7,49 @@ from __future__ import annotations
 
 from typing import Iterable, Sequence, TypeVar
 
-from laboratorio.catalogo_solicitud_papel import PANELES
+from laboratorio.catalogo_solicitud_papel import (
+    COMPONENTES_EAB_EXTRA,
+    COMPONENTES_EAB_QUIROFANO_EXTRA,
+    PANELES,
+)
 
 T = TypeVar("T")
 
 PANEL_COMPONENTES_BY_CODIGO: dict[str, list[str]] = {
     p["codigo"]: list(p["componentes"]) for p in PANELES
 }
+
+
+# Un único resultado de estos códigos puede pertenecer a varios paneles de la orden
+# (ionograma, gas arterial, gas venoso). Se muestra solo en el primero de esta lista.
+_PRIORIDAD_PANEL_COMPARTIDOS = (
+    "PAN_IONO",
+    "PAN_EAB_ART",
+    "PAN_EAB_Q_ART",
+    "PAN_EAB_VEN",
+    "PAN_EAB_Q_VEN",
+)
+_CODIGOS_COMPARTIDOS_EAB = frozenset(
+    {*COMPONENTES_EAB_EXTRA, *COMPONENTES_EAB_QUIROFANO_EXTRA}
+)
+
+
+def componentes_a_mostrar_por_panel(paneles) -> dict[int, list[tuple[int, str]]]:
+    """``panel.pk`` → pares (id, código) a mostrar, sin repetir los compartidos del EAB."""
+    pares = {
+        p.pk: [(te.id, (te.codigo or "").strip().upper()) for te in p.tipos_examen.all()]
+        for p in paneles
+    }
+    por_codigo = {(p.codigo or "").strip().upper(): p.pk for p in paneles}
+    ya_mostrados: set[str] = set()
+    for codigo_panel in _PRIORIDAD_PANEL_COMPARTIDOS:
+        pk = por_codigo.get(codigo_panel)
+        if pk is None:
+            continue
+        compartidos = {c for _, c in pares[pk]} & _CODIGOS_COMPARTIDOS_EAB
+        pares[pk] = [(i, c) for i, c in pares[pk] if c not in ya_mostrados]
+        ya_mostrados |= compartidos
+    return pares
 
 
 def _rank_map(codigos: Sequence[str]) -> dict[str, int]:

@@ -1,9 +1,7 @@
 import {
   CAIE_INCLUYE_CODIGOS,
   CARTUCHO_CARDIACO_CODIGOS,
-  EAB_INCLUYE_CODIGOS,
   EAB_QUIROFANO_INCLUYE_CODIGOS,
-  EAB_SIN_HEMO_INCLUYE_CODIGOS,
   EXAMENES_CUBIERTOS_POR_PANEL,
   COAG_INCLUYE_CODIGOS,
   COAG_SIN_HEMO_INCLUYE_CODIGOS,
@@ -14,8 +12,6 @@ import {
   RAC_INCLUYE_CODIGOS,
   RAR_INCLUYE_CODIGOS,
   esCodigoCartuchoCardiaco,
-  esPanelEab,
-  esPanelEabDisparaIonoLact,
   esPanelEabQuirofano,
 } from './solicitudAnalisisSelectionRules';
 import { papelCodigosSet, SOLICITUD_ANALISIS_PAPEL_ROWS } from './solicitudAnalisisPapelLayout';
@@ -27,23 +23,12 @@ describe('solicitudAnalisisSelectionRules', () => {
     expect(esCodigoCartuchoCardiaco('GLU')).toBe(false);
   });
 
-  it('incluye prácticas al pedir EAB estándar y quirófano', () => {
-    expect(esPanelEab('PAN_EAB_ART')).toBe(true);
-    expect(esPanelEab('PAN_EAB_Q_ART')).toBe(false);
+  it('solo el EAB de quirófano agrega prácticas', () => {
+    expect(esPanelEabQuirofano('PAN_EAB_ART')).toBe(false);
     expect(esPanelEabQuirofano('PAN_EAB_Q_ART')).toBe(true);
-    expect(esPanelEabDisparaIonoLact('PAN_EAB_ART')).toBe(true);
-    expect(esPanelEabDisparaIonoLact('PAN_EAB_Q_VEN')).toBe(true);
     expect(PANELES_EAB_QUIROFANO.has('PAN_EAB_Q_VEN')).toBe(true);
-    expect(EAB_INCLUYE_CODIGOS.paneles).toEqual(['PAN_IONO']);
-    expect(EAB_INCLUYE_CODIGOS.examenes).toEqual(['LACT', 'CA_ION']);
     expect(EAB_QUIROFANO_INCLUYE_CODIGOS.paneles).toEqual(['PAN_IONO']);
-    expect(EAB_QUIROFANO_INCLUYE_CODIGOS.examenes).toEqual([
-      'LACT',
-      'CA_ION',
-      'GLU',
-      'HTO',
-    ]);
-    expect(EAB_SIN_HEMO_INCLUYE_CODIGOS).toEqual([]);
+    expect(EAB_QUIROFANO_INCLUYE_CODIGOS.examenes).toEqual(['LACT', 'CA_ION', 'GLU', 'HTO']);
   });
 
   it('CAIE suelto incluye CA y PROT_T para Zeisler', () => {

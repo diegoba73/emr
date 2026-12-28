@@ -20,7 +20,7 @@ function setup() {
   return renderHook(() => useSolicitudAnalisisSelection(catalog));
 }
 
-describe('EAB quirófano: destildar saca glucosa y hematocrito', () => {
+describe('EAB quirófano: destildar saca lo que agregó la regla', () => {
   it('tildar quirófano y cambiar a arterial solo deja el EAB estándar', () => {
     const { result } = setup();
     act(() => result.current.togglePanel(2));
@@ -29,9 +29,8 @@ describe('EAB quirófano: destildar saca glucosa y hematocrito', () => {
     act(() => result.current.togglePanel(1));
     act(() => result.current.togglePanel(2));
 
-    expect(Array.from(result.current.selectedPanelesIds).sort()).toEqual([1, 4]);
-    // Lactato y Ca iónico quedan; glucosa y hematocrito no.
-    expect(Array.from(result.current.selectedExamenesIds).sort()).toEqual([10, 11]);
+    expect(Array.from(result.current.selectedPanelesIds)).toEqual([1]);
+    expect(Array.from(result.current.selectedExamenesIds)).toEqual([]);
   });
 
   it('con otro panel de quirófano tildado no saca nada', () => {
@@ -52,11 +51,18 @@ describe('EAB quirófano: destildar saca glucosa y hematocrito', () => {
     expect(result.current.selectedExamenesIds.has(13)).toBe(false);
   });
 
-  it('gas arterial solo nunca agrega glucosa ni hematocrito', () => {
+  it('respeta el ionograma tildado a mano antes del quirófano', () => {
+    const { result } = setup();
+    act(() => result.current.togglePanel(4));
+    act(() => result.current.togglePanel(2));
+    act(() => result.current.togglePanel(2));
+    expect(Array.from(result.current.selectedPanelesIds)).toEqual([4]);
+  });
+
+  it('gas arterial solo no agrega nada más', () => {
     const { result } = setup();
     act(() => result.current.togglePanel(1));
-    expect(result.current.selectedExamenesIds.has(12)).toBe(false);
-    expect(result.current.selectedExamenesIds.has(13)).toBe(false);
-    expect(Array.from(result.current.selectedPanelesIds).sort()).toEqual([1, 4]);
+    expect(Array.from(result.current.selectedExamenesIds)).toEqual([]);
+    expect(Array.from(result.current.selectedPanelesIds)).toEqual([1]);
   });
 });

@@ -6,20 +6,24 @@ from __future__ import annotations
 
 from typing import Any
 
-from laboratorio.panel_componentes_orden import ordenar_ids_por_panel
+from laboratorio.panel_componentes_orden import (
+    componentes_a_mostrar_por_panel,
+    ordenar_ids_por_panel,
+)
 
 
 def paneles_resumen_solicitud(solicitud) -> list[dict[str, Any]]:
-    """Misma forma que SolicitudExamenSerializer.get_paneles_resumen."""
+    """Paneles de la orden con ids de exámenes componentes (agrupación en UI)."""
     out: list[dict[str, Any]] = []
-    for p in solicitud.paneles.all():
-        pares = list(p.tipos_examen.values_list("id", "codigo"))
+    paneles = list(solicitud.paneles.all())
+    a_mostrar = componentes_a_mostrar_por_panel(paneles)
+    for p in paneles:
         out.append(
             {
                 "id": p.id,
                 "codigo": p.codigo,
                 "nombre": p.nombre,
-                "tipos_examen_ids": ordenar_ids_por_panel(p.codigo, pares),
+                "tipos_examen_ids": ordenar_ids_por_panel(p.codigo, a_mostrar[p.pk]),
             }
         )
     return out

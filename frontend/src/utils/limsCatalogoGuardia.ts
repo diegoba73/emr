@@ -19,7 +19,7 @@ export const EXAMENES_GUARDIA_PERMITIDOS = new Set([
   'UREA',
   'CREATI',
   'CA_ION',
-  // Acompañamiento automático del EAB estándar.
+  // Componente del EAB; también pedible suelto.
   'LACT',
   'TROP_US',
   'TROP_I',

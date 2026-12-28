@@ -62,6 +62,17 @@ describe('groupResultadosPorPanel', () => {
     expect(grupos.indexOf(glu!)).toBeLessThan(grupos.indexOf(eab!));
   });
 
+  it('iono, Ca iónico y láctico sueltos no se titulan como EAB quirófano', () => {
+    const resultados = ['NA', 'K', 'CL', 'CA_ION', 'LACT', 'GLU'].map((codigo, i) => ({
+      ...res(i + 1, i + 50),
+      tipo_examen_codigo: codigo,
+      tipo_examen_nombre: codigo,
+    }));
+    const grupos = groupResultadosPorPanel({ tipos_examen: [] }, resultados);
+    expect(grupos.some((g) => (g.codigo || '').startsWith('PAN_EAB'))).toBe(false);
+    expect(grupos.find((g) => g.codigo === 'PAN_IONO')?.resultados).toHaveLength(4);
+  });
+
   it('aplica orden_grupos_informe custom (reorden manual)', () => {
     const resultados = [res(1, 1), res(2, 4), res(3, 99)];
     const grupos = groupResultadosPorPanel(

@@ -19,7 +19,7 @@ from .models_catalog import TipoContenedor
 from pacientes.models import Paciente
 from medicos.models import Medico
 from historias_clinicas.models import Consulta
-from laboratorio.panel_componentes_orden import ordenar_ids_por_panel, ordenar_queryset_panel
+from laboratorio.panel_componentes_orden import ordenar_queryset_panel
 from laboratorio.display_names import format_apellido_nombre, format_medico_display
 from laboratorio.interpretacion_catalogo import (
     normalize_campos_detalle,
@@ -939,18 +939,9 @@ class SolicitudExamenSerializer(serializers.ModelSerializer):
 
     def get_paneles_resumen(self, obj):
         """Paneles de la orden con ids de exámenes componentes (agrupación en UI)."""
-        out = []
-        for p in obj.paneles.all():
-            pares = list(p.tipos_examen.values_list("id", "codigo"))
-            out.append(
-                {
-                    "id": p.id,
-                    "codigo": p.codigo,
-                    "nombre": p.nombre,
-                    "tipos_examen_ids": ordenar_ids_por_panel(p.codigo, pares),
-                }
-            )
-        return out
+        from laboratorio.solicitud_resumen_informe import paneles_resumen_solicitud
+
+        return paneles_resumen_solicitud(obj)
 
     def _procedencia(self, obj):
         cached = getattr(obj, "_cached_procedencia", None)
@@ -1072,13 +1063,15 @@ class SolicitudExamenSerializer(serializers.ModelSerializer):
             _add(getattr(tm, "nombre", None))
 
         if not nombres:
-            for te in obj.tipos_examen.all():
-                tm = getattr(te, "tipo_muestra_requerida", None)
-                _add(getattr(tm, "nombre", None))
+            from laboratorio.tubos_orden import examenes_que_definen_material
+
+            examenes = {te.pk: te for te in obj.tipos_examen.all()}
             for panel in obj.paneles.all():
                 for te in panel.tipos_examen.all():
-                    tm = getattr(te, "tipo_muestra_requerida", None)
-                    _add(getattr(tm, "nombre", None))
+                    examenes.setdefault(te.pk, te)
+            for te in examenes_que_definen_material(obj, list(examenes.values())):
+                tm = getattr(te, "tipo_muestra_requerida", None)
+                _add(getattr(tm, "nombre", None))
 
         return " · ".join(nombres) if nombres else None
 

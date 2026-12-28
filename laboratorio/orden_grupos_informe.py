@@ -22,7 +22,10 @@ from typing import Iterable, TypeVar
 
 from laboratorio.catalogo_solicitud_papel import ORDEN_PRESENTACION_PEDIDO, PANELES
 from laboratorio.materiales_pedido_catalogo import rank_presentacion_codigo_material
-from laboratorio.panel_componentes_orden import ordenar_resultados_por_panel
+from laboratorio.panel_componentes_orden import (
+    componentes_a_mostrar_por_panel,
+    ordenar_resultados_por_panel,
+)
 
 T = TypeVar("T")
 
@@ -181,6 +184,11 @@ def _inferir_perfiles_por_codigo(
         umbral = min(2, len(componentes))
         if len(match) < umbral:
             continue
+        # Sin ningún gas no hay EAB: Na/K/lactato/glucosa/HTO sueltos no lo definen.
+        if codigo.startswith("PAN_EAB_") and not any(
+            _codigo_tipo_examen(r).endswith(("_ART", "_VEN")) for r in match
+        ):
+            continue
         match_ids = {r.id for r in match}
         rows = ordenar_resultados_por_panel(codigo, match)
         grupos.append(
@@ -199,13 +207,14 @@ def _inferir_perfiles_por_codigo(
 def construir_grupos_informe(solicitud, resultados: Iterable) -> list[GrupoInformeSpec]:
     """Agrupa resultados: un bloque por panel/perfil y un bloque por examen suelto."""
     paneles = list(solicitud.paneles.prefetch_related("tipos_examen").all())
+    a_mostrar = componentes_a_mostrar_por_panel(paneles)
     asignados: set[int] = set()
     grupos: list[GrupoInformeSpec] = []
     codigos_panel_usados: set[str] = set()
 
     for panel in paneles:
         codigo_panel = str(panel.codigo or "").strip().upper()
-        ids_panel = {te.id for te in panel.tipos_examen.all()}
+        ids_panel = {tid for tid, _ in a_mostrar[panel.pk]}
         rows = ordenar_resultados_por_panel(
             panel.codigo,
             [r for r in resultados if r.tipo_examen_id in ids_panel],

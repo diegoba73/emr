@@ -23,6 +23,11 @@ from pacientes.models import Paciente
 User = get_user_model()
 
 
+def _sufijo() -> str:
+    """Al azar y sin "2": con "24" la orina común pasaría por orina de 24 hs."""
+    return uuid.uuid4().hex[:6].replace("2", "a")
+
+
 @pytest.mark.django_db
 class TestCantidadTubos(TestCase):
     def test_ceil_div_10(self):
@@ -76,7 +81,7 @@ class TestCantidadTubos(TestCase):
 @pytest.mark.django_db
 class TestResolverTubosOrden(TestCase):
     def setUp(self):
-        self.suf = uuid.uuid4().hex[:6]
+        self.suf = _sufijo()
         self.tm = TipoMuestra.objects.create(codigo=f"SG{self.suf}", nombre="Sangre", activo=True)
         self.edta = TipoContenedor.objects.create(codigo=f"EDTA{self.suf}", nombre="EDTA", activo=True)
         self.cit = TipoContenedor.objects.create(codigo=f"CIT{self.suf}", nombre="Citrato", activo=True)
@@ -1022,7 +1027,7 @@ class TestResolverTubosOrden(TestCase):
 @pytest.mark.django_db
 class TestTomarMuestraAutoTubosAPI(TestCase):
     def setUp(self):
-        self.suf = uuid.uuid4().hex[:6]
+        self.suf = _sufijo()
         self.lab = User.objects.create_user(
             username=f"lab{self.suf}",
             email=f"l{self.suf}@t.com",
