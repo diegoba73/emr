@@ -38,15 +38,6 @@ IACA_PRODUCTO_A_PANEL: dict[str, str] = {
     "EABV": "PAN_EAB_VEN",
 }
 
-# Códigos IACA compuestos extra (perfiles sin panel papel 1:1): solo desactivar como
-# examen "caja negra" si no queremos pedirlos sueltos. Vacío = no tocar.
-IACA_PRODUCTOS_COMPUESTOS_EXTRA: frozenset[str] = frozenset(
-    {
-        "HIERRST",  # Hierro + saturación (tenemos HIERR/SAT separados en panel férrico)
-        "PSALT",  # PSA libre + total
-    }
-)
-
 # Colisiones código IACA vs significado LIMS operativo
 # IACA LEU = Leucina; leucocitos del hemograma = LEUCO
 # IACA CREA = TFG; creatininemia = CREATI

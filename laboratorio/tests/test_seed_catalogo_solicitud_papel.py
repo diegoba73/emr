@@ -25,6 +25,31 @@ class TestSeedCatalogoSolicitudPapel:
         assert TipoExamen.objects.filter(activo=True).count() == n_exam
         assert PanelExamen.objects.filter(activo=True).count() == n_pan
 
+    def test_no_pisa_lo_editado_por_el_laboratorio(self):
+        call_command("seed_catalogo_solicitud_papel")
+        panel = PanelExamen.objects.get(codigo="PAN_EAB_ART")
+        panel.nombre = "Gas arterial propio"
+        panel.save()
+        panel.tipos_examen.remove(TipoExamen.objects.get(codigo="LACT"))
+        PanelExamen.objects.filter(codigo="PAN_ENA").update(activo=False)
+        TipoExamen.objects.filter(codigo="GLU").update(
+            nombre="Glucosa propia", rango_referencia_texto="60 a 99", activo=False
+        )
+        TipoExamen.objects.filter(codigo="UREA").delete()
+
+        call_command("seed_catalogo_solicitud_papel")
+
+        panel.refresh_from_db()
+        assert panel.nombre == "Gas arterial propio"
+        assert not panel.tipos_examen.filter(codigo="LACT").exists()
+        assert not PanelExamen.objects.get(codigo="PAN_ENA").activo
+        glu = TipoExamen.objects.get(codigo="GLU")
+        assert (glu.nombre, glu.rango_referencia_texto, glu.activo) == (
+            "Glucosa propia", "60 a 99", False,
+        )
+        # Lo que falta sí se crea.
+        assert TipoExamen.objects.filter(codigo="UREA", activo=True).exists()
+
     def test_cantidad_examenes_y_paneles(self):
         call_command("seed_catalogo_solicitud_papel")
         assert TipoExamen.objects.filter(codigo__in=[e["codigo"] for e in EXAMENES]).count() == len(

@@ -1,5 +1,9 @@
 """
-Carga idempotente del catálogo LIMS según formulario «Solicitud de análisis» (papel).
+Carga inicial del catálogo LIMS según formulario «Solicitud de análisis» (papel).
+
+Solo crea lo que falta. Nunca modifica muestras, tubos, exámenes ni paneles que ya
+existen: lo editado por el laboratorio en los catálogos se respeta. Para cambiar datos
+de una base en uso, hacer una migración puntual.
 
 Uso:
     python manage.py seed_catalogo_solicitud_papel
@@ -31,7 +35,7 @@ from laboratorio.tubos_catalogo import (
 
 
 class Command(BaseCommand):
-    help = "Carga paneles y exámenes del formulario de solicitud de análisis en papel."
+    help = "Crea los paneles y exámenes faltantes del formulario en papel; no modifica los existentes."
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -46,11 +50,11 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING("Modo dry-run: no se guardarán cambios."))
 
         with transaction.atomic():
-            muestras = self._ensure_muestras(dry_run)
-            self._ensure_contenedores(dry_run)
-            examenes_map = self._ensure_examenes(muestras, dry_run)
+            muestras = self._ensure_muestras()
+            self._ensure_contenedores()
+            examenes_map = self._ensure_examenes(muestras)
             self._deactivate_legacy(examenes_map, dry_run)
-            self._ensure_paneles(examenes_map, dry_run)
+            self._ensure_paneles(examenes_map)
 
             if dry_run:
                 transaction.set_rollback(True)
@@ -58,22 +62,15 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS("Catálogo de solicitud en papel cargado correctamente."))
         self._print_resumen()
 
-    def _ensure_muestras(self, dry_run: bool) -> dict[str, TipoMuestra]:
+    def _ensure_muestras(self) -> dict[str, TipoMuestra]:
         out: dict[str, TipoMuestra] = {}
         for codigo, data in MUESTRAS.items():
-            if dry_run:
-                obj, _ = TipoMuestra.objects.get_or_create(
-                    codigo=codigo,
-                    defaults={**data, "activo": True},
-                )
-            else:
-                obj, created = TipoMuestra.objects.update_or_create(
-                    codigo=codigo,
-                    defaults={**data, "activo": True},
-                )
-                tag = "creado" if created else "actualizado"
-                self.stdout.write(f"  Muestra {codigo}: {tag}")
-            out[codigo] = obj
+            out[codigo], created = TipoMuestra.objects.get_or_create(
+                codigo=codigo,
+                defaults={**data, "activo": True},
+            )
+            if created:
+                self.stdout.write(f"  Muestra {codigo}: creada")
         return out
 
     def _referencia_defaults(self, codigo: str) -> dict:
@@ -96,33 +93,22 @@ class Command(BaseCommand):
         out.update(entrada_defaults_dict(codigo))
         return out
 
-    def _ensure_contenedores(self, dry_run: bool) -> None:
+    def _ensure_contenedores(self) -> None:
         for codigo, nombre, color, aditivo in CONTENEDORES_TODOS:
-            if dry_run:
-                TipoContenedor.objects.get_or_create(
-                    codigo=codigo,
-                    defaults={
-                        "nombre": nombre,
-                        "color": color,
-                        "aditivo": aditivo,
-                        "activo": True,
-                    },
-                )
-            else:
-                obj, created = TipoContenedor.objects.update_or_create(
-                    codigo=codigo,
-                    defaults={
-                        "nombre": nombre,
-                        "color": color,
-                        "aditivo": aditivo,
-                        "activo": True,
-                    },
-                )
-                tag = "creado" if created else "actualizado"
-                self.stdout.write(f"  Contenedor {codigo}: {tag}")
+            _, created = TipoContenedor.objects.get_or_create(
+                codigo=codigo,
+                defaults={
+                    "nombre": nombre,
+                    "color": color,
+                    "aditivo": aditivo,
+                    "activo": True,
+                },
+            )
+            if created:
+                self.stdout.write(f"  Contenedor {codigo}: creado")
 
     def _ensure_examenes(
-        self, muestras: dict[str, TipoMuestra], dry_run: bool
+        self, muestras: dict[str, TipoMuestra]
     ) -> dict[str, TipoExamen]:
         out: dict[str, TipoExamen] = {}
         contenedores = {tc.codigo: tc for tc in TipoContenedor.objects.filter(activo=True)}
@@ -149,30 +135,9 @@ class Command(BaseCommand):
                 "requiere_muestra": not sin_tubo_fisico,
                 **ref,
             }
-            if dry_run:
-                obj, _ = TipoExamen.objects.get_or_create(codigo=codigo, defaults=defaults)
-            else:
-                obj, created = TipoExamen.objects.update_or_create(
-                    codigo=codigo,
-                    defaults=defaults,
-                )
-                if created:
-                    self.stdout.write(f"  Examen {codigo}: creado ({tubo_codigo or 'sin tubo'})")
-                else:
-                    touched = []
-                    want_tc = None if sin_tubo_fisico else (tubo.pk if tubo else None)
-                    if obj.tipo_contenedor_id != want_tc:
-                        obj.tipo_contenedor_id = want_tc
-                        touched.append("tipo_contenedor")
-                    if obj.requiere_muestra != (not sin_tubo_fisico):
-                        obj.requiere_muestra = not sin_tubo_fisico
-                        touched.append("requiere_muestra")
-                    if touched:
-                        obj.save(update_fields=touched)
-                        self.stdout.write(
-                            f"  Examen {codigo}: {', '.join(touched)} → "
-                            f"{'sin tubo' if sin_tubo_fisico else (tubo_codigo or '—')}"
-                        )
+            obj, created = TipoExamen.objects.get_or_create(codigo=codigo, defaults=defaults)
+            if created:
+                self.stdout.write(f"  Examen {codigo}: creado ({tubo_codigo or 'sin tubo'})")
             out[codigo] = obj
         return out
 
@@ -189,30 +154,18 @@ class Command(BaseCommand):
                 self.style.WARNING(f"  Legacy {codigo} desactivado (reemplazado por catálogo nuevo)")
             )
 
-    def _ensure_paneles(
-        self, examenes_map: dict[str, TipoExamen], dry_run: bool
-    ) -> None:
+    def _ensure_paneles(self, examenes_map: dict[str, TipoExamen]) -> None:
         for panel_def in PANELES:
             codigo = panel_def["codigo"]
-            componentes = [
-                examenes_map[c] for c in panel_def["componentes"]
-            ]
-            if dry_run:
-                panel, _ = PanelExamen.objects.get_or_create(
-                    codigo=codigo,
-                    defaults={"nombre": panel_def["nombre"], "activo": True},
-                )
-                panel.tipos_examen.set(componentes)
-            else:
-                panel, created = PanelExamen.objects.update_or_create(
-                    codigo=codigo,
-                    defaults={"nombre": panel_def["nombre"], "activo": True},
-                )
-                panel.tipos_examen.set(componentes)
-                tag = "creado" if created else "actualizado"
-                self.stdout.write(
-                    f"  Panel {codigo} ({len(componentes)} ítems): {tag}"
-                )
+            panel, created = PanelExamen.objects.get_or_create(
+                codigo=codigo,
+                defaults={"nombre": panel_def["nombre"], "activo": True},
+            )
+            if not created:
+                continue
+            componentes = [examenes_map[c] for c in panel_def["componentes"]]
+            panel.tipos_examen.set(componentes)
+            self.stdout.write(f"  Panel {codigo} ({len(componentes)} ítems): creado")
 
     def _print_resumen(self) -> None:
         panel_codes = {p["codigo"] for p in PANELES}
