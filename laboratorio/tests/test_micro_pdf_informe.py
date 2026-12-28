@@ -18,7 +18,7 @@ from laboratorio.informe_entrega_token import (
     crear_token_entrega_informe_micro,
     verificar_token_entrega_informe_micro,
 )
-from reportlab.platypus import PageBreak
+from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Table
 
 from laboratorio.models_microbiologia import (
     AisladoMicrobiologico,
@@ -28,7 +28,10 @@ from laboratorio.models_microbiologia import (
     Microorganismo,
     ResultadoAntibiotico,
 )
-from laboratorio.services_informes_micro_pdf import _construir_story_micro
+from laboratorio.services_informes_micro_pdf import (
+    ROTULO_ANTIBIOGRAMA_EN_PROCESO,
+    _construir_story_micro,
+)
 from laboratorio.tests.test_microbiologia_api import _setup_estudio_con_lectura
 from pacientes.models import Paciente
 
@@ -398,3 +401,67 @@ class TestMicroPdfInforme(TestCase):
             any(isinstance(f, PageBreak) for f in story),
             "Con antibiograma completo debe forzar hoja nueva",
         )
+
+    def _crear_antibiograma(self, *, estado, con_resultado=True, estado_aislado="IDENTIFICADO"):
+        n = Antibiograma.objects.count()
+        micro = Microorganismo.objects.create(
+            codigo=f"M{n}{self.suf}",
+            nombre="E. coli",
+            genero="Escherichia",
+            especie="coli",
+            activo=True,
+        )
+        aislado = AisladoMicrobiologico.objects.create(
+            estudio=self.ctx["estudio"],
+            lectura_origen=self.ctx["lectura"],
+            microorganismo=micro,
+            estado="IDENTIFICADO",
+            significancia="SIGNIFICATIVO",
+        )
+        ab = Antibiograma.objects.create(aislado=aislado, estado="PENDIENTE", metodo="Kirby")
+        if con_resultado:
+            for i, nombre in enumerate(("Ampicilina", "Gentamicina")):
+                abio = Antibiotico.objects.create(
+                    codigo=f"A{n}{i}{self.suf}", nombre=nombre, activo=True
+                )
+                ResultadoAntibiotico.objects.create(
+                    antibiograma=ab, antibiotico=abio, interpretacion="S", mic="8"
+                )
+        Antibiograma.objects.filter(pk=ab.pk).update(estado=estado)
+        AisladoMicrobiologico.objects.filter(pk=aislado.pk).update(estado=estado_aislado)
+        return ab
+
+    def _bloque_antibiograma(self):
+        """(títulos, cantidad de tablas) del bloque ANTIBIOGRAMA; (None, 0) si no está."""
+        from laboratorio.models_microbiologia import InformeMicrobiologia
+
+        informe = InformeMicrobiologia.objects.get(pk=self._emitir_final())
+        story = _construir_story_micro(self.ctx["estudio"], informe)
+        bloques = [f for f in story if isinstance(f, KeepTogether)]
+        for bloque in bloques:
+            textos = [f.text for f in bloque._content if isinstance(f, Paragraph)]
+            if "ANTIBIOGRAMA" in textos:
+                return textos, sum(isinstance(f, Table) for f in bloque._content)
+        return None, 0
+
+    def test_antibiograma_en_proceso_con_resultados_sale_rotulado(self):
+        """Cargado sin «Completar»: el PDF lo incluye una sola vez y avisa que sigue en proceso."""
+        self._crear_antibiograma(estado="EN_PROCESO")
+        textos, tablas = self._bloque_antibiograma()
+        self.assertIsNotNone(textos, "El PDF omitió el antibiograma en proceso")
+        self.assertEqual(tablas, 1)
+        self.assertIn(ROTULO_ANTIBIOGRAMA_EN_PROCESO, " ".join(textos))
+
+    def test_antibiograma_completo_no_lleva_rotulo_en_proceso(self):
+        self._crear_antibiograma(estado="COMPLETO")
+        textos, tablas = self._bloque_antibiograma()
+        self.assertEqual(tablas, 1)
+        self.assertNotIn("EN PROCESO", " ".join(textos))
+
+    def test_antibiogramas_que_no_se_informan(self):
+        """Cancelado, sin antibióticos cargados o de un aislado descartado: no salen."""
+        self._crear_antibiograma(estado="CANCELADO")
+        self._crear_antibiograma(estado="PENDIENTE", con_resultado=False)
+        self._crear_antibiograma(estado="EN_PROCESO", estado_aislado="DESCARTADO")
+        textos, _ = self._bloque_antibiograma()
+        self.assertIsNone(textos)
