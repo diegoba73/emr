@@ -194,6 +194,32 @@ def test_seed_materiales_pedido_idempotente():
 
 
 @pytest.mark.django_db
+def test_seed_materiales_pedido_no_pisa_lo_editado():
+    call_command("seed_materiales_pedido")
+    pan = PanelExamen.objects.get(codigo="PAN_DIF_LCR")
+    sacado = pan.tipos_examen.first()
+    pan.tipos_examen.remove(sacado)
+    TipoExamen.objects.filter(codigo="GLU_LCR").update(nombre="Glucosa propia", activo=False)
+    cultivo = TipoCultivoMicrobiologia.objects.get(codigo="LIQUIDO_ASCITICO")
+    TipoCultivoMicrobiologia.objects.filter(pk=cultivo.pk).update(
+        nombre="Ascitis propio", activo=False
+    )
+    TipoCultivoMicrobiologia.objects.create(codigo="CULTIVO_PROPIO", nombre="Propio", activo=True)
+    TipoExamen.objects.filter(codigo="RBC_LCR").delete()
+
+    call_command("seed_materiales_pedido")
+
+    assert not pan.tipos_examen.filter(pk=sacado.pk).exists()
+    glu = TipoExamen.objects.get(codigo="GLU_LCR")
+    assert (glu.nombre, glu.activo) == ("Glucosa propia", False)
+    cultivo.refresh_from_db()
+    assert (cultivo.nombre, cultivo.activo) == ("Ascitis propio", False)
+    assert TipoCultivoMicrobiologia.objects.get(codigo="CULTIVO_PROPIO").activo
+    # Lo que falta sí se crea.
+    assert TipoExamen.objects.filter(codigo="RBC_LCR", activo=True).exists()
+
+
+@pytest.mark.django_db
 def test_api_materiales_pedido_requires_auth(django_user_model):
     client = APIClient()
     url = reverse("laboratorio-materiales-pedido")
