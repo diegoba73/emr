@@ -137,23 +137,31 @@ LINEAS_FORMULARIO_CON_PANEL: dict[str, tuple[str, ...]] = {
     "PAN_COAG": ("INR",),
 }
 
-# Casillas propias del formulario que el panel trae como componente, pero que
+# EAB: casillas propias del formulario que el panel trae como componente, pero que
 # solo se listan si la orden las tiene efectivamente en tipos_examen (no se
-# infieren del panel ni del catálogo actual: órdenes viejas o paneles editados
-# sin LACT no lo muestran). Ej.: Ácido láctico con cualquier EAB.
-LINEAS_FORMULARIO_SI_SOLICITADAS: dict[str, tuple[str, ...]] = {
-    codigo: ("LACT",)
-    for codigo in ("PAN_EAB_ART", "PAN_EAB_VEN", "PAN_EAB_Q_ART", "PAN_EAB_Q_VEN")
-}
+# infieren del panel ni del catálogo actual: órdenes viejas o paneles editados).
+CODIGOS_PANEL_EAB = frozenset({"PAN_EAB_ART", "PAN_EAB_VEN", "PAN_EAB_Q_ART", "PAN_EAB_Q_VEN"})
+LINEAS_EAB_SI_SOLICITADAS = frozenset({"CL", "CA_ION", "LACT"})
+# Con EAB y el trío completo en tipos_examen se imprime «Ionograma plasmático» como
+# línea de presentación (no es un panel real; Na/K no van como renglones sueltos).
+CODIGO_IONOGRAMA = "PAN_IONO"
+NOMBRE_IONOGRAMA = "Ionograma plasmático"
+CODIGOS_TRIO_IONOGRAMA = frozenset({"NA", "K", "CL"})
+CODIGOS_CUBIERTOS_POR_IONOGRAMA = frozenset({"NA", "K"})
 
 
-def lineas_si_solicitadas(codigos_panel) -> set[str]:
-    """Componentes que se listan aparte si están en tipos_examen de la orden."""
-    return {
-        extra
-        for codigo in codigos_panel
-        for extra in LINEAS_FORMULARIO_SI_SOLICITADAS.get((codigo or "").strip().upper(), ())
-    }
+def presentacion_eab(codigos_panel, codigos_examen) -> tuple[frozenset[str], bool]:
+    """Regla pura de impresión EAB sobre los códigos efectivamente pedidos.
+
+    Devuelve (casillas que se listan aparte si están en tipos_examen, ionograma inferido).
+    Sin EAB no cambia nada. Si PAN_IONO ya está pedido no se infiere otro.
+    """
+    paneles = {(c or "").strip().upper() for c in codigos_panel}
+    if not paneles & CODIGOS_PANEL_EAB:
+        return frozenset(), False
+    examenes = {(c or "").strip().upper() for c in codigos_examen}
+    inferido = CODIGO_IONOGRAMA not in paneles and examenes >= CODIGOS_TRIO_IONOGRAMA
+    return LINEAS_EAB_SI_SOLICITADAS, inferido
 
 
 def _examenes_solicitud(solicitud: SolicitudExamen) -> list[str]:
@@ -163,7 +171,8 @@ def _examenes_solicitud(solicitud: SolicitudExamen) -> list[str]:
     No anota fecha de extracción por ítem (va en cabecera del talón / pie del pedido).
 
     Excepción: CL / CA_ION / INR se listan si está pedido su panel (casillas del formulario),
-    y LACT con un EAB; siempre que estén en tipos_examen de la orden. Una sola vez por orden.
+    y CL / CA_ION / LACT con un EAB; siempre que estén en tipos_examen de la orden. Con EAB y
+    NA+K+CL pedidos (sin PAN_IONO) se agrega «Ionograma plasmático». Una sola vez por orden.
     """
     from laboratorio.orden_grupos_informe import PANELES_ORINA, CODIGOS_ORINA_SUELTOS, MUESTRAS_ORINA
 
@@ -183,12 +192,21 @@ def _examenes_solicitud(solicitud: SolicitudExamen) -> list[str]:
             seen.add(n)
             items.append((n, codigo, codigo in PANELES_ORINA))
         codigos_linea_formulario.update(LINEAS_FORMULARIO_CON_PANEL.get(codigo, ()))
-    codigos_linea_formulario |= lineas_si_solicitadas(p.codigo for p in paneles)
+    tipos_sol = list(solicitud.tipos_examen.select_related("tipo_muestra_requerida").all())
+    extras_eab, ionograma_eab = presentacion_eab(
+        (p.codigo for p in paneles), (te.codigo for te in tipos_sol)
+    )
+    codigos_linea_formulario |= extras_eab
+    if ionograma_eab and NOMBRE_IONOGRAMA not in seen:
+        seen.add(NOMBRE_IONOGRAMA)
+        items.append((NOMBRE_IONOGRAMA, CODIGO_IONOGRAMA, False))
 
-    for te in solicitud.tipos_examen.select_related("tipo_muestra_requerida").all():
+    for te in tipos_sol:
         codigo_te = (te.codigo or "").strip().upper()
         # CL/CA_ION/INR/LACT: casilla del formulario aunque sean componente del panel pedido.
         if te.pk in componentes_panel and codigo_te not in codigos_linea_formulario:
+            continue
+        if ionograma_eab and codigo_te in CODIGOS_CUBIERTOS_POR_IONOGRAMA:
             continue
         n = (te.nombre or te.codigo or "").strip()
         if not n or n in seen:

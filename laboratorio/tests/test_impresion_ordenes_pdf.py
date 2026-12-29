@@ -240,13 +240,20 @@ class TestImpresionOrdenes(TestCase):
         self.assertTrue(any("Coagulograma" in s for s in ped.solicitados))
         self.assertTrue(any("R.I.N" in s or "INR" in s or "RIN" in s.upper() for s in ped.solicitados))
 
-    def _orden_eab(self, *codigos_panel, con_lact=True, sueltos=()):
-        """Orden de prueba: EAB(s) con LACT como componente; opcional ionograma."""
+    IONO_EAB = ("NA", "K", "CL", "CA_ION")
+
+    def _orden_eab(self, *codigos_panel, con_lact=True, sueltos=(), iono=()):
+        """Orden de prueba: EAB(s) con Na/K/CL/CA_ION/LACT como componentes; opcional ionograma.
+
+        ``iono``: códigos de Na/K/CL/CA_ION que la orden registra en tipos_examen.
+        """
         tm = self.glu.tipo_muestra_requerida
         lact = _examen("LACT", "Ácido láctico / Lactato", tm)
         ph = _examen("PH_EAB_T", "pH gases", tm)
-        cl = _examen("CL", "Cloro", tm)
-        ca_ion = _examen("CA_ION", "Calcio ionico", tm)
+        ionos = {
+            c: _examen(c, n, tm)
+            for c, n in (("NA", "Sodio"), ("K", "Potasio"), ("CL", "Cloro"), ("CA_ION", "Calcio iónico"))
+        }
         sol = SolicitudExamen.objects.create(
             paciente=self.paciente, medico_interno=self.medico,
             origen_solicitud="AMBULATORIO_CEHTA", estado="EN_PROCESO",
@@ -256,16 +263,20 @@ class TestImpresionOrdenes(TestCase):
                 codigo=cod, defaults={"nombre": f"Gases {cod}", "activo": True}
             )
             if cod == "PAN_IONO":
-                pan.tipos_examen.add(cl, ca_ion)
-                sol.tipos_examen.add(cl, ca_ion)
+                pan.tipos_examen.add(*ionos.values())
             else:
-                pan.tipos_examen.add(ph, lact)
+                pan.tipos_examen.add(ph, lact, *ionos.values())
                 sol.tipos_examen.add(ph)
             sol.paneles.add(pan)
         if con_lact:
             sol.tipos_examen.add(lact)
-        sol.tipos_examen.add(*sueltos)
+        sol.tipos_examen.add(*(ionos[c] for c in iono), *sueltos)
         return sol
+
+    def _conteos(self, sol, *nombres):
+        """(veces en pedido/talón, veces en listado diario) por nombre."""
+        ped, texto, _n_ped, _n_lis = self._conteo_lact(sol)
+        return {n: (ped.solicitados.count(n), texto.count(n)) for n in nombres}
 
     def _conteo_lact(self, sol):
         from laboratorio.impresion_ordenes_pdf import _estudios_texto_lab
@@ -299,11 +310,67 @@ class TestImpresionOrdenes(TestCase):
         self.assertEqual((n_ped, n_lis), (1, 1))
 
     def test_eab_con_ionograma_no_duplica_cl_ni_ca_ion(self):
-        ped, texto, _n_ped, _n_lis = self._conteo_lact(self._orden_eab("PAN_EAB_ART", "PAN_IONO"))
+        sol = self._orden_eab("PAN_EAB_ART", "PAN_IONO", iono=self.IONO_EAB)
+        ped, texto, _n_ped, _n_lis = self._conteo_lact(sol)
         self.assertEqual(ped.solicitados.count("Cloro"), 1)
-        self.assertEqual(ped.solicitados.count("Calcio ionico"), 1)
+        self.assertEqual(ped.solicitados.count("Calcio iónico"), 1)
         self.assertEqual(texto.count("Cloro"), 1)
-        self.assertEqual(texto.count("Calcio ionico"), 1)
+        self.assertEqual(texto.count("Calcio iónico"), 1)
+
+    def test_eab_completo_ionograma_cloro_y_calcio_una_vez(self):
+        nombres = ("Ionograma plasmático", "Cloro", "Calcio iónico", "Ácido láctico / Lactato")
+        casos = [
+            ("PAN_EAB_ART",), ("PAN_EAB_VEN",), ("PAN_EAB_Q_ART",), ("PAN_EAB_Q_VEN",),
+            ("PAN_EAB_ART", "PAN_EAB_VEN"), ("PAN_EAB_Q_ART", "PAN_EAB_Q_VEN"),
+        ]
+        for paneles in casos:
+            with self.subTest(paneles=paneles):
+                sol = self._orden_eab(*paneles, iono=self.IONO_EAB)
+                ped = construir_pedido_clinico(sol)
+                self.assertEqual(self._conteos(sol, *nombres), {n: (1, 1) for n in nombres})
+                for cod in paneles:
+                    self.assertEqual(ped.solicitados.count(f"Gases {cod}"), 1)
+                    self.assertIn(cod, ped.marcados)
+                for n in ("Sodio", "Potasio", "pH gases"):
+                    self.assertNotIn(n, ped.solicitados)
+                    self.assertNotIn(n, ped.otros)
+                self.assertFalse(sol.paneles.filter(codigo="PAN_IONO").exists())
+
+    def test_eab_con_pan_iono_explicito_no_agrega_otro(self):
+        sol = self._orden_eab("PAN_EAB_VEN", "PAN_IONO", iono=self.IONO_EAB)
+        ped = construir_pedido_clinico(sol)
+        # PAN_IONO con nombre propio ("Gases PAN_IONO"): se respeta y no se suma otro.
+        self.assertEqual(ped.solicitados.count("Gases PAN_IONO"), 1)
+        self.assertNotIn("Ionograma plasmático", ped.solicitados)
+        conteo = self._conteos(sol, "Ionograma plasmático", "Cloro", "Calcio iónico")
+        self.assertEqual(conteo["Ionograma plasmático"][1], 1)
+        self.assertEqual(conteo["Cloro"], (1, 1))
+        self.assertEqual(conteo["Calcio iónico"], (1, 1))
+
+    def test_eab_incompleto_no_infiere_ionograma_ni_marca_ausentes(self):
+        nombres = ("Ionograma plasmático", "Cloro", "Calcio iónico")
+        casos = [
+            (("PAN_EAB_ART",), ("NA", "K"), {"Ionograma plasmático": (0, 0), "Cloro": (0, 0), "Calcio iónico": (0, 0)}),
+            (("PAN_EAB_Q_VEN",), ("K", "CL"), {"Ionograma plasmático": (0, 0), "Cloro": (1, 1), "Calcio iónico": (0, 0)}),
+            (("PAN_EAB_VEN",), ("NA", "K", "CA_ION"), {"Ionograma plasmático": (0, 0), "Cloro": (0, 0), "Calcio iónico": (1, 1)}),
+            # EAB + PAN_IONO incompleto: el panel se marca, CL/CA_ION ausentes no.
+            (("PAN_EAB_ART", "PAN_IONO"), ("NA", "K"), {"Ionograma plasmático": (0, 1), "Cloro": (0, 0), "Calcio iónico": (0, 0)}),
+        ]
+        for paneles, iono, esperado in casos:
+            with self.subTest(paneles=paneles, iono=iono):
+                sol = self._orden_eab(*paneles, iono=iono)
+                self.assertEqual(self._conteos(sol, *nombres), esperado)
+                self.assertNotIn("Sodio", construir_pedido_clinico(sol).solicitados)
+
+    def test_sin_eab_trio_e_ionograma_sin_cambios(self):
+        # Trío suelto sin EAB: no se infiere ionograma, Na/K siguen como renglones.
+        ped = construir_pedido_clinico(self._orden_eab(iono=("NA", "K", "CL"), con_lact=False))
+        self.assertNotIn("Ionograma plasmático", ped.solicitados)
+        self.assertNotIn("PAN_IONO", ped.marcados)
+        self.assertTrue({"Sodio", "Potasio", "Cloro"} <= set(ped.solicitados))
+        # PAN_IONO sin EAB conserva las casillas CL/CA_ION del formulario.
+        ped = construir_pedido_clinico(self._orden_eab("PAN_IONO", iono=("NA", "K"), con_lact=False))
+        self.assertTrue({"PAN_IONO", "CL", "CA_ION"} <= ped.marcados)
 
     def test_eab_sin_lact_en_la_orden_no_lo_inventa(self):
         for paneles in [("PAN_EAB_ART",), ("PAN_EAB_Q_VEN",), ("PAN_EAB_ART", "PAN_EAB_VEN")]:

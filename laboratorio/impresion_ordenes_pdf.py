@@ -39,8 +39,10 @@ from laboratorio.resena_pedido import (
     sugerir_resenas,
 )
 from laboratorio.talon_pedido_pdf import (
+    CODIGO_IONOGRAMA,
+    CODIGOS_CUBIERTOS_POR_IONOGRAMA,
     LINEAS_FORMULARIO_CON_PANEL,
-    lineas_si_solicitadas,
+    presentacion_eab,
     _fmt_medico,
     _fmt_paciente,
 )
@@ -65,7 +67,7 @@ FORM_CLINICO_IZQ: list[tuple[str, str | None, str | None]] = [
     ("Ferremia", "examen", "FERR"),
     ("Ionograma plasmático", "panel", "PAN_IONO"),
     ("Cloro", "examen", "CL"),
-    ("Calcio ionico", "examen", "CA_ION"),
+    ("Calcio iónico", "examen", "CA_ION"),
     ("Perfil lipoprotéico", "panel", "PAN_LIP"),
     ("Hepatograma", "panel", "PAN_HEP"),
     ("Proteinemia", "examen", "PROT_T"),
@@ -124,8 +126,8 @@ FORM_CLINICO_DER: list[tuple[str, str | None, str | None]] = [
 ]
 
 # Si el panel está pedido, estas casillas del papel también se marcan
-# (aunque el analito no figure suelto fuera del panel). LACT con EAB no va acá:
-# solo se marca si está en tipos_examen (ver lineas_si_solicitadas).
+# (aunque el analito no figure suelto fuera del panel). Con EAB, CL/CA_ION/LACT no
+# van acá: solo se marcan si están en tipos_examen (ver presentacion_eab).
 _MARCAS_EXTRA_POR_PANEL: dict[str, frozenset[str]] = {
     codigo: frozenset(extras) for codigo, extras in LINEAS_FORMULARIO_CON_PANEL.items()
 }
@@ -423,21 +425,28 @@ def construir_pedido_clinico(
     componentes_panel: set[int] = set()
     for pan in paneles:
         componentes_panel.update(te.pk for te in pan.tipos_examen.all())
-    # Componentes con casilla propia (LACT con EAB): se marcan si la orden los tiene.
-    extras_si_solicitados = lineas_si_solicitadas(p.codigo for p in paneles)
+    tipos_sol = sorted(sol.tipos_examen.all(), key=lambda t: (t.nombre or ""))
+    # Con EAB, CL/CA_ION/LACT se marcan solo si la orden los tiene; ionograma por trío.
+    extras_si_solicitados, ionograma_eab = presentacion_eab(
+        (p.codigo for p in paneles), (te.codigo for te in tipos_sol)
+    )
 
-    marcados: set[str] = set()
+    marcados: set[str] = {CODIGO_IONOGRAMA} if ionograma_eab else set()
     otros: list[str] = []
     for pan in sorted(paneles, key=lambda p: (p.nombre or "")):
         if pan.codigo in codigos_form:
             marcados.add(pan.codigo)
-            marcados.update(_MARCAS_EXTRA_POR_PANEL.get(pan.codigo, ()))
+            marcados.update(
+                _MARCAS_EXTRA_POR_PANEL.get(pan.codigo, frozenset()) - extras_si_solicitados
+            )
         else:
             n = _nombre_item(pan)
             if n:
                 otros.append(n)
-    for te in sorted(sol.tipos_examen.all(), key=lambda t: (t.nombre or "")):
+    for te in tipos_sol:
         if te.pk in componentes_panel and te.codigo not in extras_si_solicitados:
+            continue
+        if ionograma_eab and te.codigo in CODIGOS_CUBIERTOS_POR_IONOGRAMA:
             continue
         if te.codigo in codigos_form:
             marcados.add(te.codigo)

@@ -390,20 +390,27 @@ class TestTalonPedidoClinicoApi(TestCase):
         )
         self.assertNotIn("GOT (AST)", listado)
 
-    def _orden_eab(self, *codigos_panel, con_lact=True):
-        """Orden de prueba con EAB(s) cuyo panel trae LACT como componente."""
+    def _orden_eab(self, *codigos_panel, con_lact=True, iono=()):
+        """Orden de prueba con EAB(s) cuyo panel trae Na/K/CL/CA_ION/LACT como componentes.
+
+        ``iono``: códigos de Na/K/CL/CA_ION que la orden registra en tipos_examen.
+        """
         from laboratorio.models import PanelExamen
 
-        lact, _ = TipoExamen.objects.get_or_create(
-            codigo="LACT",
-            defaults={"nombre": "Ácido láctico / Lactato", "tipo_muestra_requerida": self.tm,
-                      "precio": 1, "activo": True},
-        )
-        ph, _ = TipoExamen.objects.get_or_create(
-            codigo="PH_EAB_T",
-            defaults={"nombre": "pH gases", "tipo_muestra_requerida": self.tm,
-                      "precio": 1, "activo": True},
-        )
+        def _te(codigo, nombre):
+            te, _ = TipoExamen.objects.get_or_create(
+                codigo=codigo,
+                defaults={"nombre": nombre, "tipo_muestra_requerida": self.tm,
+                          "precio": 1, "activo": True},
+            )
+            return te
+
+        lact = _te("LACT", "Ácido láctico / Lactato")
+        ph = _te("PH_EAB_T", "pH gases")
+        ionos = {
+            c: _te(c, n)
+            for c, n in (("NA", "Sodio"), ("K", "Potasio"), ("CL", "Cloro"), ("CA_ION", "Calcio iónico"))
+        }
         sol = SolicitudExamen.objects.create(
             paciente=self.paciente, medico_interno=self.medico,
             origen_solicitud="AMBULATORIO_CEHTA", estado="PENDIENTE",
@@ -412,10 +419,40 @@ class TestTalonPedidoClinicoApi(TestCase):
             pan, _ = PanelExamen.objects.get_or_create(
                 codigo=cod, defaults={"nombre": f"Gases {cod}", "activo": True}
             )
-            pan.tipos_examen.add(ph, lact)
+            pan.tipos_examen.add(*ionos.values(), *([] if cod == "PAN_IONO" else [ph, lact]))
             sol.paneles.add(pan)
-        sol.tipos_examen.add(ph, *([lact] if con_lact else []))
+        sol.tipos_examen.add(ph, *([lact] if con_lact else []), *(ionos[c] for c in iono))
         return sol
+
+    def test_talon_eab_completo_ionograma_cloro_calcio_una_vez(self):
+        from laboratorio.talon_pedido_pdf import _examenes_solicitud
+
+        nombres = ("Ionograma plasmático", "Cloro", "Calcio iónico", "Ácido láctico / Lactato")
+        for paneles in [("PAN_EAB_Q_ART",), ("PAN_EAB_ART", "PAN_EAB_VEN")]:
+            with self.subTest(paneles=paneles):
+                listado = _examenes_solicitud(
+                    self._orden_eab(*paneles, iono=("NA", "K", "CL", "CA_ION"))
+                )
+                self.assertEqual([listado.count(n) for n in nombres], [1, 1, 1, 1])
+                for n in ("Sodio", "Potasio", "pH gases"):
+                    self.assertNotIn(n, listado)
+        # Con PAN_IONO explícito se respeta su nombre y no se agrega otro.
+        listado = _examenes_solicitud(
+            self._orden_eab("PAN_EAB_VEN", "PAN_IONO", iono=("NA", "K", "CL", "CA_ION"))
+        )
+        self.assertEqual(listado.count("Gases PAN_IONO"), 1)
+        self.assertNotIn("Ionograma plasmático", listado)
+        self.assertEqual([listado.count("Cloro"), listado.count("Calcio iónico")], [1, 1])
+
+    def test_talon_eab_incompleto_no_infiere_ionograma(self):
+        from laboratorio.talon_pedido_pdf import _examenes_solicitud
+
+        listado = _examenes_solicitud(self._orden_eab("PAN_EAB_ART", iono=("NA", "K")))
+        self.assertEqual(listado, ["Gases PAN_EAB_ART", "Ácido láctico / Lactato"])
+        # Sin EAB, el trío suelto se lista como siempre (sin ionograma inferido).
+        listado = _examenes_solicitud(self._orden_eab(con_lact=False, iono=("NA", "K", "CL")))
+        self.assertNotIn("Ionograma plasmático", listado)
+        self.assertTrue({"Sodio", "Potasio", "Cloro"} <= set(listado))
 
     def test_talon_lact_con_cada_eab_una_vez(self):
         from laboratorio.talon_pedido_pdf import _examenes_solicitud
@@ -439,7 +476,7 @@ class TestTalonPedidoClinicoApi(TestCase):
         self.assertEqual(listado, ["Gases PAN_EAB_ART"])
 
     def test_talon_pdf_eab_con_lact_200(self):
-        sol = self._orden_eab("PAN_EAB_ART", "PAN_EAB_VEN")
+        sol = self._orden_eab("PAN_EAB_ART", "PAN_EAB_VEN", iono=("NA", "K", "CL", "CA_ION"))
         self.client.force_authenticate(self.lab)
         r = self.client.get(f"/api/lab/solicitudes/{sol.pk}/talon-pdf/")
         self.assertEqual(r.status_code, status.HTTP_200_OK)
