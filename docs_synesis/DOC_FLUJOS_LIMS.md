@@ -62,7 +62,11 @@
    `limsOrdenInforme.ts`). Secuencia: Hemograma → química CM260 suelta (GLU, UREA,
    CREATI, AU primero) → Hepatograma → Perfil lipídico → Ionograma → CPK / CK-MB /
    troponinas / mioglobina → resto → **orinas al final** (orina completa última).
-   Los paneles se listan como un ítem (no se duplican sus componentes). El layout del
+   Los paneles se listan como un ítem (no se duplican sus componentes). En el pedido en
+   papel, el talón y el listado diario se detallan por separado el cloro y el calcio
+   iónico del ionograma (`PAN_IONO`), el R.I.N. del coagulograma (`PAN_COAG`) y el ácido
+   láctico (`LACT`) del EAB (`PAN_EAB_*`). El ácido láctico se muestra una sola vez por
+   orden y únicamente si `LACT` figura en `tipos_examen`, incluso en las reimpresiones. El layout del
    formulario papel (`ORDEN_FORMULARIO_PAPEL` / `SOLICITUD_ANALISIS_PAPEL_ROWS`) es
    independiente. Si la orden tiene `orden_grupos_informe` custom, prevalece ese orden.
 

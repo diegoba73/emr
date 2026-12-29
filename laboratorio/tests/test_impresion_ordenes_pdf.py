@@ -240,6 +240,122 @@ class TestImpresionOrdenes(TestCase):
         self.assertTrue(any("Coagulograma" in s for s in ped.solicitados))
         self.assertTrue(any("R.I.N" in s or "INR" in s or "RIN" in s.upper() for s in ped.solicitados))
 
+    def _orden_eab(self, *codigos_panel, con_lact=True, sueltos=()):
+        """Orden de prueba: EAB(s) con LACT como componente; opcional ionograma."""
+        tm = self.glu.tipo_muestra_requerida
+        lact = _examen("LACT", "Ácido láctico / Lactato", tm)
+        ph = _examen("PH_EAB_T", "pH gases", tm)
+        cl = _examen("CL", "Cloro", tm)
+        ca_ion = _examen("CA_ION", "Calcio ionico", tm)
+        sol = SolicitudExamen.objects.create(
+            paciente=self.paciente, medico_interno=self.medico,
+            origen_solicitud="AMBULATORIO_CEHTA", estado="EN_PROCESO",
+        )
+        for cod in codigos_panel:
+            pan, _ = PanelExamen.objects.get_or_create(
+                codigo=cod, defaults={"nombre": f"Gases {cod}", "activo": True}
+            )
+            if cod == "PAN_IONO":
+                pan.tipos_examen.add(cl, ca_ion)
+                sol.tipos_examen.add(cl, ca_ion)
+            else:
+                pan.tipos_examen.add(ph, lact)
+                sol.tipos_examen.add(ph)
+            sol.paneles.add(pan)
+        if con_lact:
+            sol.tipos_examen.add(lact)
+        sol.tipos_examen.add(*sueltos)
+        return sol
+
+    def _conteo_lact(self, sol):
+        from laboratorio.impresion_ordenes_pdf import _estudios_texto_lab
+
+        ped = construir_pedido_clinico(sol)
+        texto = _estudios_texto_lab(sol)
+        return ped, texto, ped.solicitados.count("Ácido láctico / Lactato"), texto.count("Lactato")
+
+    def test_lact_con_cada_eab_una_vez_en_pedido_y_listado(self):
+        casos = [
+            ("PAN_EAB_ART",), ("PAN_EAB_VEN",), ("PAN_EAB_Q_ART",), ("PAN_EAB_Q_VEN",),
+            ("PAN_EAB_ART", "PAN_EAB_VEN"),
+            ("PAN_EAB_Q_ART", "PAN_EAB_Q_VEN"),
+            ("PAN_EAB_ART", "PAN_IONO"),
+        ]
+        for paneles in casos:
+            with self.subTest(paneles=paneles):
+                ped, texto, n_ped, n_lis = self._conteo_lact(self._orden_eab(*paneles))
+                self.assertEqual((n_ped, n_lis), (1, 1))
+                self.assertEqual(texto.count("Ácido láctico / Lactato"), 1)
+                self.assertIn("LACT", ped.marcados)
+                self.assertNotIn("pH gases", ped.solicitados)
+                self.assertNotIn("pH gases", ped.otros)
+                for cod in paneles:
+                    self.assertIn(cod, ped.marcados)
+
+    def test_lact_marcado_aparte_con_eab_sigue_una_vez(self):
+        lact = _examen("LACT", "Ácido láctico / Lactato", self.glu.tipo_muestra_requerida)
+        sol = self._orden_eab("PAN_EAB_ART", "PAN_EAB_VEN", sueltos=[lact])
+        _ped, _texto, n_ped, n_lis = self._conteo_lact(sol)
+        self.assertEqual((n_ped, n_lis), (1, 1))
+
+    def test_eab_con_ionograma_no_duplica_cl_ni_ca_ion(self):
+        ped, texto, _n_ped, _n_lis = self._conteo_lact(self._orden_eab("PAN_EAB_ART", "PAN_IONO"))
+        self.assertEqual(ped.solicitados.count("Cloro"), 1)
+        self.assertEqual(ped.solicitados.count("Calcio ionico"), 1)
+        self.assertEqual(texto.count("Cloro"), 1)
+        self.assertEqual(texto.count("Calcio ionico"), 1)
+
+    def test_eab_sin_lact_en_la_orden_no_lo_inventa(self):
+        for paneles in [("PAN_EAB_ART",), ("PAN_EAB_Q_VEN",), ("PAN_EAB_ART", "PAN_EAB_VEN")]:
+            with self.subTest(paneles=paneles):
+                ped, _texto, n_ped, n_lis = self._conteo_lact(
+                    self._orden_eab(*paneles, con_lact=False)
+                )
+                self.assertEqual((n_ped, n_lis), (0, 0))
+                self.assertNotIn("LACT", ped.marcados)
+
+    def test_lact_en_panel_personalizado_no_se_lista(self):
+        tm = self.glu.tipo_muestra_requerida
+        lact = _examen("LACT", "Ácido láctico / Lactato", tm)
+        pan = PanelExamen.objects.create(codigo="PAN_GAS_CUSTOM_T", nombre="Gases custom", activo=True)
+        pan.tipos_examen.add(lact)
+        sol = SolicitudExamen.objects.create(
+            paciente=self.paciente, medico_interno=self.medico,
+            origen_solicitud="AMBULATORIO_CEHTA", estado="EN_PROCESO",
+        )
+        sol.paneles.add(pan)
+        sol.tipos_examen.add(lact)
+        _ped, _texto, n_ped, n_lis = self._conteo_lact(sol)
+        self.assertEqual((n_ped, n_lis), (0, 0))
+
+    def test_lact_suelto_sale_una_vez(self):
+        lact = _examen("LACT", "Ácido láctico / Lactato", self.glu.tipo_muestra_requerida)
+        sol = SolicitudExamen.objects.create(
+            paciente=self.paciente, medico_interno=self.medico,
+            origen_solicitud="AMBULATORIO_CEHTA", estado="EN_PROCESO",
+        )
+        sol.tipos_examen.add(lact)
+        _ped, _texto, n_ped, n_lis = self._conteo_lact(sol)
+        self.assertEqual((n_ped, n_lis), (1, 1))
+
+    def test_lact_con_eab_no_agrega_consultas(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        con = self._orden_eab("PAN_EAB_ART", "PAN_EAB_VEN")
+        sin = self._orden_eab("PAN_EAB_ART", "PAN_EAB_VEN", con_lact=False)
+        with CaptureQueriesContext(connection) as q_con:
+            construir_pedido_clinico(con)
+        with CaptureQueriesContext(connection) as q_sin:
+            construir_pedido_clinico(sin)
+        self.assertEqual(len(q_con), len(q_sin))
+
+    def test_pdfs_eab_con_lact_se_generan(self):
+        sol = self._orden_eab("PAN_EAB_ART", "PAN_EAB_VEN")
+        pdf, n = generar_pedidos_papel_pdf_bytes(parsear_items(self._items(("LAB_CLINICO", sol.pk))))
+        self.assertEqual(n, 1)
+        self.assertTrue(pdf.startswith(b"%PDF"))
+
     def test_pedido_micro_mapea_cultivos_y_cultivo_de(self):
         ped = construir_pedido_micro([self.uro, self.hemoc, self.uretral])
         self.assertIn("UROCULTIVO", ped.marcados)

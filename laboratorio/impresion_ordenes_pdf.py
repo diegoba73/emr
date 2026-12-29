@@ -40,6 +40,7 @@ from laboratorio.resena_pedido import (
 )
 from laboratorio.talon_pedido_pdf import (
     LINEAS_FORMULARIO_CON_PANEL,
+    lineas_si_solicitadas,
     _fmt_medico,
     _fmt_paciente,
 )
@@ -119,11 +120,12 @@ FORM_CLINICO_DER: list[tuple[str, str | None, str | None]] = [
     ("EAB Venoso", "panel", "PAN_EAB_VEN"),
     ("EAB Arterial quirófano", "panel", "PAN_EAB_Q_ART"),
     ("EAB Venoso quirófano", "panel", "PAN_EAB_Q_VEN"),
-    ("Acido Láctico / Lactato", "examen", "LACT"),
+    ("Ácido láctico / Lactato", "examen", "LACT"),
 ]
 
 # Si el panel está pedido, estas casillas del papel también se marcan
-# (aunque el analito no figure suelto fuera del panel).
+# (aunque el analito no figure suelto fuera del panel). LACT con EAB no va acá:
+# solo se marca si está en tipos_examen (ver lineas_si_solicitadas).
 _MARCAS_EXTRA_POR_PANEL: dict[str, frozenset[str]] = {
     codigo: frozenset(extras) for codigo, extras in LINEAS_FORMULARIO_CON_PANEL.items()
 }
@@ -421,6 +423,8 @@ def construir_pedido_clinico(
     componentes_panel: set[int] = set()
     for pan in paneles:
         componentes_panel.update(te.pk for te in pan.tipos_examen.all())
+    # Componentes con casilla propia (LACT con EAB): se marcan si la orden los tiene.
+    extras_si_solicitados = lineas_si_solicitadas(p.codigo for p in paneles)
 
     marcados: set[str] = set()
     otros: list[str] = []
@@ -433,7 +437,7 @@ def construir_pedido_clinico(
             if n:
                 otros.append(n)
     for te in sorted(sol.tipos_examen.all(), key=lambda t: (t.nombre or "")):
-        if te.pk in componentes_panel:
+        if te.pk in componentes_panel and te.codigo not in extras_si_solicitados:
             continue
         if te.codigo in codigos_form:
             marcados.add(te.codigo)

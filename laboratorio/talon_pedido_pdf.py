@@ -137,6 +137,24 @@ LINEAS_FORMULARIO_CON_PANEL: dict[str, tuple[str, ...]] = {
     "PAN_COAG": ("INR",),
 }
 
+# Casillas propias del formulario que el panel trae como componente, pero que
+# solo se listan si la orden las tiene efectivamente en tipos_examen (no se
+# infieren del panel ni del catálogo actual: órdenes viejas o paneles editados
+# sin LACT no lo muestran). Ej.: Ácido láctico con cualquier EAB.
+LINEAS_FORMULARIO_SI_SOLICITADAS: dict[str, tuple[str, ...]] = {
+    codigo: ("LACT",)
+    for codigo in ("PAN_EAB_ART", "PAN_EAB_VEN", "PAN_EAB_Q_ART", "PAN_EAB_Q_VEN")
+}
+
+
+def lineas_si_solicitadas(codigos_panel) -> set[str]:
+    """Componentes que se listan aparte si están en tipos_examen de la orden."""
+    return {
+        extra
+        for codigo in codigos_panel
+        for extra in LINEAS_FORMULARIO_SI_SOLICITADAS.get((codigo or "").strip().upper(), ())
+    }
+
 
 def _examenes_solicitud(solicitud: SolicitudExamen) -> list[str]:
     """Paneles/perfiles como ítem único + exámenes sueltos (sin componentes del panel).
@@ -144,7 +162,8 @@ def _examenes_solicitud(solicitud: SolicitudExamen) -> list[str]:
     Orden: ORDEN_PRESENTACION_PEDIDO; orinas al final (orina completa última).
     No anota fecha de extracción por ítem (va en cabecera del talón / pie del pedido).
 
-    Excepción: CL / CA_ION / INR se listan si está pedido su panel (casillas del formulario).
+    Excepción: CL / CA_ION / INR se listan si está pedido su panel (casillas del formulario),
+    y LACT con un EAB; siempre que estén en tipos_examen de la orden. Una sola vez por orden.
     """
     from laboratorio.orden_grupos_informe import PANELES_ORINA, CODIGOS_ORINA_SUELTOS, MUESTRAS_ORINA
 
@@ -163,12 +182,12 @@ def _examenes_solicitud(solicitud: SolicitudExamen) -> list[str]:
         if n and n not in seen:
             seen.add(n)
             items.append((n, codigo, codigo in PANELES_ORINA))
-        for extra in LINEAS_FORMULARIO_CON_PANEL.get(codigo, ()):
-            codigos_linea_formulario.add(extra)
+        codigos_linea_formulario.update(LINEAS_FORMULARIO_CON_PANEL.get(codigo, ()))
+    codigos_linea_formulario |= lineas_si_solicitadas(p.codigo for p in paneles)
 
     for te in solicitud.tipos_examen.select_related("tipo_muestra_requerida").all():
         codigo_te = (te.codigo or "").strip().upper()
-        # CL/CA_ION/INR: casilla del formulario aunque sean componente del panel pedido.
+        # CL/CA_ION/INR/LACT: casilla del formulario aunque sean componente del panel pedido.
         if te.pk in componentes_panel and codigo_te not in codigos_linea_formulario:
             continue
         n = (te.nombre or te.codigo or "").strip()

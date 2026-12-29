@@ -390,6 +390,61 @@ class TestTalonPedidoClinicoApi(TestCase):
         )
         self.assertNotIn("GOT (AST)", listado)
 
+    def _orden_eab(self, *codigos_panel, con_lact=True):
+        """Orden de prueba con EAB(s) cuyo panel trae LACT como componente."""
+        from laboratorio.models import PanelExamen
+
+        lact, _ = TipoExamen.objects.get_or_create(
+            codigo="LACT",
+            defaults={"nombre": "Ácido láctico / Lactato", "tipo_muestra_requerida": self.tm,
+                      "precio": 1, "activo": True},
+        )
+        ph, _ = TipoExamen.objects.get_or_create(
+            codigo="PH_EAB_T",
+            defaults={"nombre": "pH gases", "tipo_muestra_requerida": self.tm,
+                      "precio": 1, "activo": True},
+        )
+        sol = SolicitudExamen.objects.create(
+            paciente=self.paciente, medico_interno=self.medico,
+            origen_solicitud="AMBULATORIO_CEHTA", estado="PENDIENTE",
+        )
+        for cod in codigos_panel:
+            pan, _ = PanelExamen.objects.get_or_create(
+                codigo=cod, defaults={"nombre": f"Gases {cod}", "activo": True}
+            )
+            pan.tipos_examen.add(ph, lact)
+            sol.paneles.add(pan)
+        sol.tipos_examen.add(ph, *([lact] if con_lact else []))
+        return sol
+
+    def test_talon_lact_con_cada_eab_una_vez(self):
+        from laboratorio.talon_pedido_pdf import _examenes_solicitud
+
+        casos = [
+            ("PAN_EAB_ART",), ("PAN_EAB_VEN",), ("PAN_EAB_Q_ART",), ("PAN_EAB_Q_VEN",),
+            ("PAN_EAB_ART", "PAN_EAB_VEN"),
+        ]
+        for paneles in casos:
+            with self.subTest(paneles=paneles):
+                listado = _examenes_solicitud(self._orden_eab(*paneles))
+                self.assertEqual(listado.count("Ácido láctico / Lactato"), 1)
+                for cod in paneles:
+                    self.assertEqual(listado.count(f"Gases {cod}"), 1)
+                self.assertNotIn("pH gases", listado)
+
+    def test_talon_eab_sin_lact_en_la_orden_no_lo_inventa(self):
+        from laboratorio.talon_pedido_pdf import _examenes_solicitud
+
+        listado = _examenes_solicitud(self._orden_eab("PAN_EAB_ART", con_lact=False))
+        self.assertEqual(listado, ["Gases PAN_EAB_ART"])
+
+    def test_talon_pdf_eab_con_lact_200(self):
+        sol = self._orden_eab("PAN_EAB_ART", "PAN_EAB_VEN")
+        self.client.force_authenticate(self.lab)
+        r = self.client.get(f"/api/lab/solicitudes/{sol.pk}/talon-pdf/")
+        self.assertEqual(r.status_code, status.HTTP_200_OK)
+        self.assertTrue(r.content.startswith(b"%PDF"))
+
     def test_talon_pdf_medico_403(self):
         self.client.force_authenticate(self.med)
         r = self.client.get(f"/api/lab/solicitudes/{self.sol.pk}/talon-pdf/")
