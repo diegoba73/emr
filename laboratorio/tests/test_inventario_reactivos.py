@@ -1,4 +1,5 @@
 """Consumo de reactivos al cargar resultados + recetas + alertas."""
+from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -6,7 +7,11 @@ from django.test import TestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from laboratorio.inventario_service import alertas, egresar_por_resultado
+from laboratorio.inventario_service import (
+    alertas,
+    determinaciones_disponibles,
+    egresar_por_resultado,
+)
 from laboratorio.models import ResultadoExamen, SolicitudExamen, TipoExamen, TipoMuestra
 from laboratorio.models_inventario import (
     ConsumoInsumoExamen,
@@ -88,6 +93,110 @@ class TestEgresoPorResultado(TestCase):
             ).count(),
             1,
         )
+
+    def _rinde(self, n, *, cantidad=4):
+        self.cartucho.determinaciones_por_envase = n
+        self.cartucho.save()
+        self.lote.cantidad = cantidad
+        self.lote.save()
+
+    def _egresar(self, resultado=None):
+        out = egresar_por_resultado(resultado or self.res, user=self.user)
+        self.lote.refresh_from_db()
+        return out
+
+    def test_rendimiento_descuenta_una_determinacion(self):
+        self._rinde(200)
+        self.assertTrue(self._egresar()["ok"])
+        self.assertEqual((self.lote.cantidad, self.lote.determinaciones_usadas), (4, 1))
+        self.assertEqual(determinaciones_disponibles(self.cartucho), 799)
+        mov = MovimientoStock.objects.get(resultado_id=self.res.id)
+        self.assertEqual((mov.cantidad, mov.en_determinaciones), (1, True))
+        # Idempotente también en determinaciones.
+        self._egresar()
+        self.assertEqual(determinaciones_disponibles(self.cartucho), 799)
+
+    def test_rendimiento_agota_envase_y_lote(self):
+        self._rinde(2, cantidad=2)
+        self.lote.determinaciones_usadas = 1
+        self.lote.save()
+        self._egresar()
+        self.assertEqual((self.lote.cantidad, self.lote.determinaciones_usadas), (1, 0))
+        ConsumoInsumoExamen.objects.create(
+            tipo_examen=self.ex2, insumo=self.cartucho, cantidad_por_determinacion=2
+        )
+        self._egresar(self.res2)
+        self.assertEqual((self.lote.cantidad, self.lote.determinaciones_usadas), (0, 0))
+
+    def test_rendimiento_fefo_reparte_entre_lotes(self):
+        self._rinde(10, cantidad=1)
+        self.lote.fecha_vencimiento = date(2030, 1, 1)
+        self.lote.determinaciones_usadas = 9
+        self.lote.save()
+        otro = LoteInsumo.objects.create(
+            insumo=self.cartucho, codigo_lote="L2", cantidad=1,
+            fecha_vencimiento=date(2031, 1, 1),
+        )
+        ConsumoInsumoExamen.objects.filter(insumo=self.cartucho).update(
+            cantidad_por_determinacion=3
+        )
+        self.assertEqual(len(self._egresar()["movimientos"]), 2)
+        otro.refresh_from_db()
+        self.assertEqual(self.lote.cantidad, 0)
+        self.assertEqual((otro.cantidad, otro.determinaciones_usadas), (1, 2))
+
+    def test_rendimiento_insuficiente_no_descuenta(self):
+        self._rinde(10, cantidad=0)
+        out = self._egresar()
+        self.assertFalse(out["ok"])
+        self.assertIn("determinaciones", out["warnings"][0])
+
+    def test_rendimiento_corregido_a_la_baja_no_resta_envases_cerrados(self):
+        self._rinde(200, cantidad=3)
+        self.lote.determinaciones_usadas = 180
+        self.lote.save()
+        self.cartucho.determinaciones_por_envase = 150
+        self.cartucho.save()
+        self.assertEqual(determinaciones_disponibles(self.cartucho), 300)
+        self._egresar()
+        self.assertEqual((self.lote.cantidad, self.lote.determinaciones_usadas), (2, 1))
+
+    def test_alertas_ritmo_en_determinaciones(self):
+        self._rinde(200, cantidad=6)
+        self._egresar()
+        # 1199 det. a 1/30 por día: sobra stock, no se sugiere pedir.
+        self.assertNotIn(
+            self.cartucho.id, [p["insumo_id"] for p in alertas()["pedidos"]]
+        )
+        MovimientoStock.objects.filter(resultado_id=self.res.id).update(cantidad=3000)
+        ped = next(p for p in alertas()["pedidos"] if p["insumo_id"] == self.cartucho.id)
+        self.assertEqual(ped["determinaciones_disponibles"], 1199)
+        self.assertEqual(ped["dias_restantes_stock"], 11)
+        self.assertEqual(ped["cantidad_sugerida"], 15)  # 3000 det. / 200
+
+    def test_api_rendimiento_y_uso_del_envase_abierto(self):
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        url_i = f"/api/lab/inventario/insumos/{self.cartucho.id}/"
+        url_l = f"/api/lab/inventario/lotes/{self.lote.id}/"
+        self.assertEqual(
+            client.patch(url_l, {"determinaciones_usadas": 5}, format="json").status_code, 400
+        )
+        r = client.patch(url_i, {"determinaciones_por_envase": 100}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["determinaciones_disponibles"], 1000)
+        r = client.patch(url_l, {"determinaciones_usadas": 5}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["determinaciones_disponibles"], 995)
+        for url, body in (
+            (url_l, {"determinaciones_usadas": 100}),
+            (url_i, {"determinaciones_por_envase": 0}),
+            (url_i, {"unidad": "test"}),
+            (url_i, {"unidad": "ml"}),
+        ):
+            self.assertEqual(client.patch(url, body, format="json").status_code, 400, body)
+        r = client.patch(url_l, {"cantidad": 0}, format="json")
+        self.assertEqual(r.data["determinaciones_usadas"], 0)
 
     def test_idempotente_segunda_llamada(self):
         self.res.valor_obtenido = "100"
@@ -248,6 +357,7 @@ class TestConsumoInsumoApi(TestCase):
             nombre="TSH Finecare",
             tipo=InsumoLab.Tipo.REACTIVO,
             unidad="cartucho",
+            determinaciones_por_envase=25,
             activo=True,
         )
 
@@ -274,6 +384,57 @@ class TestConsumoInsumoApi(TestCase):
         self.assertTrue(any(x["id"] == cid for x in results))
         d = self.client.delete(f"/api/lab/inventario/consumos-examen/{cid}/")
         self.assertEqual(d.status_code, status.HTTP_204_NO_CONTENT)
+
+    def test_consumo_exige_rendimiento_si_cuenta_en_envases(self):
+        self.insumo.determinaciones_por_envase = None
+        for unidad, esperado in (("caja", 400), ("test", 201)):
+            with self.subTest(unidad=unidad):
+                self.insumo.unidad = unidad
+                self.insumo.save()
+                r = self.client.post(
+                    "/api/lab/inventario/consumos-examen/",
+                    {"tipo_examen": self.ex.id, "insumo": self.insumo.id},
+                    format="json",
+                )
+                self.assertEqual(r.status_code, esperado, r.data)
+
+    def test_alta_exige_rendimiento_si_cuenta_en_envases(self):
+        url = "/api/lab/inventario/insumos/"
+        for unidad, det, tipo, esperado in (
+            ("cartucho", None, "REACTIVO", 400),
+            ("caja", None, "REACTIVO", 400),
+            ("pack", None, "REACTIVO", 400),
+            ("kit", None, "REACTIVO", 400),
+            ("caja", 60, "REACTIVO", 201),
+            ("test", None, "REACTIVO", 201),
+            ("ml", None, "REACTIVO", 201),
+            ("caja", None, "TUBO", 201),
+        ):
+            with self.subTest(unidad=unidad, det=det, tipo=tipo):
+                r = self.client.post(
+                    url,
+                    {
+                        "codigo": f"{tipo}-{unidad}-{det}",
+                        "nombre": "X",
+                        "tipo": tipo,
+                        "unidad": unidad,
+                        "determinaciones_por_envase": det,
+                    },
+                    format="json",
+                )
+                self.assertEqual(r.status_code, esperado, r.data)
+
+    def test_reactivo_previo_sin_rendimiento_admite_otros_cambios(self):
+        InsumoLab.objects.filter(pk=self.insumo.pk).update(determinaciones_por_envase=None)
+        url = f"/api/lab/inventario/insumos/{self.insumo.id}/"
+        for body, esperado in (
+            ({"ref_comercial": "W1"}, 200),
+            ({"unidad": "kit"}, 400),
+            ({"activo": False}, 200),
+        ):
+            with self.subTest(body=body):
+                r = self.client.patch(url, body, format="json")
+                self.assertEqual(r.status_code, esperado, r.data)
 
     def test_consumo_solo_reactivo_permitido(self):
         r = self.client.post(
@@ -375,6 +536,7 @@ class TestInsumoRefComercial(TestCase):
                 "nombre": "Wiener Creatinina enzimática",
                 "tipo": "REACTIVO",
                 "unidad": "cartucho",
+                "determinaciones_por_envase": 200,
                 "ref_comercial": "1008149",
                 "proveedor": "Wiener",
                 "activo": True,

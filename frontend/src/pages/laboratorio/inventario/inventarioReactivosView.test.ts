@@ -5,10 +5,13 @@ import {
 import type { User } from '../../../types';
 import {
   esReactivo,
+  admiteDeterminacionesPorEnvase,
   estadoCatalogoDisplay,
+  faltaDeterminacionesPorEnvase,
   existenciaDisplay,
   filterReactivosPorEquipo,
   labelTipoInsumoVista,
+  opcionesUnidad,
   refComercialDisplay,
   resumenReactivosVista,
   type InsumoVista,
@@ -94,6 +97,33 @@ describe('inventarioReactivosView (Ticket C)', () => {
     const con = existenciaDisplay(12, 'test');
     expect(con.sinExistencia).toBe(false);
     expect(con.text).toBe('12 test');
+  });
+
+  it('muestra determinaciones cuando el envase tiene rendimiento', () => {
+    expect(existenciaDisplay(4, 'cartucho', 799).text).toBe('799 det. (4 cartucho)');
+    expect(existenciaDisplay(4, 'cartucho', null).text).toBe('4 cartucho');
+    expect(existenciaDisplay(0, 'cartucho', 0).sinExistencia).toBe(true);
+    expect(admiteDeterminacionesPorEnvase('cartucho')).toBe(true);
+    expect(admiteDeterminacionesPorEnvase('kit')).toBe(true);
+    expect(admiteDeterminacionesPorEnvase('caja')).toBe(true);
+    expect(admiteDeterminacionesPorEnvase('test')).toBe(false);
+    expect(admiteDeterminacionesPorEnvase('ml')).toBe(false);
+  });
+
+  it('exige rendimiento solo si el stock se cuenta en envases', () => {
+    ['cartucho', 'caja', 'pack', 'kit'].forEach((u) => {
+      expect(faltaDeterminacionesPorEnvase(u, '')).toBe(true);
+      expect(faltaDeterminacionesPorEnvase(u, null)).toBe(true);
+      expect(faltaDeterminacionesPorEnvase(u, '0')).toBe(true);
+      expect(faltaDeterminacionesPorEnvase(u, 60)).toBe(false);
+    });
+    expect(faltaDeterminacionesPorEnvase('test', '')).toBe(false);
+    expect(faltaDeterminacionesPorEnvase('ml', null)).toBe(false);
+  });
+
+  it('no pierde una unidad guardada fuera de las habituales', () => {
+    expect(opcionesUnidad(['cartucho', 'kit'], 'u')).toEqual(['cartucho', 'kit', 'u']);
+    expect(opcionesUnidad(['cartucho', 'kit'], 'kit')).toEqual(['cartucho', 'kit']);
   });
 
   it('diferencia tipos de insumo', () => {

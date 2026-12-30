@@ -53,10 +53,13 @@ import type { LimsTipoExamen } from '../../../types/lims';
 import { getSafeApiErrorMessage, isProtectedDeleteError } from '../../../utils/apiError';
 import { formatFechaHoraDisplay } from '../../../utils/dateFieldFormat';
 import {
+  admiteDeterminacionesPorEnvase,
   estadoCatalogoDisplay,
   existenciaDisplay,
+  faltaDeterminacionesPorEnvase,
   filterReactivosPorEquipo,
   labelTipoInsumoVista,
+  opcionesUnidad,
   refComercialDisplay,
   resumenReactivosVista,
 } from './inventarioReactivosView';
@@ -81,7 +84,7 @@ const inventarioTableWrapSx = {
 
 type ProductoTipo = InsumoLab['tipo'];
 
-const UNIDADES_COMUNES = ['cartucho', 'ml', 'test', 'pack'] as const;
+const UNIDADES_COMUNES = ['cartucho', 'caja', 'pack', 'kit', 'test', 'ml'] as const;
 
 const emptyReactivoForm = {
   codigo: '',
@@ -90,10 +93,18 @@ const emptyReactivoForm = {
   stock_min: '10',
   proveedor: '',
   ref_comercial: '',
-  volumen_por_unidad: '',
+  determinaciones_por_envase: '',
   composicion: '' as InsumoLab['composicion'],
   canal_analizador: '' as InsumoLab['canal_analizador'],
   equipo: '',
+};
+
+const emptyLoteForm = {
+  producto: '',
+  codigo_lote: '',
+  cantidad: '',
+  determinaciones_usadas: '',
+  fecha_vencimiento: '',
 };
 
 const emptyInsumoForm = {
@@ -147,12 +158,7 @@ const InventarioPage: React.FC = () => {
 
   const [reactivoForm, setReactivoForm] = useState(emptyReactivoForm);
   const [insumoForm, setInsumoForm] = useState(emptyInsumoForm);
-  const [loteForm, setLoteForm] = useState({
-    producto: '',
-    codigo_lote: '',
-    cantidad: '',
-    fecha_vencimiento: '',
-  });
+  const [loteForm, setLoteForm] = useState(emptyLoteForm);
   const [consumoForm, setConsumoForm] = useState({
     reactivo: '',
     cantidad: '1',
@@ -253,6 +259,12 @@ const InventarioPage: React.FC = () => {
   );
 
   const submitReactivo = async () => {
+    if (
+      faltaDeterminacionesPorEnvase(reactivoForm.unidad, reactivoForm.determinaciones_por_envase)
+    ) {
+      toast.error(`Completá cuántas determinaciones rinde cada ${reactivoForm.unidad}`);
+      return;
+    }
     try {
       const body = {
         codigo: reactivoForm.codigo.trim(),
@@ -262,9 +274,11 @@ const InventarioPage: React.FC = () => {
         stock_min: Number(reactivoForm.stock_min) || 0,
         proveedor: reactivoForm.proveedor.trim(),
         ref_comercial: reactivoForm.ref_comercial.trim(),
-        volumen_por_unidad: reactivoForm.volumen_por_unidad
-          ? reactivoForm.volumen_por_unidad
-          : null,
+        determinaciones_por_envase:
+          admiteDeterminacionesPorEnvase(reactivoForm.unidad) &&
+          reactivoForm.determinaciones_por_envase
+            ? Number(reactivoForm.determinaciones_por_envase)
+            : null,
         composicion: reactivoForm.composicion,
         canal_analizador: reactivoForm.canal_analizador,
         equipo: reactivoForm.equipo ? Number(reactivoForm.equipo) : null,
@@ -325,13 +339,21 @@ const InventarioPage: React.FC = () => {
         fecha_vencimiento: loteForm.fecha_vencimiento || null,
       };
       if (editingLoteId) {
-        await patchLoteInsumo(editingLoteId, body);
+        // Solo si se corrigió a mano: la carga de resultados lo mueve mientras se edita.
+        const usadas = Number(loteForm.determinaciones_usadas) || 0;
+        const original = lotes.find((l) => l.id === editingLoteId)?.determinaciones_usadas ?? 0;
+        await patchLoteInsumo(editingLoteId, {
+          ...body,
+          ...(productoLote?.determinaciones_por_envase && usadas !== original
+            ? { determinaciones_usadas: usadas }
+            : {}),
+        });
         toast.success('Lote actualizado');
       } else {
         await createLoteInsumo(body);
         toast.success('Lote cargado');
       }
-      setLoteForm({ producto: '', codigo_lote: '', cantidad: '', fecha_vencimiento: '' });
+      setLoteForm(emptyLoteForm);
       setEditingLoteId(null);
       load();
     } catch (e) {
@@ -342,6 +364,14 @@ const InventarioPage: React.FC = () => {
   const submitConsumo = async () => {
     if (!examenId || !consumoForm.reactivo) {
       toast.error('Elegí el ensayo y el reactivo a descontar');
+      return;
+    }
+    const reactivo = productos.find((p) => String(p.id) === consumoForm.reactivo);
+    if (
+      reactivo &&
+      faltaDeterminacionesPorEnvase(reactivo.unidad, reactivo.determinaciones_por_envase)
+    ) {
+      toast.error(`Antes de vincular ${reactivo.codigo}, cargale “Det. / envase” en Reactivos`);
       return;
     }
     try {
@@ -424,7 +454,8 @@ const InventarioPage: React.FC = () => {
       stock_min: String(r.stock_min ?? 0),
       proveedor: r.proveedor || '',
       ref_comercial: r.ref_comercial || '',
-      volumen_por_unidad: r.volumen_por_unidad != null ? String(r.volumen_por_unidad) : '',
+      determinaciones_por_envase:
+        r.determinaciones_por_envase != null ? String(r.determinaciones_por_envase) : '',
       composicion: r.composicion || '',
       canal_analizador: r.canal_analizador || '',
       equipo: r.equipo != null ? String(r.equipo) : '',
@@ -449,6 +480,7 @@ const InventarioPage: React.FC = () => {
       producto: String(l.insumo),
       codigo_lote: l.codigo_lote,
       cantidad: String(l.cantidad),
+      determinaciones_usadas: String(l.determinaciones_usadas ?? 0),
       fecha_vencimiento: l.fecha_vencimiento || '',
     });
   };
@@ -549,6 +581,13 @@ const InventarioPage: React.FC = () => {
             tienen contrato de API informativo: se consultan en la matriz documental, no aquí.
           </Alert>
 
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            <strong>Unidad</strong>: en qué contás el stock. <strong>Det. / envase</strong>: cuántas
+            determinaciones rinde cada cartucho, caja, pack o kit (ej. caja de 60 tests: 60); con ese
+            dato cada resultado descuenta de a una. Es obligatorio, salvo en test (unidades sueltas) y
+            ml.
+          </Typography>
+
           <Stack spacing={1.5} sx={{ mb: 2 }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} flexWrap="wrap" useFlexGap>
               <TextField
@@ -580,7 +619,7 @@ const InventarioPage: React.FC = () => {
                   value={reactivoForm.unidad}
                   onChange={(e) => setReactivoForm((p) => ({ ...p, unidad: e.target.value }))}
                 >
-                  {UNIDADES_COMUNES.map((u) => (
+                  {opcionesUnidad(UNIDADES_COMUNES, reactivoForm.unidad).map((u) => (
                     <MenuItem key={u} value={u}>
                       {u}
                     </MenuItem>
@@ -589,13 +628,21 @@ const InventarioPage: React.FC = () => {
               </FormControl>
               <TextField
                 size="small"
-                label="ml / envase"
+                label="Det. / envase"
                 type="number"
-                value={reactivoForm.volumen_por_unidad}
-                onChange={(e) =>
-                  setReactivoForm((p) => ({ ...p, volumen_por_unidad: e.target.value }))
+                required={admiteDeterminacionesPorEnvase(reactivoForm.unidad)}
+                disabled={!admiteDeterminacionesPorEnvase(reactivoForm.unidad)}
+                value={
+                  admiteDeterminacionesPorEnvase(reactivoForm.unidad)
+                    ? reactivoForm.determinaciones_por_envase
+                    : ''
                 }
-                sx={{ width: 120 }}
+                onChange={(e) =>
+                  setReactivoForm((p) => ({ ...p, determinaciones_por_envase: e.target.value }))
+                }
+                sx={{ width: 130 }}
+                placeholder="ej. 200"
+                inputProps={{ min: 1, step: 1, 'aria-label': 'Determinaciones por envase' }}
               />
               <TextField
                 size="small"
@@ -693,7 +740,7 @@ const InventarioPage: React.FC = () => {
                 <TableCell>Catálogo</TableCell>
                 <TableCell align="right">Existencia</TableCell>
                 <TableCell>Unidad</TableCell>
-                <TableCell align="right">ml/env.</TableCell>
+                <TableCell align="right">Det./env.</TableCell>
                 <TableCell>Contenido</TableCell>
                 <TableCell>Línea</TableCell>
                 <TableCell align="right">Mín.</TableCell>
@@ -703,7 +750,11 @@ const InventarioPage: React.FC = () => {
             <TableBody>
               {reactivos.map((r) => {
                 const refInfo = refComercialDisplay(r.ref_comercial);
-                const exist = existenciaDisplay(r.stock_actual, r.unidad);
+                const exist = existenciaDisplay(
+                  r.stock_actual,
+                  r.unidad,
+                  r.determinaciones_disponibles
+                );
                 return (
                   <TableRow key={r.id}>
                     <TableCell>{r.codigo}</TableCell>
@@ -732,7 +783,20 @@ const InventarioPage: React.FC = () => {
                       </Typography>
                     </TableCell>
                     <TableCell>{r.unidad}</TableCell>
-                    <TableCell align="right">{r.volumen_por_unidad ?? '—'}</TableCell>
+                    <TableCell align="right">
+                      {faltaDeterminacionesPorEnvase(r.unidad, r.determinaciones_por_envase) ? (
+                        <Typography
+                          component="span"
+                          variant="body2"
+                          color="warning.main"
+                          fontWeight={600}
+                        >
+                          Falta
+                        </Typography>
+                      ) : (
+                        r.determinaciones_por_envase ?? '—'
+                      )}
+                    </TableCell>
                     <TableCell>{labelComposicion(r.composicion)}</TableCell>
                     <TableCell>{labelCanal(r.canal_analizador)}</TableCell>
                     <TableCell align="right">{r.stock_min}</TableCell>
@@ -917,9 +981,12 @@ const InventarioPage: React.FC = () => {
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
             Cantidad en la unidad del producto (cartuchos, ml, tests…).
             {productoLote
-              ? ` Seleccionado: ${productoLote.codigo} → unidad “${productoLote.unidad}”${
-                  productoLote.volumen_por_unidad
-                    ? `, ${productoLote.volumen_por_unidad} ml/envase`
+              ? ` Seleccionado: ${productoLote.codigo} → unidad “${productoLote.unidad}”.`
+              : ''}
+            {productoLote?.determinaciones_por_envase
+              ? ` Cada envase rinde ${productoLote.determinaciones_por_envase} determinaciones${
+                  Number(loteForm.cantidad) > 0
+                    ? `: ${Number(loteForm.cantidad) * productoLote.determinaciones_por_envase} en total`
                     : ''
                 }.`
               : ''}
@@ -964,6 +1031,19 @@ const InventarioPage: React.FC = () => {
               onChange={(e) => setLoteForm((p) => ({ ...p, cantidad: e.target.value }))}
               sx={{ width: 140 }}
             />
+            {editingLoteId && productoLote?.determinaciones_por_envase ? (
+              <TextField
+                size="small"
+                label="Det. usadas (envase abierto)"
+                type="number"
+                value={loteForm.determinaciones_usadas}
+                onChange={(e) =>
+                  setLoteForm((p) => ({ ...p, determinaciones_usadas: e.target.value }))
+                }
+                inputProps={{ min: 0, max: productoLote.determinaciones_por_envase - 1 }}
+                sx={{ width: 220 }}
+              />
+            ) : null}
             <TextField
               size="small"
               type="date"
@@ -980,7 +1060,7 @@ const InventarioPage: React.FC = () => {
                 variant="outlined"
                 onClick={() => {
                   setEditingLoteId(null);
-                  setLoteForm({ producto: '', codigo_lote: '', cantidad: '', fecha_vencimiento: '' });
+                  setLoteForm(emptyLoteForm);
                 }}
               >
                 Cancelar
@@ -1014,7 +1094,12 @@ const InventarioPage: React.FC = () => {
                     {l.insumo_codigo} — {l.insumo_nombre}
                   </TableCell>
                   <TableCell>{l.codigo_lote}</TableCell>
-                  <TableCell align="right">{l.cantidad}</TableCell>
+                  <TableCell align="right">
+                    {l.cantidad}
+                    {l.determinaciones_disponibles != null
+                      ? ` (${l.determinaciones_disponibles} det.)`
+                      : ''}
+                  </TableCell>
                   <TableCell>{l.fecha_vencimiento || '—'}</TableCell>
                   <TableCell align="right">
                     <Button size="small" onClick={() => startEditLote(l)}>
@@ -1045,8 +1130,9 @@ const InventarioPage: React.FC = () => {
       {tab === 3 && (
         <Box>
           <Alert severity="info" sx={{ mb: 2 }}>
-            Definí qué reactivo se descuenta al cargar el resultado de cada ensayo (ej. Glucosa → 1
-            cartucho). Sin vínculo, la carga no mueve stock.
+            Definí qué reactivo se descuenta al cargar el resultado de cada ensayo. Si el reactivo
+            se cuenta en envases, la cantidad es en determinaciones (normalmente 1) y necesita “Det. /
+            envase”. Sin vínculo, la carga no mueve stock.
           </Alert>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
             <FormControl size="small" sx={{ minWidth: 140 }}>
@@ -1160,7 +1246,10 @@ const InventarioPage: React.FC = () => {
                   <TableCell>
                     {c.insumo_nombre} — {c.insumo_codigo} ({c.insumo_unidad})
                   </TableCell>
-                  <TableCell align="right">{c.cantidad_por_determinacion}</TableCell>
+                  <TableCell align="right">
+                    {Number(c.cantidad_por_determinacion)}{' '}
+                    {c.insumo_determinaciones_por_envase ? 'det.' : c.insumo_unidad}
+                  </TableCell>
                   <TableCell align="right">
                     <Button size="small" onClick={() => startEditConsumo(c)}>
                       Editar
@@ -1216,7 +1305,10 @@ const InventarioPage: React.FC = () => {
                   <TableCell>{m.tipo}</TableCell>
                   <TableCell>{m.insumo_codigo}</TableCell>
                   <TableCell>{m.lote_codigo}</TableCell>
-                  <TableCell align="right">{m.cantidad}</TableCell>
+                  <TableCell align="right">
+                    {m.cantidad}
+                    {m.en_determinaciones ? ' det.' : ''}
+                  </TableCell>
                   <TableCell>{m.motivo}</TableCell>
                 </TableRow>
               ))}
@@ -1264,7 +1356,7 @@ const InventarioPage: React.FC = () => {
                     </TableCell>
                     <TableCell>{p.proveedor || '—'}</TableCell>
                     <TableCell align="right">
-                      {p.stock_actual} {p.unidad}
+                      {existenciaDisplay(p.stock_actual, p.unidad, p.determinaciones_disponibles).text}
                     </TableCell>
                     <TableCell align="right">{p.stock_min}</TableCell>
                     <TableCell align="right">{p.cantidad_sugerida}</TableCell>

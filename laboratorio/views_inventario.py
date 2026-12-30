@@ -114,6 +114,9 @@ class MovimientoStockViewSet(viewsets.ModelViewSet):
                 else:
                     LoteInsumo.objects.filter(pk=lote.pk).update(cantidad=cantidad)
                 lote.refresh_from_db()
+                if lote.cantidad == 0 and lote.determinaciones_usadas:
+                    lote.determinaciones_usadas = 0
+                    lote.save(update_fields=["determinaciones_usadas", "updated_at"])
                 mov = MovimientoStock.objects.create(
                     tipo=tipo,
                     lote=lote,

@@ -34,6 +34,25 @@ def stock_insumo(insumo: InsumoLab) -> int:
     )
 
 
+def determinaciones_disponibles_lote(lote: LoteInsumo, por_envase: int) -> int:
+    """Determinaciones que quedan en el lote, descontando lo usado del envase abierto."""
+    # El tope cubre un rendimiento corregido a la baja: el envase abierto queda agotado
+    # sin restarle a los cerrados.
+    usadas = min(lote.determinaciones_usadas, por_envase)
+    return max(0, lote.cantidad * por_envase - usadas)
+
+
+def determinaciones_disponibles(insumo: InsumoLab) -> int | None:
+    """Total en lotes activos; None si el producto no se cuenta por determinaciones."""
+    por_envase = insumo.determinaciones_por_envase
+    if not por_envase:
+        return None
+    return sum(
+        determinaciones_disponibles_lote(lote, por_envase)
+        for lote in LoteInsumo.objects.filter(insumo=insumo, activo=True)
+    )
+
+
 def _unidades_a_egresar(cantidad: Decimal | int | float) -> int:
     """Stock es entero: redondeo hacia arriba de la receta (mín. 1 si > 0)."""
     d = Decimal(str(cantidad))
@@ -74,18 +93,27 @@ def _egresar_de_insumo(
     siembra_id: int | None = None,
     resultado_id: int | None = None,
 ) -> dict[str, Any]:
+    """Resta `cantidad` por FEFO: determinaciones si el insumo las define, si no unidades."""
     if cantidad <= 0:
         return {"ok": True, "movimientos": [], "warning": None}
+
+    por_envase = insumo.determinaciones_por_envase or None
+
+    def disponible_en(lote: LoteInsumo) -> int:
+        if por_envase:
+            return determinaciones_disponibles_lote(lote, por_envase)
+        return lote.cantidad
 
     lotes = list(
         LoteInsumo.objects.select_for_update()
         .filter(insumo=insumo, activo=True, cantidad__gt=0)
         .order_by(F("fecha_vencimiento").asc(nulls_last=True), "id")
     )
-    disponible = sum(l.cantidad for l in lotes)
+    disponible = sum(disponible_en(l) for l in lotes)
     if disponible < cantidad:
         msg = (
-            f"Stock insuficiente de {insumo.codigo}: hay {disponible}, se requieren {cantidad}."
+            f"Stock insuficiente de {insumo.codigo}: hay {disponible}, se requieren {cantidad}"
+            f"{' determinaciones' if por_envase else ''}."
         )
         if _strict():
             raise ValidationError(msg)
@@ -97,13 +125,22 @@ def _egresar_de_insumo(
     for lote in lotes:
         if restante <= 0:
             break
-        take = min(lote.cantidad, restante)
-        lote.cantidad -= take
-        lote.save(update_fields=["cantidad", "updated_at"])
+        en_lote = disponible_en(lote)
+        take = min(en_lote, restante)
+        if take <= 0:
+            continue
+        if por_envase:
+            quedan = en_lote - take
+            lote.cantidad = math.ceil(quedan / por_envase)
+            lote.determinaciones_usadas = lote.cantidad * por_envase - quedan
+        else:
+            lote.cantidad -= take
+        lote.save(update_fields=["cantidad", "determinaciones_usadas", "updated_at"])
         mov = MovimientoStock.objects.create(
             tipo=MovimientoStock.Tipo.EGRESO,
             lote=lote,
             cantidad=take,
+            en_determinaciones=bool(por_envase),
             motivo=motivo or "Egreso operativo",
             usuario=user,
             muestra_id=muestra_id,
@@ -228,12 +265,15 @@ def egresar_por_resultado(resultado, *, user=None) -> dict[str, Any]:
     }
 
 
-def _consumo_egresos_desde(insumo_id: int, desde) -> int:
+def _consumo_egresos_desde(insumo_id: int, desde, *, en_determinaciones: bool = False) -> int:
+    # No se mezclan unidades: los egresos en envases previos a definir el rendimiento
+    # no son convertibles (cada resultado restaba un envase entero).
     return (
         MovimientoStock.objects.filter(
             tipo=MovimientoStock.Tipo.EGRESO,
             lote__insumo_id=insumo_id,
             created_at__gte=desde,
+            en_determinaciones=en_determinaciones,
         ).aggregate(t=Sum("cantidad"))["t"]
         or 0
     )
@@ -250,12 +290,22 @@ def alertas(*, dias_vencimiento: int = 30, dias_proyeccion: int = 14) -> dict[st
     pedidos = []
     for insumo in InsumoLab.objects.filter(activo=True).select_related("equipo"):
         actual = stock_insumo(insumo)
-        cons_7 = _consumo_egresos_desde(insumo.id, desde_7)
-        cons_30 = _consumo_egresos_desde(insumo.id, desde_30)
+        por_envase = insumo.determinaciones_por_envase or None
+        disp_det = determinaciones_disponibles(insumo)
+        cons_7 = _consumo_egresos_desde(
+            insumo.id, desde_7, en_determinaciones=bool(por_envase)
+        )
+        cons_30 = _consumo_egresos_desde(
+            insumo.id, desde_30, en_determinaciones=bool(por_envase)
+        )
+        # Lo que se pide siempre va en envases/unidades de compra.
+        cons_7_unidades = math.ceil(cons_7 / por_envase) if por_envase else cons_7
         sugerido = max(0, insumo.stock_min - actual)
         ritmo_diario = cons_30 / 30.0 if cons_30 else 0.0
         dias_restantes_stock = (
-            int(actual / ritmo_diario) if ritmo_diario > 0 else None
+            int((disp_det if por_envase else actual) / ritmo_diario)
+            if ritmo_diario > 0
+            else None
         )
         ritmo_alto = bool(
             dias_restantes_stock is not None and dias_restantes_stock <= dias_proyeccion
@@ -275,10 +325,13 @@ def alertas(*, dias_vencimiento: int = 30, dias_proyeccion: int = 14) -> dict[st
                         insumo.equipo.codigo if getattr(insumo, "equipo_id", None) else None
                     ),
                     "stock_actual": actual,
+                    "determinaciones_disponibles": disp_det,
                     "stock_min": insumo.stock_min,
                     "consumo_7d": cons_7,
                     "consumo_30d": cons_30,
-                    "cantidad_sugerida": max(sugerido, cons_7 if ritmo_alto else 0),
+                    "cantidad_sugerida": max(
+                        sugerido, cons_7_unidades if ritmo_alto else 0
+                    ),
                     "ritmo_alto": ritmo_alto,
                     "dias_restantes_stock": dias_restantes_stock,
                 }

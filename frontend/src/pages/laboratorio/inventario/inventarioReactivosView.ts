@@ -40,7 +40,8 @@ export function refComercialDisplay(ref: string | null | undefined): {
  */
 export function existenciaDisplay(
   stockActual: number,
-  unidad: string
+  unidad: string,
+  determinaciones?: number | null
 ): {
   text: string;
   sinExistencia: boolean;
@@ -51,10 +52,31 @@ export function existenciaDisplay(
     return { text: `Sin existencia (0 ${unidad || 'u'})`, sinExistencia: true, cantidad: 0 };
   }
   return {
-    text: `${cantidad} ${unidad || 'u'}`,
+    text:
+      determinaciones != null
+        ? `${determinaciones} det. (${cantidad} ${unidad || 'u'})`
+        : `${cantidad} ${unidad || 'u'}`,
     sinExistencia: false,
     cantidad,
   };
+}
+
+/** En test y ml el stock no se cuenta en envases: no hay rendimiento por envase. */
+export function admiteDeterminacionesPorEnvase(unidad: string): boolean {
+  return !['test', 'ml'].includes((unidad || '').trim().toLowerCase());
+}
+
+/** Reactivo en envases sin rendimiento: cada resultado descontaría un envase entero. */
+export function faltaDeterminacionesPorEnvase(
+  unidad: string,
+  determinaciones: string | number | null | undefined
+): boolean {
+  return admiteDeterminacionesPorEnvase(unidad) && !(Number(determinaciones) >= 1);
+}
+
+/** Conserva la unidad guardada aunque no esté entre las habituales. */
+export function opcionesUnidad(comunes: readonly string[], actual: string): string[] {
+  return !actual || comunes.includes(actual) ? [...comunes] : [...comunes, actual];
 }
 
 export function estadoCatalogoDisplay(): string {

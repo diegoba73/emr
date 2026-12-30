@@ -1559,6 +1559,9 @@ export interface InsumoLab {
   ref_comercial?: string;
   unidades_por_caja?: number | null;
   volumen_por_unidad?: string | number | null;
+  /** Rendimiento de cada envase; con valor, el stock descuenta por determinación. */
+  determinaciones_por_envase?: number | null;
+  determinaciones_disponibles?: number | null;
   composicion: '' | 'SOLO_A' | 'A_B' | 'OTRO';
   canal_analizador: '' | 'DEDICADO' | 'ABIERTO';
   activo: boolean;
@@ -1571,6 +1574,10 @@ export interface LoteInsumo {
   insumo_nombre: string;
   codigo_lote: string;
   cantidad: number;
+  /** Ya consumidas del envase abierto. */
+  determinaciones_usadas?: number;
+  determinaciones_por_envase?: number | null;
+  determinaciones_disponibles?: number | null;
   fecha_vencimiento: string | null;
   ubicacion: string;
   activo: boolean;
@@ -1585,6 +1592,7 @@ export interface MovimientoStock {
   insumo_codigo: string;
   canal_analizador?: string;
   cantidad: number;
+  en_determinaciones?: boolean;
   motivo: string;
   created_at: string;
   muestra_id: number | null;
@@ -1601,6 +1609,7 @@ export interface ConsumoInsumoExamen {
   insumo_codigo: string;
   insumo_nombre: string;
   insumo_unidad: string;
+  insumo_determinaciones_por_envase?: number | null;
   canal_analizador?: string;
   equipo_codigo?: string | null;
   cantidad_por_determinacion: string | number;
@@ -1643,6 +1652,7 @@ export interface InventarioAlertas {
     composicion: string;
     equipo_codigo: string | null;
     stock_actual: number;
+    determinaciones_disponibles?: number | null;
     stock_min: number;
     consumo_7d: number;
     consumo_30d: number;
@@ -1721,6 +1731,7 @@ export async function patchLoteInsumo(
     insumo: number;
     codigo_lote: string;
     cantidad: number;
+    determinaciones_usadas: number;
     fecha_vencimiento: string | null;
     ubicacion: string;
     activo: boolean;

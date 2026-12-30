@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
 
 
@@ -78,6 +79,15 @@ class InsumoLab(models.Model):
         blank=True,
         help_text="Volumen de cada cartucho/pack en ml (ej. 40). Packs hematología/EC90.",
     )
+    determinaciones_por_envase = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+        help_text=(
+            "Cuántas determinaciones rinde cada envase (ej. 200). Si está cargado, "
+            "cada resultado descuenta determinaciones y no envases enteros."
+        ),
+    )
     composicion = models.CharField(
         max_length=20,
         choices=Composicion.choices,
@@ -113,6 +123,14 @@ class LoteInsumo(models.Model):
     insumo = models.ForeignKey(InsumoLab, on_delete=models.CASCADE, related_name="lotes")
     codigo_lote = models.CharField(max_length=80)
     cantidad = models.PositiveIntegerField(default=0)
+    determinaciones_usadas = models.PositiveIntegerField(
+        default=0,
+        help_text=(
+            "Determinaciones ya consumidas del envase abierto. Solo aplica si el "
+            "producto tiene determinaciones_por_envase; el envase abierto sigue "
+            "contando en cantidad hasta agotarse."
+        ),
+    )
     fecha_vencimiento = models.DateField(null=True, blank=True)
     ubicacion = models.CharField(max_length=120, blank=True, default="")
     activo = models.BooleanField(default=True)
@@ -146,7 +164,10 @@ class ConsumoInsumoExamen(models.Model):
         max_digits=12,
         decimal_places=4,
         default=1,
-        help_text="Unidades del insumo restadas por cada resultado cargado.",
+        help_text=(
+            "Cantidad restada por cada resultado cargado: determinaciones si el insumo "
+            "tiene determinaciones_por_envase; si no, unidades del insumo."
+        ),
     )
     rol = models.CharField(
         max_length=40,
@@ -206,6 +227,10 @@ class MovimientoStock(models.Model):
     tipo = models.CharField(max_length=20, choices=Tipo.choices)
     lote = models.ForeignKey(LoteInsumo, on_delete=models.PROTECT, related_name="movimientos")
     cantidad = models.PositiveIntegerField()
+    en_determinaciones = models.BooleanField(
+        default=False,
+        help_text="True si cantidad está en determinaciones y no en unidades de stock.",
+    )
     motivo = models.CharField(max_length=255, blank=True, default="")
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL,
