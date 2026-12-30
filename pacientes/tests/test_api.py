@@ -332,18 +332,44 @@ class TestPacienteAPIPrivacidad:
         assert response.status_code == status.HTTP_403_FORBIDDEN
         assert not Paciente.objects.filter(dni="BIO-ALTA-1").exists()
 
-    def test_laboratorio_no_puede_patch_paciente(self):
-        paciente = Paciente.objects.create(dni="LAB-PATCH-1", nombre="L", apellido="Ab")
+    @pytest.mark.parametrize("crear_user", [_laboratorio_user, _bioquimico_user])
+    def test_operador_lab_edita_datos_personales(self, crear_user):
+        paciente = Paciente.objects.create(
+            dni="30111222", nombre="B", apellido="Ab", observaciones="Previa"
+        )
         client = APIClient()
-        client.force_authenticate(user=_laboratorio_user("lab.alta.patch"))
+        user = crear_user("op.patch.ok")
+        client.force_authenticate(user=user)
         response = client.patch(
             f"/api/pacientes/{paciente.id}/",
-            {"telefono": "2995551212"},
+            # Reenviar el dato clínico sin cambios no es modificarlo.
+            {"telefono": "2995551212", "sexo": "F", "observaciones": "Previa"},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_200_OK, response.data
+        paciente.refresh_from_db()
+        assert paciente.telefono == "2995551212"
+        assert paciente.sexo == "F"
+        assert paciente.modificado_por_id == user.id
+
+    @pytest.mark.parametrize("crear_user", [_laboratorio_user, _bioquimico_user])
+    @pytest.mark.parametrize(
+        "campo", ["antecedentes_personales", "antecedentes_familiares", "observaciones", "user"]
+    )
+    def test_operador_lab_no_edita_campos_clinicos_ni_cuenta(self, campo, crear_user):
+        paciente = Paciente.objects.create(dni="30111223", nombre="B", apellido="Ab")
+        user = crear_user("op.patch.no")
+        client = APIClient()
+        client.force_authenticate(user=user)
+        response = client.patch(
+            f"/api/pacientes/{paciente.id}/",
+            {"telefono": "2995551212", campo: user.id if campo == "user" else "Cambio"},
             format="json",
         )
         assert response.status_code == status.HTTP_403_FORBIDDEN
         paciente.refresh_from_db()
-        assert paciente.telefono != "2995551212"
+        assert not paciente.telefono
+        assert not getattr(paciente, campo)
 
     def test_laboratorio_is_staff_lista_pacientes_sin_bypass_emr(self):
         """Operadores LIMS con is_staff no escalan a PHI vía staff; lectura operativa por rol."""

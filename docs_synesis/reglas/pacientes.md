@@ -33,7 +33,8 @@ Ver `DOC_INVARIANTES.md` (P1–P5). **[RECTOR]**
 | PATCH parcial no exige completar identidad legacy vacía. | **[IMPLEMENTADO]** C2 |
 | Búsqueda: numérico → DNI; texto → nombre/apellido con prioridad. | **[IMPLEMENTADO]** `buscar` |
 | Admin/médico/secretaría/enfermería: listado y búsqueda global, sin exigir vínculos clínicos ni `?all=true`. | **[IMPLEMENTADO]** `pacientes.views` |
-| Laboratorio y bioquímico: listado/búsqueda global; **sin** alta ni PATCH de demografía. | **[IMPLEMENTADO]** alta/edición solo admin/médico/`ROLES_SECRETARIA_EMR` |
+| Laboratorio y bioquímico: listado/búsqueda global; **sin** alta. Ambos editan datos personales, de contacto y cobertura, no antecedentes, observaciones ni la cuenta vinculada (403). | **[IMPLEMENTADO]** alta solo admin/médico/`ROLES_SECRETARIA_EMR` |
+| Nueva orden LIMS: al elegir el paciente se muestra su ficha y quien puede editarla lo hace sin salir de la carga (`PacienteOrdenResumen` + `PacienteFormDialog`). Si cambia la cobertura, se recarga la obra social del pedido. | **[IMPLEMENTADO]** |
 | Paciente solo ve su ficha vía queryset activo. | **[IMPLEMENTADO]** |
 | Alta vinculada a `User` cuando aplica (`ensure_paciente_linked_to_user`). | **[IMPLEMENTADO]** |
 | DELETE físico API: solo `admin`/superuser; 409 si hay historia clínica (órdenes, turnos, atenciones, etc.); afiliaciones sí se borran con la ficha. | **[IMPLEMENTADO]** |

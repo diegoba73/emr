@@ -53,6 +53,8 @@ export interface PacienteDemographicsFormProps {
   hideObraSocial?: boolean;
   /** Ficha de control ambiental (UCO 4 / BOX): admite números y no exige DNI real. */
   controlAmbiental?: boolean;
+  /** Antecedentes y observaciones visibles pero no editables (laboratorio y bioquímico). */
+  clinicosSoloLectura?: boolean;
 }
 
 /** Sección visual del formulario (solo presentación; el orden de campos no cambia). */
@@ -84,6 +86,7 @@ const PacienteDemographicsForm: React.FC<PacienteDemographicsFormProps> = ({
   requireObraSocial = false,
   hideObraSocial = false,
   controlAmbiental = false,
+  clinicosSoloLectura = false,
 }) => (
   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, mt: 1 }}>
     <FormSection titulo="Identificación">
@@ -229,6 +232,7 @@ const PacienteDemographicsForm: React.FC<PacienteDemographicsFormProps> = ({
             label="Antecedentes personales"
             value={values.antecedentes_personales}
             onChange={(e) => onChange({ antecedentes_personales: e.target.value })}
+            disabled={clinicosSoloLectura}
             fullWidth
             multiline
             minRows={2}
@@ -237,6 +241,7 @@ const PacienteDemographicsForm: React.FC<PacienteDemographicsFormProps> = ({
             label="Antecedentes familiares"
             value={values.antecedentes_familiares}
             onChange={(e) => onChange({ antecedentes_familiares: e.target.value })}
+            disabled={clinicosSoloLectura}
             fullWidth
             multiline
             minRows={2}
@@ -249,6 +254,7 @@ const PacienteDemographicsForm: React.FC<PacienteDemographicsFormProps> = ({
       label="Observaciones"
       value={values.observaciones}
       onChange={(e) => onChange({ observaciones: e.target.value })}
+      disabled={clinicosSoloLectura}
       fullWidth
       multiline
       minRows={2}

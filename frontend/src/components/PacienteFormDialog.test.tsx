@@ -36,6 +36,22 @@ it('precompleta el DNI inicial al abrir desde la agenda', () => {
   );
   expect(screen.getByDisplayValue('30111999')).toBeInTheDocument();
 });
+it('con datos clínicos de solo lectura los muestra pero no los envía', async () => {
+  (pacientesService.getById as jest.Mock).mockResolvedValue({ ...patient, observaciones: 'Previa' });
+  (updatePaciente as jest.Mock).mockResolvedValue(patient);
+  render(
+    <PacienteFormDialog open mode="edit" clinicosSoloLectura paciente={patient} onSaved={jest.fn()} onClose={jest.fn()} />,
+  );
+  expect(await screen.findByDisplayValue('Previa')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Teléfono'), { target: { value: '299555' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar Cambios' }));
+  await waitFor(() => expect(updatePaciente).toHaveBeenCalled());
+  const payload = (updatePaciente as jest.Mock).mock.calls[0][1];
+  expect(payload.telefono).toBe('299555');
+  ['observaciones', 'antecedentes_personales', 'antecedentes_familiares'].forEach((k) =>
+    expect(payload).not.toHaveProperty(k),
+  );
+});
 it('agrupa el alta en secciones sin asterisco duplicado y con cierre accesible', () => {
   const onClose = jest.fn();
   render(<PacienteFormDialog open mode="create" onSaved={jest.fn()} onClose={onClose} />);

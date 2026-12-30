@@ -23,6 +23,7 @@ import {
   canCreateMedico,
   canAccessMedicos,
   canDeletePaciente,
+  canEditDatosClinicosPaciente,
   canUpdatePacienteDemographics,
   canDownloadArchivoMedico,
   canWriteArchivoMedico,
@@ -129,17 +130,26 @@ describe('canCreateMedico / canAccessMedicos', () => {
   });
 });
 
+describe('canEditDatosClinicosPaciente', () => {
+  it('laboratorio y bioquímico editan la ficha pero no antecedentes ni observaciones', () => {
+    expect(canEditDatosClinicosPaciente(user({ rol: 'BIOQUIMICO' }))).toBe(false);
+    expect(canEditDatosClinicosPaciente(user({ rol: 'LABORATORIO' }))).toBe(false);
+    expect(canEditDatosClinicosPaciente(user({ rol: 'SECRETARIA_LAB' }))).toBe(true);
+    expect(canEditDatosClinicosPaciente(user({ rol: 'MEDICO' }))).toBe(true);
+  });
+});
+
 describe('canUpdatePacienteDemographics', () => {
-  it('permite secretaría, secretaría lab, médico y admin', () => {
+  it('permite secretarías, médico, admin, laboratorio y bioquímico', () => {
     expect(canUpdatePacienteDemographics(user({ rol: 'SECRETARIA' }))).toBe(true);
     expect(canUpdatePacienteDemographics(user({ rol: 'SECRETARIA_LAB' }))).toBe(true);
     expect(canUpdatePacienteDemographics(user({ rol: 'MEDICO' }))).toBe(true);
     expect(canUpdatePacienteDemographics(user({ rol: 'ADMIN' }))).toBe(true);
+    expect(canUpdatePacienteDemographics(user({ rol: 'BIOQUIMICO' }))).toBe(true);
+    expect(canUpdatePacienteDemographics(user({ rol: 'LABORATORIO' }))).toBe(true);
   });
 
-  it('bloquea laboratorio, bioquímico, enfermería y paciente', () => {
-    expect(canUpdatePacienteDemographics(user({ rol: 'LABORATORIO' }))).toBe(false);
-    expect(canUpdatePacienteDemographics(user({ rol: 'BIOQUIMICO' }))).toBe(false);
+  it('bloquea enfermería y paciente', () => {
     expect(canUpdatePacienteDemographics(user({ rol: 'ENFERMERIA' }))).toBe(false);
     expect(canUpdatePacienteDemographics(user({ rol: 'PACIENTE' }))).toBe(false);
   });

@@ -57,9 +57,17 @@ _AUDIT_AVAILABLE = log_create is not None and log_update is not None
 from usuarios.roles import ROLES_FUSION_PACIENTES, ROLES_LECTURA_OPERATIVA, ROLES_SECRETARIA_EMR
 
 _ROLES_LECTURA_GLOBAL = frozenset({"admin", "medico", "enfermeria", *ROLES_SECRETARIA_EMR})
-_ROLES_EDICION_PACIENTE = frozenset({"admin", "medico", *ROLES_SECRETARIA_EMR})
-# Alta = mismos roles que edición demográfica (admin, médico, secretaría / secretaría lab).
-_ROLES_ALTA_PACIENTE = _ROLES_EDICION_PACIENTE
+_ROLES_ALTA_PACIENTE = frozenset({"admin", "medico", *ROLES_SECRETARIA_EMR})
+# Operadores de laboratorio: corrigen datos al cargar la orden, no dan de alta.
+_ROLES_EDICION_LIMITADA_PACIENTE = frozenset({"laboratorio", "bioquimico"})
+_ROLES_EDICION_PACIENTE = _ROLES_ALTA_PACIENTE | _ROLES_EDICION_LIMITADA_PACIENTE
+# La edición limitada cubre datos personales y de contacto, no contenido clínico ni la cuenta portal.
+_CAMPOS_VEDADOS_EDICION_LIMITADA = (
+    "user",
+    "antecedentes_personales",
+    "antecedentes_familiares",
+    "observaciones",
+)
 # Diagnóstico unificado: solo médico/admin (juicio clínico).
 _ROLES_PROBLEMAS_CLINICOS = frozenset({"admin", "medico"})
 _ACCIONES_PROBLEMAS = frozenset(
@@ -540,8 +548,22 @@ class PacienteViewSet(viewsets.ModelViewSet):
         raise PermissionDenied("No tiene permiso para dar de alta pacientes.")
 
     def _deny_operativo_solo_lectura(self) -> None:
-        if _user_rol(self.request.user) in ROLES_LECTURA_OPERATIVA:
+        rol = _user_rol(self.request.user)
+        if rol in ROLES_LECTURA_OPERATIVA and rol not in _ROLES_EDICION_PACIENTE:
             raise PermissionDenied('Su rol solo tiene permiso de lectura sobre pacientes.')
+
+    def _deny_campos_vedados_edicion_limitada(self, actual, cambios) -> None:
+        user = self.request.user
+        if (
+            getattr(user, "is_superuser", False)
+            or _user_rol(user) not in _ROLES_EDICION_LIMITADA_PACIENTE
+        ):
+            return
+        for campo in _CAMPOS_VEDADOS_EDICION_LIMITADA:
+            if campo in cambios and (cambios[campo] or None) != (getattr(actual, campo) or None):
+                raise PermissionDenied(
+                    "Su rol no puede modificar antecedentes, observaciones ni la cuenta del paciente."
+                )
 
     def _deny_paciente_mutations(self) -> None:
         if _user_rol(self.request.user) == 'paciente':
@@ -625,6 +647,7 @@ class PacienteViewSet(viewsets.ModelViewSet):
         self._deny_operativo_solo_lectura()
         self._deny_paciente_mutations()
         actual = self.get_object()
+        self._deny_campos_vedados_edicion_limitada(actual, serializer.validated_data)
         prev_sexo = actual.sexo
         prev_fnac = actual.fecha_nacimiento
         before = safe_model_snapshot(actual) if _AUDIT_AVAILABLE else None

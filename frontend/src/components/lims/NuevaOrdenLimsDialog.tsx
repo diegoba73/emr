@@ -30,7 +30,12 @@ import { apiService } from '../../services/api';
 import { useData } from '../../contexts/DataContext';
 import type { Medico } from '../../types';
 import { getCurrentMedicoId } from '../../utils/turnoPermissions';
-import { canCreateMedico, isMedicoSoloAmbulatorio } from '../../utils/permissions';
+import {
+  canCreateMedico,
+  canEditDatosClinicosPaciente,
+  canUpdatePacienteDemographics,
+  isMedicoSoloAmbulatorio,
+} from '../../utils/permissions';
 import { canOperateLims, canSelectMedicoPedidoLims } from '../../utils/limsAccess';
 import { createMedico, getEspecialidades } from '../../services/apiService';
 import type { Especialidad } from '../../types';
@@ -63,6 +68,7 @@ import type {
   TipoMuestraMicrobiologia,
 } from '../../types/lims';
 import { formatPacienteLabel, formatPacienteObraSocial } from '../../utils/pacienteFormat';
+import PacienteOrdenResumen from './PacienteOrdenResumen';
 import UltimosResultadosPaciente from './UltimosResultadosPaciente';
 import { pacienteFichaAnalisisPath } from '../../utils/navBack';
 import ObraSocialPedidoFields, {
@@ -239,6 +245,8 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
     obra_social: '',
     numero_afiliado: '',
   });
+  /** Remonta los campos de OS del pedido cuando se corrige la cobertura en la ficha. */
+  const [coberturaVersion, setCoberturaVersion] = useState(0);
   const [origenManual, setOrigenManual] = useState<OrigenSolicitudLims>('AMBULATORIO_ICPL');
   const [medicoExterno, setMedicoExterno] = useState('');
   const [medicoExternoMode, setMedicoExternoMode] = useState(false);
@@ -1250,8 +1258,21 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
 
             {pacienteInicial && (
               <Alert severity="info" sx={{ py: 0.5 }}>
-                Paciente: <strong>{formatPacienteLabel(pacienteInicial)}</strong>
+                Paciente: <strong>{formatPacienteLabel(pacienteVisible)}</strong>
               </Alert>
+            )}
+
+            {pacienteVisible && !agregarAOrdenId && (
+              <PacienteOrdenResumen
+                pacienteId={pacienteVisible.id}
+                puedeEditar={canUpdatePacienteDemographics(currentUser)}
+                clinicosSoloLectura={!canEditDatosClinicosPaciente(currentUser)}
+                disabled={saving}
+                onActualizado={(ficha, cambioCobertura) => {
+                  setPaciente(ficha);
+                  if (cambioCobertura) setCoberturaVersion((v) => v + 1);
+                }}
+              />
             )}
 
             {pacienteIdHistorial != null && (
@@ -1266,6 +1287,7 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
 
             {pacienteVisible && !agregarAOrdenId && (
               <ObraSocialPedidoFields
+                key={coberturaVersion}
                 paciente={pacienteVisible}
                 value={obraSocialPedido}
                 onChange={setObraSocialPedido}

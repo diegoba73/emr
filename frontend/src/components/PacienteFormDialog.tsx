@@ -96,6 +96,8 @@ export interface PacienteFormDialogProps {
   mode: 'create' | 'edit';
   paciente?: Paciente | null;
   puedeConvertir?: boolean;
+  /** Muestra antecedentes y observaciones sin permitir editarlos ni enviarlos. */
+  clinicosSoloLectura?: boolean;
   onClose: () => void;
   /** Tras guardar: recibe la ficha creada/editada (útil para seleccionarla en agenda). */
   onSaved: (paciente?: Paciente) => void | Promise<void>;
@@ -110,6 +112,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
   mode,
   paciente,
   puedeConvertir = false,
+  clinicosSoloLectura = false,
   onClose,
   onSaved,
   onUseExisting,
@@ -293,6 +296,11 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
       if (mode === 'create' && esControlAmbiental) {
         payload.es_control_ambiental = true;
       }
+      if (clinicosSoloLectura) {
+        delete payload.antecedentes_personales;
+        delete payload.antecedentes_familiares;
+        delete payload.observaciones;
+      }
       let saved: Paciente | undefined;
       if (mode === 'create') {
         saved = await createPaciente(payload as Partial<Paciente>);
@@ -454,6 +462,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
               requireObraSocial={mode === 'create' && !esControlAmbiental}
               hideObraSocial={mode === 'edit'}
               controlAmbiental={esControlAmbiental}
+              clinicosSoloLectura={clinicosSoloLectura}
             />
             {mode === 'edit' && paciente && !esControlAmbiental && (
               <PacienteAfiliacionesEditor

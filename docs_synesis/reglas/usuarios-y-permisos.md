@@ -72,7 +72,8 @@ Además: **superuser**, **staff**, grupos Django (`Secretarias`, `Médicos`, `Pa
 | Últimos resultados del paciente (`lab/pacientes/{id}/ultimos-resultados/`) | `ROLES_LIMS_WRITE`, médico, enfermería, **ambas secretarías** (`ROLES_SECRETARIA_ENTREGA_INFORME`); paciente solo los propios |
 | Validar orden LIMS | admin, bioquímico (`ROLES_LIMS_VALIDAR`) |
 | Override IQC al cerrar | admin / superuser + motivo |
-| Alta / edición demográfica de pacientes | admin, secretaría, secretaría lab, médico (`_ROLES_ALTA_PACIENTE` = `_ROLES_EDICION_PACIENTE`); laboratorio/bioquímico/enfermería sin alta ni PATCH |
+| Alta de pacientes | admin, secretaría, secretaría lab, médico (`_ROLES_ALTA_PACIENTE`); laboratorio/bioquímico/enfermería sin alta |
+| Edición demográfica de pacientes (Pacientes, ficha 360 y nueva orden LIMS) | los de alta + **laboratorio** y **bioquímico** (`_ROLES_EDICION_PACIENTE`). Estos dos no modifican antecedentes, observaciones ni la cuenta vinculada (403). Enfermería sin PATCH |
 | Eliminar pacientes (API) | solo admin/superuser; bloqueado si hay historia clínica asociada (`pacientes.eliminacion`) |
 | Alta / edición básica de médicos | admin/staff, secretaría, laboratorio, bioquímico (`CanWriteMedico`); **sin** DELETE; sin gestión de agenda |
 | Alta / edición de **profesionales** (directorio CEHTA no médicos) | Mismos roles/permisos que médicos (`CanWriteProfesional`, UI `/profesionales`) |

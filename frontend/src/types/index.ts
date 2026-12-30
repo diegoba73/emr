@@ -85,6 +85,8 @@ export interface PacienteAfiliacion {
 }
 
 export interface Paciente extends BaseModel {
+  /** Años cumplidos, calculados por la API (solo lectura). */
+  edad?: number | null;
   /** Ficha de control ambiental (UCO 4 / BOX), no una persona. */
   es_control_ambiental?: boolean;
   nombre: string;

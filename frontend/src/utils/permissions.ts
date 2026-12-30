@@ -167,12 +167,21 @@ export function canWriteArchivoMedico(user: User | null | undefined): boolean {
   return normalizeRol(user) === 'medico';
 }
 
-/** Actualización demográfica de pacientes: secretaría, médico y admin. */
+/** Operadores de laboratorio: editan la ficha salvo antecedentes y observaciones. */
+const ROLES_EDICION_LIMITADA_PACIENTE = ['laboratorio', 'bioquimico'];
+
+/** Actualización demográfica de pacientes: secretarías, médico, laboratorio, bioquímico y admin. */
 export function canUpdatePacienteDemographics(user: User | null | undefined): boolean {
   if (!user) return false;
   if (user.is_superuser || normalizeRol(user) === 'admin') return true;
   const rol = normalizeRol(user);
-  return isSecretariaEmrRole(rol) || rol === 'medico';
+  return isSecretariaEmrRole(rol) || rol === 'medico' || ROLES_EDICION_LIMITADA_PACIENTE.includes(rol);
+}
+
+/** Antecedentes y observaciones de la ficha: quien edita, salvo laboratorio y bioquímico (solo lectura). */
+export function canEditDatosClinicosPaciente(user: User | null | undefined): boolean {
+  if (!canUpdatePacienteDemographics(user)) return false;
+  return Boolean(user?.is_superuser) || !ROLES_EDICION_LIMITADA_PACIENTE.includes(normalizeRol(user ?? null));
 }
 
 /** Diagnósticos / problemas clínicos: médico y admin. */
