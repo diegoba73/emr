@@ -52,6 +52,60 @@ it('con datos clínicos de solo lectura los muestra pero no los envía', async (
     expect(payload).not.toHaveProperty(k),
   );
 });
+it.each([
+  ['sin cuenta del portal', null, true],
+  ['con cuenta del portal', 44, false],
+])('edición limitada: DNI y email %s', async (_n, cuenta, soloLectura) => {
+  // La ficha liviana no trae `user`: se decide con la completa.
+  (pacientesService.getById as jest.Mock).mockResolvedValue({
+    ...patient,
+    dni: '30111222',
+    email: 'ana@example.com',
+    user: cuenta,
+  });
+  (updatePaciente as jest.Mock).mockResolvedValue(patient);
+  render(
+    <PacienteFormDialog
+      open
+      mode="edit"
+      clinicosSoloLectura
+      identidadSinCuentaSoloLectura
+      paciente={patient}
+      onSaved={jest.fn()}
+      onClose={jest.fn()}
+    />,
+  );
+  const dni = await screen.findByDisplayValue('30111222');
+  const email = screen.getByDisplayValue('ana@example.com');
+  expect(dni).toHaveProperty('disabled', soloLectura);
+  expect(email).toHaveProperty('disabled', soloLectura);
+  fireEvent.change(screen.getByLabelText('Teléfono'), { target: { value: '299555' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar Cambios' }));
+  await waitFor(() => expect(updatePaciente).toHaveBeenCalled());
+  const payload = (updatePaciente as jest.Mock).mock.calls[0][1];
+  expect(payload.telefono).toBe('299555');
+  expect('dni' in payload).toBe(!soloLectura);
+  expect('email' in payload).toBe(!soloLectura);
+});
+it('control ambiental conserva el código editable en edición limitada', async () => {
+  (pacientesService.getById as jest.Mock).mockResolvedValue({
+    ...patient,
+    dni: 'AMB-000001',
+    es_control_ambiental: true,
+    user: null,
+  });
+  render(
+    <PacienteFormDialog
+      open
+      mode="edit"
+      identidadSinCuentaSoloLectura
+      paciente={patient}
+      onSaved={jest.fn()}
+      onClose={jest.fn()}
+    />,
+  );
+  expect(await screen.findByDisplayValue('AMB-000001')).not.toBeDisabled();
+});
 it('agrupa el alta en secciones sin asterisco duplicado y con cierre accesible', () => {
   const onClose = jest.fn();
   render(<PacienteFormDialog open mode="create" onSaved={jest.fn()} onClose={onClose} />);

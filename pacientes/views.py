@@ -68,6 +68,11 @@ _CAMPOS_VEDADOS_EDICION_LIMITADA = (
     "antecedentes_familiares",
     "observaciones",
 )
+# Claves del autovínculo portal (pacientes.services): en fichas sin cuenta, solo editores plenos.
+_IDENTIDAD_AUTOVINCULO = {
+    "dni": lambda v: (v or "").strip().upper(),
+    "email": lambda v: (v or "").strip().lower(),
+}
 # Diagnóstico unificado: solo médico/admin (juicio clínico).
 _ROLES_PROBLEMAS_CLINICOS = frozenset({"admin", "medico"})
 _ACCIONES_PROBLEMAS = frozenset(
@@ -564,6 +569,20 @@ class PacienteViewSet(viewsets.ModelViewSet):
                 raise PermissionDenied(
                     "Su rol no puede modificar antecedentes, observaciones ni la cuenta del paciente."
                 )
+        # `ensure_paciente_linked_to_user` vincula fichas sin cuenta por DNI o correo: un
+        # cambio acá podría entregar la ficha a la cuenta portal de otra persona. Los sitios
+        # de control ambiental no se autovinculan.
+        if actual.user_id is not None or actual.es_control_ambiental:
+            return
+        for campo, normalizar in _IDENTIDAD_AUTOVINCULO.items():
+            if campo in cambios and normalizar(cambios[campo]) != normalizar(getattr(actual, campo)):
+                raise PermissionDenied(
+                    "Su rol no puede cambiar el DNI ni el correo de una persona sin cuenta "
+                    "del portal. Pedilo a secretaría o administración."
+                )
+        # Equivalentes (mayúsculas, espacios): se conserva lo guardado, no se reescribe.
+        for campo in _IDENTIDAD_AUTOVINCULO:
+            cambios.pop(campo, None)
 
     def _deny_paciente_mutations(self) -> None:
         if _user_rol(self.request.user) == 'paciente':

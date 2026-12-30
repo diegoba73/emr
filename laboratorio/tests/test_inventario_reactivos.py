@@ -152,14 +152,25 @@ class TestEgresoPorResultado(TestCase):
         self.assertIn("determinaciones", out["warnings"][0])
 
     def test_rendimiento_corregido_a_la_baja_no_resta_envases_cerrados(self):
+        # Defensa del cálculo ante datos previos: la API ya no deja guardar este estado.
         self._rinde(200, cantidad=3)
         self.lote.determinaciones_usadas = 180
         self.lote.save()
-        self.cartucho.determinaciones_por_envase = 150
-        self.cartucho.save()
+        InsumoLab.objects.filter(pk=self.cartucho.pk).update(determinaciones_por_envase=150)
+        self.cartucho.refresh_from_db()
         self.assertEqual(determinaciones_disponibles(self.cartucho), 300)
         self._egresar()
         self.assertEqual((self.lote.cantidad, self.lote.determinaciones_usadas), (2, 1))
+
+    def test_fraccion_de_receta_redondea_hacia_arriba(self):
+        # La receta se conserva; el descuento efectivo es entero (0,5 det. → 1 det.).
+        self._rinde(100)
+        ConsumoInsumoExamen.objects.filter(insumo=self.cartucho).update(
+            cantidad_por_determinacion=Decimal("0.5")
+        )
+        self._egresar()
+        self.assertEqual(MovimientoStock.objects.get(resultado_id=self.res.id).cantidad, 1)
+        self.assertEqual(self.lote.determinaciones_usadas, 1)
 
     def test_alertas_ritmo_en_determinaciones(self):
         self._rinde(200, cantidad=6)
@@ -168,11 +179,20 @@ class TestEgresoPorResultado(TestCase):
         self.assertNotIn(
             self.cartucho.id, [p["insumo_id"] for p in alertas()["pedidos"]]
         )
-        MovimientoStock.objects.filter(resultado_id=self.res.id).update(cantidad=3000)
+        # 3000 det. desde hace 30 días (primer egreso incluido): 100 det./día.
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        MovimientoStock.objects.filter(resultado_id=self.res.id).update(
+            cantidad=3000, created_at=timezone.now() - timedelta(days=29)
+        )
         ped = next(p for p in alertas()["pedidos"] if p["insumo_id"] == self.cartucho.id)
         self.assertEqual(ped["determinaciones_disponibles"], 1199)
         self.assertEqual(ped["dias_restantes_stock"], 11)
-        self.assertEqual(ped["cantidad_sugerida"], 15)  # 3000 det. / 200
+        self.assertEqual(ped["dias_consumo"], 30)
+        # Cubrir 30 días: 3000 − 1199 = 1801 det. → 10 envases de 200 (hacia arriba).
+        self.assertEqual(ped["cantidad_sugerida"], 10)
 
     def test_api_rendimiento_y_uso_del_envase_abierto(self):
         client = APIClient()
@@ -599,3 +619,445 @@ class TestInsumoRefComercial(TestCase):
         self.assertEqual(
             InsumoLab.objects.filter(ref_comercial="W216").count(), 2
         )
+
+
+class _BaseInventarioApi(TestCase):
+    """Reactivo de 100 det. / envase con un lote de 4 envases y un ensayo vinculado."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="lab_conc", password="x", rol="laboratorio"
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+        self.tm = TipoMuestra.objects.create(codigo="SANG_CONC", nombre="Sangre CONC")
+        self.ex = TipoExamen.objects.create(
+            codigo="GLU_CONC",
+            nombre="Glucosa CONC",
+            tipo_muestra_requerida=self.tm,
+            tipo_resultado="NUMERICO",
+        )
+        self.ex_otro = TipoExamen.objects.create(
+            codigo="URE_CONC",
+            nombre="Urea CONC",
+            tipo_muestra_requerida=self.tm,
+            tipo_resultado="NUMERICO",
+        )
+        self.pac = Paciente.objects.create(nombre="Conc", apellido="Test", dni="99112244")
+        self.sol = SolicitudExamen.objects.create(
+            paciente=self.pac, estado="EN_PROCESO", origen_solicitud="GUARDIA"
+        )
+        self.sol.tipos_examen.add(self.ex)
+        self.reactivo = InsumoLab.objects.create(
+            codigo="GLU-100",
+            nombre="Glucosa 100 det.",
+            tipo=InsumoLab.Tipo.REACTIVO,
+            unidad="cartucho",
+            stock_min=2,
+            determinaciones_por_envase=100,
+            activo=True,
+        )
+        self.lote = LoteInsumo.objects.create(
+            insumo=self.reactivo, codigo_lote="L-100", cantidad=4, activo=True
+        )
+        ConsumoInsumoExamen.objects.create(
+            tipo_examen=self.ex, insumo=self.reactivo, cantidad_por_determinacion=1
+        )
+        self.url_lote = f"/api/lab/inventario/lotes/{self.lote.id}/"
+        self.url_reactivo = f"/api/lab/inventario/insumos/{self.reactivo.id}/"
+
+    def _resultado_cargado(self):
+        res = ResultadoExamen.objects.create(
+            solicitud=self.sol, tipo_examen=self.ex, valor_obtenido="90"
+        )
+        egresar_por_resultado(res, user=self.user)
+        self.lote.refresh_from_db()
+        return res
+
+    def _estado(self):
+        self.lote.refresh_from_db()
+        return (self.lote.cantidad, self.lote.determinaciones_usadas)
+
+    def _set_lote(self, **campos):
+        LoteInsumo.objects.filter(pk=self.lote.pk).update(**campos)
+        self.lote.refresh_from_db()
+
+
+class TestEdicionLoteSinPisarConsumos(_BaseInventarioApi):
+    def test_patch_de_fecha_no_repone_el_envase_agotado(self):
+        # 1 envase con 99/100: la última det. agota el lote mientras alguien edita la fecha.
+        self._set_lote(cantidad=1, determinaciones_usadas=99)
+        self._resultado_cargado()
+        self.assertEqual(self._estado(), (0, 0))
+        r = self.client.patch(self.url_lote, {"fecha_vencimiento": "2031-01-01"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(self._estado(), (0, 0))
+        self.assertEqual(str(self.lote.fecha_vencimiento), "2031-01-01")
+        # Sin cambio de stock no hay ajuste.
+        self.assertFalse(MovimientoStock.objects.filter(tipo=MovimientoStock.Tipo.AJUSTE).exists())
+
+    def test_guardado_con_instancia_vieja_solo_escribe_lo_enviado(self):
+        from laboratorio.serializers_inventario import LoteInsumoSerializer
+
+        vieja = LoteInsumo.objects.get(pk=self.lote.pk)  # leída antes del egreso
+        self._resultado_cargado()
+        ser = LoteInsumoSerializer(vieja, data={"ubicacion": "Heladera 2"}, partial=True)
+        self.assertTrue(ser.is_valid(), ser.errors)
+        ser.save()
+        self.assertEqual(self._estado(), (4, 1))
+        self.assertEqual(self.lote.ubicacion, "Heladera 2")
+
+    def test_edicion_manual_con_stock_obsoleto_da_409(self):
+        self._set_lote(determinaciones_usadas=5)
+        self._resultado_cargado()  # ahora 6 usadas
+        r = self.client.patch(
+            self.url_lote,
+            {"determinaciones_usadas": 5, "cantidad_leida": 4, "determinaciones_usadas_leidas": 5},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 409, r.data)
+        self.assertEqual(self._estado(), (4, 6))
+
+    def test_edicion_manual_vigente_queda_como_ajuste_sin_tocar_historial(self):
+        res = self._resultado_cargado()
+        egreso = MovimientoStock.objects.get(resultado_id=res.id)
+        r = self.client.patch(
+            self.url_lote,
+            {
+                "cantidad": 3,
+                "determinaciones_usadas": 10,
+                "cantidad_leida": 4,
+                "determinaciones_usadas_leidas": 1,
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(self._estado(), (3, 10))
+        ajuste = MovimientoStock.objects.get(tipo=MovimientoStock.Tipo.AJUSTE)
+        self.assertEqual(ajuste.cantidad, 3)
+        self.assertEqual(ajuste.usuario, self.user)
+        self.assertIn("envases 4→3, det. usadas 1→10", ajuste.motivo)
+        egreso_db = MovimientoStock.objects.get(pk=egreso.pk)
+        self.assertEqual(
+            (egreso_db.cantidad, egreso_db.en_determinaciones, egreso_db.lote_id),
+            (1, True, self.lote.id),
+        )
+
+    def test_usadas_en_lote_vacio_no_se_aceptan(self):
+        self._set_lote(cantidad=0)
+        r = self.client.patch(self.url_lote, {"determinaciones_usadas": 5}, format="json")
+        self.assertEqual(r.status_code, 400, r.data)
+        self.assertEqual(self._estado(), (0, 0))
+        # Reset al agotar: cantidad 0 explícita deja el envase abierto en 0.
+        self._set_lote(cantidad=2, determinaciones_usadas=7)
+        r = self.client.patch(
+            self.url_lote, {"cantidad": 0, "determinaciones_usadas": 5}, format="json"
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(self._estado(), (0, 0))
+        # Un envase nuevo rinde completo.
+        r = self.client.post(
+            "/api/lab/inventario/movimientos/",
+            {"lote_id": self.lote.id, "tipo": "INGRESO", "cantidad": 1},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(determinaciones_disponibles(self.reactivo), 100)
+
+    def test_reasignar_lote_con_envase_abierto_a_producto_sin_rendimiento(self):
+        sin_rend = InsumoLab.objects.create(
+            codigo="ML-1", nombre="Diluyente", tipo=InsumoLab.Tipo.REACTIVO, unidad="ml"
+        )
+        otro_rend = InsumoLab.objects.create(
+            codigo="GLU-50", nombre="Glucosa 50", tipo=InsumoLab.Tipo.REACTIVO,
+            unidad="kit", determinaciones_por_envase=50,
+        )
+        self._set_lote(determinaciones_usadas=60)
+        for insumo, esperado in ((sin_rend, 400), (otro_rend, 400)):
+            with self.subTest(insumo=insumo.codigo):
+                # Det. usadas omitida: se valida la que ya tiene el lote.
+                r = self.client.patch(self.url_lote, {"insumo": insumo.id}, format="json")
+                self.assertEqual(r.status_code, esperado, r.data)
+        self._set_lote(determinaciones_usadas=20)
+        r = self.client.patch(self.url_lote, {"insumo": otro_rend.id}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+
+
+class TestReasignacionYAltaDeLotes(_BaseInventarioApi):
+    def setUp(self):
+        super().setUp()
+        self.otro = InsumoLab.objects.create(
+            codigo="GLU-B", nombre="Glucosa B", tipo=InsumoLab.Tipo.REACTIVO,
+            unidad="cartucho", determinaciones_por_envase=200,
+        )
+
+    def test_lote_con_movimientos_no_cambia_de_producto(self):
+        res = self._resultado_cargado()
+        r = self.client.patch(self.url_lote, {"insumo": self.otro.id}, format="json")
+        self.assertEqual(r.status_code, 400, r.data)
+        self.assertIn("insumo", r.data)
+        self.lote.refresh_from_db()
+        self.assertEqual(self.lote.insumo_id, self.reactivo.id)
+        mov = MovimientoStock.objects.get(resultado_id=res.id)
+        self.assertEqual((mov.lote_id, mov.cantidad), (self.lote.id, 1))
+        # Otros cambios del mismo lote siguen permitidos.
+        r = self.client.patch(self.url_lote, {"ubicacion": "Heladera"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+
+    def test_lote_sin_movimientos_se_reasigna_con_validaciones(self):
+        r = self.client.patch(self.url_lote, {"insumo": self.otro.id}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.lote.refresh_from_db()
+        self.assertEqual(self.lote.insumo_id, self.otro.id)
+
+    def test_rendimiento_bajado_rechaza_alta_y_reasignacion_con_180_usadas(self):
+        # B bajó a 150 (confirmado antes de validar): un lote con 180 usadas no entra en B.
+        r = self.client.patch(
+            f"/api/lab/inventario/insumos/{self.otro.id}/",
+            {"determinaciones_por_envase": 150}, format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        r = self.client.post(
+            "/api/lab/inventario/lotes/",
+            {"insumo": self.otro.id, "codigo_lote": "B-1", "cantidad": 2,
+             "determinaciones_usadas": 180},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 400, r.data)
+        InsumoLab.objects.filter(pk=self.reactivo.pk).update(determinaciones_por_envase=200)
+        self._set_lote(determinaciones_usadas=180)
+        r = self.client.patch(self.url_lote, {"insumo": self.otro.id}, format="json")
+        self.assertEqual(r.status_code, 400, r.data)
+        self.assertFalse(LoteInsumo.objects.filter(insumo=self.otro).exists())
+
+    def test_alta_y_edicion_bloquean_producto_antes_que_lote(self):
+        from unittest import mock
+
+        from laboratorio import views_inventario
+
+        with mock.patch.object(
+            views_inventario, "_bloquear_insumos", wraps=views_inventario._bloquear_insumos
+        ) as bloqueo:
+            self.client.post(
+                "/api/lab/inventario/lotes/",
+                {"insumo": self.otro.id, "codigo_lote": "B-2", "cantidad": 1},
+                format="json",
+            )
+            self.client.patch(self.url_lote, {"insumo": self.otro.id}, format="json")
+        self.assertEqual(bloqueo.call_args_list[0].args, (self.otro.id,))
+        self.assertEqual(bloqueo.call_args_list[1].args, (self.reactivo.id, self.otro.id))
+
+
+class TestCambioDeRendimientoConEnvaseAbierto(_BaseInventarioApi):
+    def setUp(self):
+        super().setUp()
+        InsumoLab.objects.filter(pk=self.reactivo.pk).update(determinaciones_por_envase=200)
+        self._set_lote(cantidad=3, determinaciones_usadas=180)
+
+    def test_bajar_rendimiento_debajo_de_lo_usado_se_rechaza(self):
+        antes = alertas()
+        r = self.client.patch(self.url_reactivo, {"determinaciones_por_envase": 150}, format="json")
+        self.assertEqual(r.status_code, 400, r.data)
+        self.assertIn("L-100", str(r.data["determinaciones_por_envase"]))
+        self.reactivo.refresh_from_db()
+        self.assertEqual(self.reactivo.determinaciones_por_envase, 200)
+        # Disponibilidad, stock mínimo y pedidos siguen como antes.
+        self.assertEqual(determinaciones_disponibles(self.reactivo), 420)
+        self.assertEqual(alertas(), antes)
+        # FEFO sigue descontando del envase abierto.
+        self._resultado_cargado()
+        self.assertEqual(self._estado(), (3, 181))
+
+    def test_conciliado_el_envase_abierto_se_puede_bajar(self):
+        r = self.client.patch(
+            self.url_lote,
+            {"cantidad": 2, "determinaciones_usadas": 0, "cantidad_leida": 3,
+             "determinaciones_usadas_leidas": 180},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        r = self.client.patch(self.url_reactivo, {"determinaciones_por_envase": 150}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["determinaciones_disponibles"], 300)
+
+    def test_cambio_compatible_conserva_lo_usado(self):
+        self._set_lote(determinaciones_usadas=100)
+        r = self.client.patch(self.url_reactivo, {"determinaciones_por_envase": 150}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(self._estado(), (3, 100))
+        self.assertEqual(r.data["determinaciones_disponibles"], 350)
+
+    def test_sin_rendimiento_no_deja_usadas_huerfanas(self):
+        for body in (
+            {"unidad": "test", "determinaciones_por_envase": None},
+            {"unidad": "ml", "determinaciones_por_envase": None},
+            {"tipo": "OTRO", "determinaciones_por_envase": None},
+        ):
+            with self.subTest(body=body):
+                r = self.client.patch(self.url_reactivo, body, format="json")
+                self.assertEqual(r.status_code, 400, r.data)
+        self.reactivo.refresh_from_db()
+        self.assertEqual(
+            (self.reactivo.unidad, self.reactivo.determinaciones_por_envase), ("cartucho", 200)
+        )
+        # Sin envase abierto, pasar a test es un cambio de unidad permitido.
+        self._set_lote(determinaciones_usadas=0)
+        r = self.client.patch(
+            self.url_reactivo, {"unidad": "test", "determinaciones_por_envase": None}, format="json"
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+
+    def test_lote_inactivo_tambien_cuenta(self):
+        self._set_lote(activo=False)
+        r = self.client.patch(self.url_reactivo, {"determinaciones_por_envase": 150}, format="json")
+        self.assertEqual(r.status_code, 400, r.data)
+
+
+class TestReactivoPrevioSinRendimiento(_BaseInventarioApi):
+    def setUp(self):
+        super().setUp()
+        InsumoLab.objects.filter(pk=self.reactivo.pk).update(determinaciones_por_envase=None)
+        self.reactivo.refresh_from_db()
+        self.vinculo = ConsumoInsumoExamen.objects.get(insumo=self.reactivo)
+        self.url_vinculo = f"/api/lab/inventario/consumos-examen/{self.vinculo.id}/"
+
+    def test_reenviar_el_formulario_completo_con_otra_ref(self):
+        r = self.client.patch(
+            self.url_reactivo,
+            {
+                "codigo": "GLU-100",
+                "nombre": "Glucosa (nueva REF)",
+                "tipo": "REACTIVO",
+                "unidad": "cartucho",
+                "determinaciones_por_envase": None,
+                "ref_comercial": "W-NUEVA",
+                "activo": True,
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["ref_comercial"], "W-NUEVA")
+
+    def test_cambio_real_de_unidad_a_envases_exige_rendimiento(self):
+        for unidad, esperado in (("Cartucho", 200), ("kit", 400)):
+            with self.subTest(unidad=unidad):
+                r = self.client.patch(self.url_reactivo, {"unidad": unidad}, format="json")
+                self.assertEqual(r.status_code, esperado, r.data)
+        test = InsumoLab.objects.create(
+            codigo="T-1", nombre="Tests sueltos", tipo=InsumoLab.Tipo.REACTIVO, unidad="test"
+        )
+        r = self.client.patch(
+            f"/api/lab/inventario/insumos/{test.id}/", {"unidad": "caja"}, format="json"
+        )
+        self.assertEqual(r.status_code, 400, r.data)
+
+    def test_reactivar_reactivo_con_vinculos_exige_rendimiento(self):
+        InsumoLab.objects.filter(pk=self.reactivo.pk).update(activo=False)
+        r = self.client.patch(self.url_reactivo, {"activo": True}, format="json")
+        self.assertEqual(r.status_code, 400, r.data)
+        self.vinculo.delete()
+        r = self.client.patch(self.url_reactivo, {"activo": True}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+
+    def test_vinculo_previo_admite_cambios_inocuos_y_sigue_descontando(self):
+        for body in (
+            {"cantidad_por_determinacion": "2", "rol": "CARTUCHO"},
+            # React reenvía ensayo e insumo sin cambiarlos.
+            {"tipo_examen": self.ex.id, "insumo": self.reactivo.id, "rol": "X"},
+            {"activo": False},
+        ):
+            with self.subTest(body=body):
+                r = self.client.patch(self.url_vinculo, body, format="json")
+                self.assertEqual(r.status_code, 200, r.data)
+        ConsumoInsumoExamen.objects.filter(pk=self.vinculo.pk).update(activo=True)
+        self._resultado_cargado()
+        self.assertEqual(self._estado(), (2, 0))  # receta 2 → dos envases enteros
+
+    def test_vinculo_previo_no_se_reasigna_ni_reactiva_sin_rendimiento(self):
+        # Insumo omitido: se valida el reactivo que ya tiene el vínculo.
+        r = self.client.patch(self.url_vinculo, {"tipo_examen": self.ex_otro.id}, format="json")
+        self.assertEqual(r.status_code, 400, r.data)
+        self.assertIn("insumo", r.data)
+        ConsumoInsumoExamen.objects.filter(pk=self.vinculo.pk).update(activo=False)
+        r = self.client.patch(self.url_vinculo, {"activo": True}, format="json")
+        self.assertEqual(r.status_code, 400, r.data)
+        self.vinculo.refresh_from_db()
+        self.assertEqual((self.vinculo.tipo_examen_id, self.vinculo.activo), (self.ex.id, False))
+
+
+class TestMigracion0081Retrocompatible(TestCase):
+    """El código previo a 0081 inserta filas sin las columnas nuevas (DEFAULT por 0082)."""
+
+    @staticmethod
+    def _campos(modulo, operacion):
+        import importlib
+
+        mig = importlib.import_module(f"laboratorio.migrations.{modulo}")
+        return mig.Migration, {
+            op.name: op.field
+            for op in mig.Migration.operations
+            if op.__class__.__name__ == operacion
+        }
+
+    def test_0081_queda_como_se_aplico(self):
+        # Ya aplicada en bases locales: no se edita; el DEFAULT lo agrega 0082.
+        _, campos = self._campos("0081_determinaciones_por_envase", "AddField")
+        self.assertTrue(campos["determinaciones_por_envase"].null)
+        for nombre in ("determinaciones_usadas", "en_determinaciones"):
+            self.assertFalse(campos[nombre].has_db_default(), nombre)
+
+    def test_0082_agrega_default_en_bd_sin_tocar_datos(self):
+        mig, campos = self._campos("0082_db_default_determinaciones", "AlterField")
+        self.assertEqual(
+            mig.dependencies, [("laboratorio", "0081_determinaciones_por_envase")]
+        )
+        # Solo AlterField de esquema: ni RunPython ni RunSQL.
+        self.assertEqual(
+            {op.__class__.__name__ for op in mig.operations}, {"AlterField"}
+        )
+        self.assertEqual(campos["determinaciones_usadas"].db_default, 0)
+        self.assertIs(campos["en_determinaciones"].db_default, False)
+
+    def test_modelos_sin_migracion_pendiente(self):
+        from io import StringIO
+
+        from django.conf import settings
+        from django.core.management import call_command
+
+        modulos = getattr(settings, "MIGRATION_MODULES", {}) or {}
+        if "laboratorio" in modulos and modulos["laboratorio"] is None:
+            self.skipTest("Corrida con --nomigrations: no hay grafo de migraciones.")
+        out = StringIO()
+        try:
+            call_command(
+                "makemigrations", "laboratorio", check=True, dry_run=True, stdout=out
+            )
+        except SystemExit:
+            self.fail(f"Modelos de laboratorio sin migración: {out.getvalue()}")
+
+    def test_insert_sin_columnas_nuevas(self):
+        from django.db import connection
+        from django.utils import timezone
+
+        insumo = InsumoLab.objects.create(
+            codigo="OLD-1", nombre="Previo", tipo=InsumoLab.Tipo.REACTIVO, unidad="cartucho"
+        )
+        ahora = timezone.now()
+        lote_t = LoteInsumo._meta.db_table
+        mov_t = MovimientoStock._meta.db_table
+        with connection.cursor() as cur:
+            cur.execute(
+                f"INSERT INTO {lote_t} (insumo_id, codigo_lote, cantidad, fecha_vencimiento, "
+                "ubicacion, activo, created_at, updated_at) VALUES (%s, %s, %s, NULL, '', %s, %s, %s)",
+                [insumo.id, "OLD-L", 3, True, ahora, ahora],
+            )
+        lote = LoteInsumo.objects.get(codigo_lote="OLD-L")
+        self.assertEqual(lote.determinaciones_usadas, 0)
+        with connection.cursor() as cur:
+            cur.execute(
+                f"INSERT INTO {mov_t} (tipo, lote_id, cantidad, motivo, usuario_id, muestra_id, "
+                "siembra_id, resultado_id, created_at) VALUES (%s, %s, %s, '', NULL, NULL, NULL, "
+                "NULL, %s)",
+                ["EGRESO", lote.id, 1, ahora],
+            )
+        self.assertIs(MovimientoStock.objects.get(lote=lote).en_determinaciones, False)

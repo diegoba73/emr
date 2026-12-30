@@ -62,6 +62,8 @@ from laboratorio.views_inventario import (
     InsumoLabViewSet,
     LoteInsumoViewSet,
     MovimientoStockViewSet,
+    PedidoCompraViewSet,
+    ProveedorInventarioViewSet,
 )
 from laboratorio.views_qc import (
     CalibracionViewSet,
@@ -320,6 +322,16 @@ router.register(
     r'lab/inventario/consumos-examen',
     ConsumoInsumoExamenViewSet,
     basename='lab-inventario-consumos-examen',
+)
+router.register(
+    r'lab/inventario/proveedores',
+    ProveedorInventarioViewSet,
+    basename='lab-inventario-proveedores',
+)
+router.register(
+    r'lab/inventario/pedidos',
+    PedidoCompraViewSet,
+    basename='lab-inventario-pedidos',
 )
 # Control de calidad Westgard
 router.register(

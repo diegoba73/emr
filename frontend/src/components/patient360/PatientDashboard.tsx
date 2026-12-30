@@ -27,7 +27,7 @@ import type { EstudioMicrobiologia, EstadoSolicitudLims, SolicitudExamenLims } f
 import { getInternaciones } from '../../services/apiService';
 import PatientIntegratedView from '../PatientIntegratedView';
 import PacienteFormDialog from '../PacienteFormDialog';
-import { canConvertirControlAmbiental, canEditDatosClinicosPaciente, canEditProblemasClinicos, canUpdatePacienteDemographics } from '../../utils/permissions';
+import { canConvertirControlAmbiental, canEditDatosClinicosPaciente, canEditProblemasClinicos, canUpdatePacienteDemographics, esEdicionLimitadaPaciente } from '../../utils/permissions';
 import ProblemasClinicosPanel from './ProblemasClinicosPanel';
 import { pacienteFichaAnalisisPath, withNavBack } from '../../utils/navBack';
 import { estadoOrdenColor, labelEstadoOrdenLims } from '../../utils/limsEstadosOrden';
@@ -342,6 +342,7 @@ const PatientDashboard: React.FC = () => {
         paciente={paciente}
         puedeConvertir={canConvertirControlAmbiental(currentUser)}
         clinicosSoloLectura={!canEditDatosClinicosPaciente(currentUser)}
+        identidadSinCuentaSoloLectura={esEdicionLimitadaPaciente(currentUser)}
         onClose={() => setShowEditPaciente(false)}
         onSaved={loadPacientes}
       />

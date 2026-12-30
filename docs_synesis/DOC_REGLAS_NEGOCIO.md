@@ -75,7 +75,7 @@ Además: **superuser**, **staff** Django, y **grupos** nombrados en permisos (`S
 ## Reglas de pacientes
 
 - DNI **único** en modelo.
-- `PacienteViewSet`: admin/secretaría/enfermería ven todos; médico acotado a relación turno/consulta (`?all=true` no escala); paciente solo su ficha; **laboratorio** (incluso con `is_staff=True` en operadores LIMS) **sin** listado/detalle/búsqueda EMR global — queryset vacío / 404 en detalle (**[IMPLEMENTADO]** jun 2026, fix PHI QA-SMOKE).
+- `PacienteViewSet`: reglas vigentes en `reglas/pacientes.md` (admin, médico, secretarías y enfermería con listado y búsqueda global; **laboratorio** y **bioquímico** con listado/búsqueda global por rol, sin escalar vía `is_staff`, sin alta y con edición limitada; paciente solo su ficha). Reemplaza la regla de jun 2026 que dejaba a laboratorio sin listado/detalle.
 - `buscar`: numérico → DNI icontains; texto → nombre/apellido; orden por prioridad de coincidencia.
 - Actualización demográfica: permiso `CanUpdatePacienteDemographics` (médico puede PATCH cualquier paciente según clase).
 

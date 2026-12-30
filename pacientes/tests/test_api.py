@@ -371,6 +371,107 @@ class TestPacienteAPIPrivacidad:
         assert not paciente.telefono
         assert not getattr(paciente, campo)
 
+    @pytest.mark.parametrize("crear_user", [_laboratorio_user, _bioquimico_user])
+    @pytest.mark.parametrize(
+        "cambio",
+        [{"dni": "30999888"}, {"email": "otra@example.com"}, {"email": ""}],
+    )
+    @pytest.mark.parametrize("metodo", ["patch", "put"])
+    def test_operador_lab_no_cambia_dni_ni_email_sin_cuenta(self, metodo, cambio, crear_user):
+        """El autovínculo portal usa DNI y correo de fichas sin cuenta."""
+        paciente = Paciente.objects.create(
+            dni="30111224", nombre="BEA", apellido="ABAD", email="ana@example.com"
+        )
+        client = APIClient()
+        client.force_authenticate(user=crear_user("op.autovinculo"))
+        body = {"telefono": "2995551212", **cambio}
+        if metodo == "put":
+            body = {"dni": "30111224", "nombre": "BEA", "apellido": "ABAD",
+                    "email": "ana@example.com", **body}
+        response = getattr(client, metodo)(f"/api/pacientes/{paciente.id}/", body, format="json")
+        assert response.status_code == status.HTTP_403_FORBIDDEN, response.data
+        paciente.refresh_from_db()
+        assert (paciente.dni, paciente.email) == ("30111224", "ana@example.com")
+        assert not paciente.telefono
+
+    @pytest.mark.parametrize("crear_user", [_laboratorio_user, _bioquimico_user])
+    def test_operador_lab_reenvia_dni_y_email_identicos_sin_cuenta(
+        self, crear_user, django_capture_on_commit_callbacks
+    ):
+        from auditoria.models import AuditEvent
+
+        paciente = Paciente.objects.create(
+            dni="30111225", nombre="B", apellido="AB", email="ana@example.com"
+        )
+        user = crear_user("op.reenvio")
+        client = APIClient()
+        client.force_authenticate(user=user)
+        url = f"/api/pacientes/{paciente.id}/"
+        for body in (
+            {"dni": " 30111225 ", "email": "ANA@example.com ", "telefono": "299"},
+            {"telefono": "2995551212"},  # omitidos
+        ):
+            with django_capture_on_commit_callbacks(execute=True):
+                response = client.patch(url, body, format="json")
+            assert response.status_code == status.HTTP_200_OK, response.data
+        paciente.refresh_from_db()
+        # Lo equivalente no se reescribe: queda el dato guardado (sin mayúsculas ni espacios).
+        assert (paciente.dni, paciente.email, paciente.telefono, paciente.modificado_por_id) == (
+            "30111225", "ana@example.com", "2995551212", user.id
+        )
+        assert AuditEvent.objects.filter(
+            module="pacientes", action="UPDATE", entity_id=str(paciente.id), actor=user
+        ).count() == 2
+
+    @pytest.mark.parametrize("crear_user", [_laboratorio_user, _bioquimico_user])
+    def test_operador_lab_edita_dni_y_email_con_cuenta_o_control_ambiental(self, crear_user):
+        cuenta = _paciente_user("portal.ana")
+        con_cuenta = Paciente.objects.create(
+            dni="30111226", nombre="B", apellido="AB", email="ana@example.com", user=cuenta
+        )
+        sitio = Paciente.objects.create(
+            dni="AMB-000901", nombre="UCO 4", apellido="", es_control_ambiental=True
+        )
+        client = APIClient()
+        client.force_authenticate(user=crear_user("op.con.cuenta"))
+        r = client.patch(
+            f"/api/pacientes/{con_cuenta.id}/",
+            {"dni": "30111227", "email": "ana.nueva@example.com"},
+            format="json",
+        )
+        assert r.status_code == status.HTTP_200_OK, r.data
+        r = client.patch(f"/api/pacientes/{sitio.id}/", {"dni": "AMB-000902"}, format="json")
+        assert r.status_code == status.HTTP_200_OK, r.data
+        con_cuenta.refresh_from_db()
+        sitio.refresh_from_db()
+        assert (con_cuenta.dni, con_cuenta.user_id) == ("30111227", cuenta.id)
+        assert sitio.dni == "AMB-000902"
+
+    @pytest.mark.parametrize(
+        "crear_user",
+        [
+            _admin,
+            lambda u: User.objects.create_user(username=u, password="x", rol="secretaria"),
+            lambda u: User.objects.create_user(
+                username=u, password="x", rol="laboratorio", is_superuser=True
+            ),
+        ],
+    )
+    def test_editor_pleno_cambia_dni_y_email_sin_cuenta(self, crear_user):
+        paciente = Paciente.objects.create(
+            dni="30111228", nombre="B", apellido="AB", email="ana@example.com"
+        )
+        client = APIClient()
+        client.force_authenticate(user=crear_user("editor.pleno"))
+        r = client.patch(
+            f"/api/pacientes/{paciente.id}/",
+            {"dni": "30111229", "email": "otra@example.com"},
+            format="json",
+        )
+        assert r.status_code == status.HTTP_200_OK, r.data
+        paciente.refresh_from_db()
+        assert (paciente.dni, paciente.email) == ("30111229", "otra@example.com")
+
     def test_laboratorio_is_staff_lista_pacientes_sin_bypass_emr(self):
         """Operadores LIMS con is_staff no escalan a PHI vía staff; lectura operativa por rol."""
         Paciente.objects.create(dni="PRIV-LAB-ST-0", nombre="Ana", apellido="Demo")

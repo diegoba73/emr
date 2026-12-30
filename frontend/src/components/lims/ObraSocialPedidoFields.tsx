@@ -50,6 +50,35 @@ function afiliacionesActivas(paciente: Paciente | null | undefined): PacienteAfi
   ];
 }
 
+/** Cobertura del pedido que se toma de la ficha (afiliación principal o datos legacy). */
+export function valorPedidoDesdePaciente(paciente: Paciente | null | undefined): ObraSocialPedidoValue {
+  if (!paciente) return { afiliacionId: null, obra_social: '', numero_afiliado: '' };
+  const afils = afiliacionesActivas(paciente);
+  const principal = afils.find((a) => a.es_principal) || afils[0] || null;
+  if (principal) {
+    return {
+      afiliacionId: principal.id > 0 ? principal.id : null,
+      obra_social: principal.obra_social || '',
+      numero_afiliado: principal.numero_afiliado || '',
+    };
+  }
+  return {
+    afiliacionId: null,
+    obra_social: paciente.obra_social || '',
+    numero_afiliado: paciente.numero_afiliado || '',
+  };
+}
+
+/** Misma cobertura de pedido (ignora espacios y mayúsculas). */
+export function mismoValorPedido(a: ObraSocialPedidoValue, b: ObraSocialPedidoValue): boolean {
+  const n = (s: string) => (s || '').trim().toUpperCase();
+  return (
+    (a.afiliacionId ?? null) === (b.afiliacionId ?? null) &&
+    n(a.obra_social) === n(b.obra_social) &&
+    n(a.numero_afiliado) === n(b.numero_afiliado)
+  );
+}
+
 /**
  * Selector + edición de OS/afiliado para el diálogo de nueva orden.
  * No persiste solo: el padre envía el snapshot al crear la orden.
@@ -95,23 +124,9 @@ const ObraSocialPedidoFields: React.FC<Props> = ({
       }
       return;
     }
-    const principal =
-      afils.find((a) => a.es_principal) || afils[0] || null;
-    if (principal) {
-      onChange({
-        afiliacionId: principal.id > 0 ? principal.id : null,
-        obra_social: principal.obra_social || '',
-        numero_afiliado: principal.numero_afiliado || '',
-      });
-      setModoNueva(false);
-    } else {
-      onChange({
-        afiliacionId: null,
-        obra_social: paciente.obra_social || '',
-        numero_afiliado: paciente.numero_afiliado || '',
-      });
-      setModoNueva(true);
-    }
+    const inicial = valorPedidoDesdePaciente(paciente);
+    onChange(inicial);
+    setModoNueva(afils.length === 0);
     // Solo al cambiar de paciente / seed
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paciente?.id, seedFrom?.obra_social, seedFrom?.numero_afiliado]);

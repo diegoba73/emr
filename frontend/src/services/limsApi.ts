@@ -1564,6 +1564,10 @@ export interface InsumoLab {
   determinaciones_disponibles?: number | null;
   composicion: '' | 'SOLO_A' | 'A_B' | 'OTRO';
   canal_analizador: '' | 'DEDICADO' | 'ABIERTO';
+  /** Días de seguridad que se suman a la demora del proveedor (default 7). */
+  seguridad_dias?: number;
+  /** Envases en lotes activos ya vencidos: no cuentan en stock_actual. */
+  stock_vencido?: number;
   activo: boolean;
 }
 
@@ -1579,6 +1583,8 @@ export interface LoteInsumo {
   determinaciones_por_envase?: number | null;
   determinaciones_disponibles?: number | null;
   fecha_vencimiento: string | null;
+  /** Fecha anterior a hoy: se conserva en historial pero no es stock útil. */
+  vencido?: boolean;
   ubicacion: string;
   activo: boolean;
   canal_analizador?: string;
@@ -1617,6 +1623,99 @@ export interface ConsumoInsumoExamen {
   activo: boolean;
 }
 
+/** Nivel del semáforo de reposición (backend `evaluar_reposicion`). */
+export type NivelReposicion = 'OK' | 'AVISO' | 'REPONER' | 'CRITICO' | 'EN_CURSO';
+
+/** Estado de stock y reposición de un producto activo (Pedidos / alertas). */
+export interface InventarioProductoReposicion {
+  insumo_id: number;
+  codigo: string;
+  ref_comercial?: string;
+  nombre: string;
+  tipo: string;
+  unidad: string;
+  proveedor: string;
+  /** Proveedor normalizado (espacios y mayúsculas); '' = sin proveedor. */
+  proveedor_clave?: string;
+  proveedor_id?: number | null;
+  canal_analizador: string;
+  composicion: string;
+  equipo_codigo: string | null;
+  /** Envases útiles (sin lotes vencidos ni inactivos). */
+  stock_actual: number;
+  stock_vencido?: number;
+  lotes_vencidos?: number;
+  determinaciones_por_envase?: number | null;
+  determinaciones_disponibles?: number | null;
+  stock_min: number;
+  /** "det." si descuenta por determinación; si no, la unidad de stock. */
+  unidad_consumo?: string;
+  consumo_7d: number;
+  consumo_30d: number;
+  dias_consumo?: number | null;
+  consumo_diario?: number | null;
+  con_estimacion?: boolean;
+  autonomia_dias?: number | null;
+  demora_dias?: number;
+  seguridad_dias?: number;
+  plazo_reposicion_dias?: number;
+  objetivo_dias?: number;
+  pendiente?: number;
+  proximo_vencimiento?: string | null;
+  proximo_vencimiento_dias?: number | null;
+  bajo_minimo?: boolean;
+  agotado?: boolean;
+  agotado_con_demanda?: boolean;
+  por_autonomia?: boolean;
+  necesita_reposicion?: boolean;
+  /** Envases / unidades de compra a pedir (ya descontados los pendientes). */
+  cantidad_sugerida: number;
+  nivel?: NivelReposicion;
+  estado_texto?: string;
+  motivos?: string[];
+  motivo?: string;
+  ritmo_alto: boolean;
+  dias_restantes_stock: number | null;
+  /** Fecha local del cálculo (YYYY-MM-DD). */
+  hoy?: string;
+  /** Último día que alcanza el stock aprovechable (YYYY-MM-DD); null sin consumo o agotado. */
+  agota_fecha?: string | null;
+  proximo_vencimiento_lote?: string | null;
+  proximo_vencimiento_cantidad?: number | null;
+  /** Por vencimiento, el stock dentro del plazo de reposición quedaría bajo el mínimo. */
+  vence_bajo_minimo?: boolean;
+  /** Envases que quedarían al cerrar el plazo descontando lo que vence sin usarse. */
+  stock_proyectado_plazo?: number;
+  /** Unidades de consumo que vencerían sin usarse (plazo / objetivo / 30 d). */
+  merma_vencimiento_plazo?: number;
+  merma_vencimiento?: number;
+  merma_vencimiento_aviso?: number;
+}
+
+export interface InventarioLoteAlerta {
+  lote_id: number;
+  insumo_id?: number;
+  codigo_lote: string;
+  insumo_codigo: string;
+  insumo_nombre: string;
+  cantidad: number;
+  unidad?: string;
+  fecha_vencimiento: string;
+  dias_restantes: number;
+  canal_analizador?: string;
+  proveedor?: string;
+}
+
+export interface InventarioProveedorGrupo {
+  clave: string;
+  nombre: string;
+  proveedor_id: number | null;
+  demora_dias: number;
+  configurado: boolean;
+  productos: number;
+  a_reponer: number;
+}
+
 export interface InventarioAlertas {
   bajo_minimo: Array<{
     insumo_id: number;
@@ -1630,36 +1729,67 @@ export interface InventarioAlertas {
     consumo_30d?: number;
     cantidad_sugerida?: number;
   }>;
-  por_vencer: Array<{
-    lote_id: number;
-    codigo_lote: string;
-    insumo_codigo: string;
-    insumo_nombre: string;
-    cantidad: number;
-    fecha_vencimiento: string;
-    dias_restantes: number;
-    canal_analizador?: string;
-    proveedor?: string;
-  }>;
-  pedidos?: Array<{
-    insumo_id: number;
-    codigo: string;
-    nombre: string;
-    tipo: string;
-    unidad: string;
-    proveedor: string;
-    canal_analizador: string;
-    composicion: string;
-    equipo_codigo: string | null;
-    stock_actual: number;
-    determinaciones_disponibles?: number | null;
-    stock_min: number;
-    consumo_7d: number;
-    consumo_30d: number;
-    cantidad_sugerida: number;
-    ritmo_alto: boolean;
-    dias_restantes_stock: number | null;
-  }>;
+  /** Lotes que vencen entre hoy y 30 días (los ya vencidos van en `vencidos`). */
+  por_vencer: InventarioLoteAlerta[];
+  vencidos?: InventarioLoteAlerta[];
+  /** Solo los que hay que pedir (contrato previo). */
+  pedidos?: InventarioProductoReposicion[];
+  /** Todos los productos activos, también los OK. */
+  productos?: InventarioProductoReposicion[];
+  proveedores?: InventarioProveedorGrupo[];
+  parametros?: {
+    hoy: string;
+    demora_dias_default: number;
+    seguridad_dias_default: number;
+    dias_cobertura_min: number;
+    dias_ventana_consumo: number;
+    dias_aviso_vencimiento: number;
+  };
+}
+
+export interface ProveedorInventario {
+  id: number;
+  nombre: string;
+  nombre_normalizado: string;
+  demora_dias: number;
+  updated_at?: string;
+}
+
+export type EstadoPedidoCompra = 'PENDIENTE' | 'RECIBIDO' | 'ANULADO';
+
+export interface PedidoCompraLinea {
+  id: number;
+  insumo: number;
+  tipo: string;
+  codigo: string;
+  ref_comercial: string;
+  nombre: string;
+  unidad: string;
+  determinaciones_por_envase: number | null;
+  cantidad: number;
+  cantidad_sugerida: number | null;
+  codigo_lote: string;
+  fecha_vencimiento: string | null;
+  lote: number | null;
+  lote_codigo: string | null;
+  movimiento: number | null;
+}
+
+export interface PedidoCompra {
+  id: number;
+  numero: string | null;
+  proveedor: number;
+  proveedor_nombre: string;
+  estado: EstadoPedidoCompra;
+  observaciones: string;
+  created_at: string;
+  creado_por_nombre: string | null;
+  recibido_at: string | null;
+  recibido_por_nombre: string | null;
+  anulado_at: string | null;
+  anulado_por_nombre: string | null;
+  total_unidades: number;
+  lineas: PedidoCompraLinea[];
 }
 
 export async function listInsumosLab(params?: {
@@ -1735,6 +1865,9 @@ export async function patchLoteInsumo(
     fecha_vencimiento: string | null;
     ubicacion: string;
     activo: boolean;
+    /** Stock visto al abrir la edición; si cambió, el servidor responde 409. */
+    cantidad_leida: number;
+    determinaciones_usadas_leidas: number;
   }>
 ) {
   const { data } = await apiClient.patch<LoteInsumo>(`${LAB}/inventario/lotes/${id}/`, body);
@@ -1807,6 +1940,68 @@ export async function patchConsumoInsumoExamen(
 
 export async function deleteConsumoInsumoExamen(id: number) {
   await apiClient.delete(`${LAB}/inventario/consumos-examen/${id}/`);
+}
+
+export async function listProveedoresInventario(): Promise<ProveedorInventario[]> {
+  return getPaginatedAll<ProveedorInventario>(`${LAB}/inventario/proveedores/`, {
+    page_size: 500,
+  });
+}
+
+/** Crea o actualiza la demora del proveedor (por nombre normalizado). */
+export async function guardarDemoraProveedor(body: { nombre: string; demora_dias: number }) {
+  const { data } = await apiClient.post<ProveedorInventario>(
+    `${LAB}/inventario/proveedores/`,
+    body
+  );
+  return data;
+}
+
+export async function listPedidosCompra(params?: {
+  estado?: string;
+  proveedor?: string;
+}): Promise<PedidoCompra[]> {
+  return getPaginatedAll<PedidoCompra>(`${LAB}/inventario/pedidos/`, {
+    page_size: 200,
+    estado: params?.estado,
+    proveedor: params?.proveedor,
+  });
+}
+
+export async function createPedidoCompra(body: {
+  proveedor: string;
+  lineas: Array<{ insumo: number; cantidad: number }>;
+  observaciones?: string;
+  /** Reenviar con la misma clave no duplica el pedido. */
+  clave_idempotencia?: string;
+}) {
+  const { data } = await apiClient.post<PedidoCompra>(`${LAB}/inventario/pedidos/`, body);
+  return data;
+}
+
+export async function recibirPedidoCompra(
+  id: number,
+  lineas: Array<{ linea: number; codigo_lote: string; fecha_vencimiento: string | null }>
+) {
+  const { data } = await apiClient.post<PedidoCompra>(
+    `${LAB}/inventario/pedidos/${id}/recibir/`,
+    { lineas }
+  );
+  return data;
+}
+
+export async function anularPedidoCompra(id: number) {
+  const { data } = await apiClient.post<PedidoCompra>(`${LAB}/inventario/pedidos/${id}/anular/`);
+  return data;
+}
+
+/** Descarga la planilla del pedido (.xlsx). No envía nada al proveedor. */
+export async function descargarExcelPedidoCompra(pedido: Pick<PedidoCompra, 'id' | 'numero'>) {
+  const { data } = await apiClient.get(`${LAB}/inventario/pedidos/${pedido.id}/excel/`, {
+    responseType: 'blob',
+  });
+  const blob = data instanceof Blob ? data : new Blob([data]);
+  await triggerBlobDownload(blob, `pedido_${pedido.numero || pedido.id}.xlsx`);
 }
 
 // --- Control de calidad Westgard ---

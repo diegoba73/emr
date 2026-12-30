@@ -36,7 +36,7 @@ No hay roles `secretaria_cehta` / `secretaria_icpl`. El aislamiento es por **`Us
 
 Capacidades de sede (`usuarios/sedes.py`): `internacion` (menú/API lectura) vs `internacion_escritura` (ingreso/alta/infra/HC; solo ICPL). **Alta de gestión** de internación (administrativa, obra social): registran `secretaria`, `secretaria_lab` y admin con `internacion_escritura`; corrige o anula solo admin; el resto de los roles de Internación la ve. Filtra: recursos, turnos (vía `recurso.ubicacion`), médicos (solape de `sedes`), puestos/llegadas de recepción. **No** filtra pacientes, ni órdenes/estudios LIMS (compartidos entre sedes; p. ej. informes validados).
 | `enfermeria` | Pacientes globales; lectura de estudios, archivos y resultados LIMS |
-| `laboratorio` | LIMS nativo: toma, carga, QC, agregar/quitar ensayos; **no** `validar`; **sin alta ni edición de pacientes** (solo lectura/búsqueda para pedidos); **alta de médicos** (ficha básica, sin agenda/staff); **editar cabecera y ensayos** de orden mientras `estado != FINALIZADO`; **Internación solo lectura** (camas/internados; sede con capacidad `internacion`); cola extracciones (`/recepcion`). **Sin** menú Filtros avanzados |
+| `laboratorio` | LIMS nativo: toma, carga, QC, agregar/quitar ensayos; **no** `validar`; **sin alta de pacientes**; edición limitada de la ficha (ver «Edición demográfica de pacientes»); **alta de médicos** (ficha básica, sin agenda/staff); **editar cabecera y ensayos** de orden mientras `estado != FINALIZADO`; **Internación solo lectura** (camas/internados; sede con capacidad `internacion`); cola extracciones (`/recepcion`). **Sin** menú Filtros avanzados |
 | `bioquimico` | Todo lo de `laboratorio` **más** `validar` (`LISTO_PARA_VALIDAR` → `FINALIZADO`); misma lectura de Internación; **sí** Filtros avanzados. **Sin** menú: Horarios de atención, Recepción/cola extracciones, Atenciones clínicas, Archivos |
 | `paciente` | Portal propio |
 
@@ -73,7 +73,7 @@ Además: **superuser**, **staff**, grupos Django (`Secretarias`, `Médicos`, `Pa
 | Validar orden LIMS | admin, bioquímico (`ROLES_LIMS_VALIDAR`) |
 | Override IQC al cerrar | admin / superuser + motivo |
 | Alta de pacientes | admin, secretaría, secretaría lab, médico (`_ROLES_ALTA_PACIENTE`); laboratorio/bioquímico/enfermería sin alta |
-| Edición demográfica de pacientes (Pacientes, ficha 360 y nueva orden LIMS) | los de alta + **laboratorio** y **bioquímico** (`_ROLES_EDICION_PACIENTE`). Estos dos no modifican antecedentes, observaciones ni la cuenta vinculada (403). Enfermería sin PATCH |
+| Edición demográfica de pacientes (Pacientes, ficha 360 y nueva orden LIMS) | los de alta + **laboratorio** y **bioquímico** (`_ROLES_EDICION_PACIENTE`). Estos dos (salvo superuser) no modifican antecedentes, observaciones ni la cuenta vinculada, ni el **DNI** o el **email** de una persona **sin cuenta** del portal, porque el autovínculo (`ensure_paciente_linked_to_user`) usa esos datos (403 aunque venga con otros cambios; reenviar el mismo valor u omitirlo es válido). Con cuenta vinculada, o en sitios de control ambiental, sí los editan. Enfermería sin PATCH |
 | Eliminar pacientes (API) | solo admin/superuser; bloqueado si hay historia clínica asociada (`pacientes.eliminacion`) |
 | Alta / edición básica de médicos | admin/staff, secretaría, laboratorio, bioquímico (`CanWriteMedico`); **sin** DELETE; sin gestión de agenda |
 | Alta / edición de **profesionales** (directorio CEHTA no médicos) | Mismos roles/permisos que médicos (`CanWriteProfesional`, UI `/profesionales`) |

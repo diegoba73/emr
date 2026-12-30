@@ -1,4 +1,4 @@
-import type { User } from '../types';
+import type { Paciente, User } from '../types';
 import {
   isLecturaOperativaRole,
   isOperadorLimsRole,
@@ -182,6 +182,40 @@ export function canUpdatePacienteDemographics(user: User | null | undefined): bo
 export function canEditDatosClinicosPaciente(user: User | null | undefined): boolean {
   if (!canUpdatePacienteDemographics(user)) return false;
   return Boolean(user?.is_superuser) || !ROLES_EDICION_LIMITADA_PACIENTE.includes(normalizeRol(user ?? null));
+}
+
+/** Laboratorio y bioquímico (no superuser): editan la ficha con límites (espejo del backend). */
+export function esEdicionLimitadaPaciente(user: User | null | undefined): boolean {
+  return canUpdatePacienteDemographics(user) && !canEditDatosClinicosPaciente(user);
+}
+
+/**
+ * DNI y email solo lectura para la edición limitada sobre una persona sin cuenta del portal:
+ * el autovínculo usa esos datos. Si la ficha no trae `user` (listado liviano) se asume sin
+ * cuenta, igual que el 403 del backend en el peor caso. Los sitios ambientales no se vinculan.
+ */
+export function identidadPacienteSoloLectura(
+  user: User | null | undefined,
+  paciente: Pick<Paciente, 'user' | 'es_control_ambiental'> | null | undefined
+): boolean {
+  if (!esEdicionLimitadaPaciente(user)) return false;
+  if (paciente?.es_control_ambiental) return false;
+  return paciente?.user == null;
+}
+
+const CAMPOS_CLINICOS_PACIENTE = ['antecedentes_personales', 'antecedentes_familiares', 'observaciones'];
+const CAMPOS_IDENTIDAD_AUTOVINCULO = ['dni', 'email'];
+
+/** Si un campo de la ficha se puede editar en línea (ficha 360 / vista integrada). */
+export function campoPacienteEditable(
+  user: User | null | undefined,
+  paciente: Pick<Paciente, 'user' | 'es_control_ambiental'> | null | undefined,
+  campo: string
+): boolean {
+  if (!canUpdatePacienteDemographics(user)) return false;
+  if (CAMPOS_CLINICOS_PACIENTE.includes(campo)) return canEditDatosClinicosPaciente(user);
+  if (CAMPOS_IDENTIDAD_AUTOVINCULO.includes(campo)) return !identidadPacienteSoloLectura(user, paciente);
+  return true;
 }
 
 /** Diagnósticos / problemas clínicos: médico y admin. */

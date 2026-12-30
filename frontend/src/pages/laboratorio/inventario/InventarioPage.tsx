@@ -4,8 +4,11 @@ import {
   Autocomplete,
   Box,
   Button,
+  Checkbox,
+  Chip,
   CircularProgress,
   FormControl,
+  FormControlLabel,
   InputLabel,
   MenuItem,
   Select,
@@ -53,6 +56,16 @@ import type { LimsTipoExamen } from '../../../types/lims';
 import { getSafeApiErrorMessage, isProtectedDeleteError } from '../../../utils/apiError';
 import { formatFechaHoraDisplay } from '../../../utils/dateFieldFormat';
 import {
+  avisoCambioUnidad,
+  cambiosLote,
+  cambiosReactivo,
+  errorFormLote,
+  lotesInactivosConEnvaseAbierto,
+  consumoPorResultadoDisplay,
+  exigeDeterminacionesPorEnvase,
+  isStockObsoletoError,
+} from './inventarioEdicion';
+import {
   admiteDeterminacionesPorEnvase,
   estadoCatalogoDisplay,
   existenciaDisplay,
@@ -68,10 +81,9 @@ import {
   filterInsumosBusqueda,
   filterLotesBusqueda,
   filterMovimientosBusqueda,
-  filterPedidosBusqueda,
   filterReactivosBusqueda,
-  matchesSearch,
 } from './inventarioSearch';
+import PedidosAlertasPanel from './PedidosAlertasPanel';
 import { confirmar } from '../../../components/common/ConfirmDialog';
 
 /** Tablas anchas (13 columnas): scroll horizontal dentro del contenedor, nunca de la página. */
@@ -83,6 +95,11 @@ const inventarioTableWrapSx = {
 } as const;
 
 type ProductoTipo = InsumoLab['tipo'];
+
+/** Orden alfabético por nombre (código como desempate) para el selector de Lotes. */
+const porNombre = (a: InsumoLab, b: InsumoLab) =>
+  (a.nombre || a.codigo).localeCompare(b.nombre || b.codigo, 'es', { sensitivity: 'base' }) ||
+  a.codigo.localeCompare(b.codigo, 'es');
 
 const UNIDADES_COMUNES = ['cartucho', 'caja', 'pack', 'kit', 'test', 'ml'] as const;
 
@@ -139,6 +156,8 @@ const InventarioPage: React.FC = () => {
   const [tab, setTab] = useState(0);
   const [productos, setProductos] = useState<InsumoLab[]>([]);
   const [lotes, setLotes] = useState<LoteInsumo[]>([]);
+  const [lotesInactivos, setLotesInactivos] = useState<LoteInsumo[]>([]);
+  const [mostrarInactivos, setMostrarInactivos] = useState(false);
   const [movimientos, setMovimientos] = useState<MovimientoStock[]>([]);
   const [consumos, setConsumos] = useState<ConsumoInsumoExamen[]>([]);
   const [examenes, setExamenes] = useState<LimsTipoExamen[]>([]);
@@ -154,7 +173,6 @@ const InventarioPage: React.FC = () => {
   const [qLotes, setQLotes] = useState('');
   const [qConsumos, setQConsumos] = useState('');
   const [qMovimientos, setQMovimientos] = useState('');
-  const [qPedidos, setQPedidos] = useState('');
 
   const [reactivoForm, setReactivoForm] = useState(emptyReactivoForm);
   const [insumoForm, setInsumoForm] = useState(emptyInsumoForm);
@@ -168,6 +186,9 @@ const InventarioPage: React.FC = () => {
   const [editingInsumoId, setEditingInsumoId] = useState<number | null>(null);
   const [editingLoteId, setEditingLoteId] = useState<number | null>(null);
   const [editingConsumoId, setEditingConsumoId] = useState<number | null>(null);
+  /** Copias fijas al abrir la edición: la lista se refresca y el stock se mueve mientras tanto. */
+  const [reactivoOriginal, setReactivoOriginal] = useState<InsumoLab | null>(null);
+  const [loteOriginal, setLoteOriginal] = useState<LoteInsumo | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -186,6 +207,7 @@ const InventarioPage: React.FC = () => {
       ]);
       setProductos(i);
       setLotes(l.filter((x) => x.activo));
+      setLotesInactivos(l.filter((x) => !x.activo));
       setMovimientos(m);
       setAlertas(a);
       setConsumos(c);
@@ -216,7 +238,15 @@ const InventarioPage: React.FC = () => {
     () => filterReactivosPorEquipo(productos, ''),
     [productos]
   );
-  const lotesVisibles = useMemo(() => filterLotesBusqueda(lotes, qLotes), [lotes, qLotes]);
+  // Inactivos solo a pedido (para conciliar su envase abierto); no se reactivan ni suman stock.
+  const lotesVisibles = useMemo(
+    () => filterLotesBusqueda(mostrarInactivos ? [...lotes, ...lotesInactivos] : lotes, qLotes),
+    [lotes, lotesInactivos, mostrarInactivos, qLotes]
+  );
+  const inactivosConEnvaseAbierto = useMemo(
+    () => lotesInactivosConEnvaseAbierto(lotesInactivos),
+    [lotesInactivos]
+  );
   const movimientosVisibles = useMemo(
     () => filterMovimientosBusqueda(movimientos, qMovimientos),
     [movimientos, qMovimientos]
@@ -239,32 +269,47 @@ const InventarioPage: React.FC = () => {
     return filterConsumosBusqueda(list, qConsumos);
   }, [consumos, examenId, qConsumos]);
 
-  const pedidosReactivos = useMemo(() => {
-    const base = (alertas?.pedidos || []).filter((p) => p.tipo === 'REACTIVO');
-    return filterPedidosBusqueda(base, qPedidos);
-  }, [alertas, qPedidos]);
-  const pedidosInsumos = useMemo(() => {
-    const base = (alertas?.pedidos || []).filter((p) => p.tipo !== 'REACTIVO');
-    return filterPedidosBusqueda(base, qPedidos);
-  }, [alertas, qPedidos]);
   /** Insumos sin filtro de búsqueda (selectores de alta). */
   const insumosTodos = useMemo(
     () => productos.filter((p) => p.tipo !== 'REACTIVO'),
     [productos]
   );
+  // Selector de producto en Lotes: por nombre (copias; las listas compartidas no cambian).
+  const reactivosLote = useMemo(() => reactivosTodos.slice().sort(porNombre), [reactivosTodos]);
+  const insumosLote = useMemo(() => insumosTodos.slice().sort(porNombre), [insumosTodos]);
+  const etiquetaProducto = (p: InsumoLab) =>
+    p.nombre ? `${p.nombre} — ${p.codigo} (${p.unidad})` : `${p.codigo} (${p.unidad})`;
 
   const productoLote = useMemo(
     () => productos.find((p) => String(p.id) === loteForm.producto),
     [productos, loteForm.producto]
   );
 
+  const cerrarEdicionReactivo = () => {
+    setReactivoForm(emptyReactivoForm);
+    setEditingReactivoId(null);
+    setReactivoOriginal(null);
+  };
+
+  const cerrarEdicionLote = () => {
+    setLoteForm(emptyLoteForm);
+    setEditingLoteId(null);
+    setLoteOriginal(null);
+  };
+
   const submitReactivo = async () => {
     if (
-      faltaDeterminacionesPorEnvase(reactivoForm.unidad, reactivoForm.determinaciones_por_envase)
+      exigeDeterminacionesPorEnvase(
+        editingReactivoId ? reactivoOriginal : null,
+        reactivoForm.unidad,
+        reactivoForm.determinaciones_por_envase
+      )
     ) {
       toast.error(`Completá cuántas determinaciones rinde cada ${reactivoForm.unidad}`);
       return;
     }
+    const aviso = editingReactivoId ? avisoCambioUnidad(reactivoOriginal, reactivoForm.unidad) : null;
+    if (aviso && !(await confirmar(aviso, { confirmarLabel: 'Cambiar unidad' }))) return;
     try {
       const body = {
         codigo: reactivoForm.codigo.trim(),
@@ -285,14 +330,18 @@ const InventarioPage: React.FC = () => {
         activo: true,
       };
       if (editingReactivoId) {
-        await patchInsumoLab(editingReactivoId, body);
-        toast.success('Reactivo actualizado');
+        const cambios = reactivoOriginal ? cambiosReactivo(reactivoOriginal, body) : body;
+        if (Object.keys(cambios).length) {
+          await patchInsumoLab(editingReactivoId, cambios);
+          toast.success('Reactivo actualizado');
+        } else {
+          toast('Sin cambios para guardar');
+        }
       } else {
         await createInsumoLab(body);
         toast.success('Reactivo creado');
       }
-      setReactivoForm(emptyReactivoForm);
-      setEditingReactivoId(null);
+      cerrarEdicionReactivo();
       load();
     } catch (e) {
       toast.error(getSafeApiErrorMessage(e, 'No se pudo guardar el reactivo'));
@@ -326,38 +375,47 @@ const InventarioPage: React.FC = () => {
   };
 
   const submitLote = async () => {
-    const cantidad = Number(loteForm.cantidad) || 0;
-    if (!loteForm.producto || !loteForm.codigo_lote.trim() || cantidad <= 0) {
-      toast.error('Completá producto, lote y cantidad');
+    const errorForm = errorFormLote(loteForm, {
+      edicion: Boolean(editingLoteId),
+      usadasVisible: Boolean(editingLoteId && productoLote?.determinaciones_por_envase),
+    });
+    if (errorForm) {
+      toast.error(errorForm);
       return;
     }
+    const cantidad = Number(loteForm.cantidad);
     try {
-      const body = {
-        insumo: Number(loteForm.producto),
-        codigo_lote: loteForm.codigo_lote.trim(),
-        cantidad,
-        fecha_vencimiento: loteForm.fecha_vencimiento || null,
-      };
-      if (editingLoteId) {
-        // Solo si se corrigió a mano: la carga de resultados lo mueve mientras se edita.
-        const usadas = Number(loteForm.determinaciones_usadas) || 0;
-        const original = lotes.find((l) => l.id === editingLoteId)?.determinaciones_usadas ?? 0;
-        await patchLoteInsumo(editingLoteId, {
-          ...body,
-          ...(productoLote?.determinaciones_por_envase && usadas !== original
-            ? { determinaciones_usadas: usadas }
-            : {}),
-        });
-        toast.success('Lote actualizado');
+      if (editingLoteId && loteOriginal) {
+        // Solo lo cambiado respecto de lo visto al abrir: no repone ni pisa consumos.
+        const cambios = cambiosLote(
+          loteOriginal,
+          loteForm,
+          productoLote?.determinaciones_por_envase
+        );
+        if (Object.keys(cambios).length) {
+          await patchLoteInsumo(editingLoteId, cambios);
+          toast.success('Lote actualizado');
+        } else {
+          toast('Sin cambios para guardar');
+        }
       } else {
-        await createLoteInsumo(body);
+        await createLoteInsumo({
+          insumo: Number(loteForm.producto),
+          codigo_lote: loteForm.codigo_lote.trim(),
+          cantidad,
+          fecha_vencimiento: loteForm.fecha_vencimiento || null,
+        });
         toast.success('Lote cargado');
       }
-      setLoteForm(emptyLoteForm);
-      setEditingLoteId(null);
+      cerrarEdicionLote();
       load();
     } catch (e) {
       toast.error(getSafeApiErrorMessage(e, 'No se pudo guardar el lote'));
+      if (isStockObsoletoError(e)) {
+        // El stock cambió mientras se editaba: se descarta la copia vieja.
+        cerrarEdicionLote();
+        load();
+      }
     }
   };
 
@@ -367,7 +425,17 @@ const InventarioPage: React.FC = () => {
       return;
     }
     const reactivo = productos.find((p) => String(p.id) === consumoForm.reactivo);
+    // Un vínculo previo sin rendimiento admite cambios de cantidad o etiqueta; solo un
+    // vínculo nuevo (otro reactivo u otro ensayo) exige el dato.
+    const vinculoPrevio = editingConsumoId
+      ? consumos.find((c) => c.id === editingConsumoId)
+      : undefined;
+    const esVinculoNuevo =
+      !vinculoPrevio ||
+      vinculoPrevio.insumo !== Number(consumoForm.reactivo) ||
+      vinculoPrevio.tipo_examen !== Number(examenId);
     if (
+      esVinculoNuevo &&
       reactivo &&
       faltaDeterminacionesPorEnvase(reactivo.unidad, reactivo.determinaciones_por_envase)
     ) {
@@ -447,6 +515,7 @@ const InventarioPage: React.FC = () => {
 
   const startEditReactivo = (r: InsumoLab) => {
     setEditingReactivoId(r.id);
+    setReactivoOriginal(r);
     setReactivoForm({
       codigo: r.codigo,
       nombre: r.nombre,
@@ -476,6 +545,7 @@ const InventarioPage: React.FC = () => {
 
   const startEditLote = (l: LoteInsumo) => {
     setEditingLoteId(l.id);
+    setLoteOriginal(l);
     setLoteForm({
       producto: String(l.insumo),
       codigo_lote: l.codigo_lote,
@@ -630,7 +700,11 @@ const InventarioPage: React.FC = () => {
                 size="small"
                 label="Det. / envase"
                 type="number"
-                required={admiteDeterminacionesPorEnvase(reactivoForm.unidad)}
+                required={exigeDeterminacionesPorEnvase(
+                  editingReactivoId ? reactivoOriginal : null,
+                  reactivoForm.unidad,
+                  ''
+                )}
                 disabled={!admiteDeterminacionesPorEnvase(reactivoForm.unidad)}
                 value={
                   admiteDeterminacionesPorEnvase(reactivoForm.unidad)
@@ -717,10 +791,7 @@ const InventarioPage: React.FC = () => {
               {editingReactivoId && (
                 <Button
                   variant="outlined"
-                  onClick={() => {
-                    setEditingReactivoId(null);
-                    setReactivoForm(emptyReactivoForm);
-                  }}
+                  onClick={cerrarEdicionReactivo}
                 >
                   Cancelar
                 </Button>
@@ -981,7 +1052,7 @@ const InventarioPage: React.FC = () => {
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
             Cantidad en la unidad del producto (cartuchos, ml, tests…).
             {productoLote
-              ? ` Seleccionado: ${productoLote.codigo} → unidad “${productoLote.unidad}”.`
+              ? ` Seleccionado: ${productoLote.nombre ? `${productoLote.nombre} — ` : ''}${productoLote.codigo} → unidad “${productoLote.unidad}”.`
               : ''}
             {productoLote?.determinaciones_por_envase
               ? ` Cada envase rinde ${productoLote.determinaciones_por_envase} determinaciones${
@@ -1002,17 +1073,17 @@ const InventarioPage: React.FC = () => {
                 <MenuItem disabled value="">
                   — Reactivos —
                 </MenuItem>
-                {reactivosTodos.map((r) => (
+                {reactivosLote.map((r) => (
                   <MenuItem key={r.id} value={String(r.id)}>
-                    {r.codigo} ({r.unidad})
+                    {etiquetaProducto(r)}
                   </MenuItem>
                 ))}
                 <MenuItem disabled value=" ">
                   — Insumos —
                 </MenuItem>
-                {insumosTodos.map((i) => (
+                {insumosLote.map((i) => (
                   <MenuItem key={i.id} value={String(i.id)}>
-                    {i.codigo} ({i.unidad})
+                    {etiquetaProducto(i)}
                   </MenuItem>
                 ))}
               </Select>
@@ -1058,10 +1129,7 @@ const InventarioPage: React.FC = () => {
             {editingLoteId && (
               <Button
                 variant="outlined"
-                onClick={() => {
-                  setEditingLoteId(null);
-                  setLoteForm(emptyLoteForm);
-                }}
+                onClick={cerrarEdicionLote}
               >
                 Cancelar
               </Button>
@@ -1076,6 +1144,25 @@ const InventarioPage: React.FC = () => {
             sx={{ mb: 1.5, minWidth: 240, maxWidth: 360 }}
             inputProps={{ 'aria-label': 'Buscar lotes' }}
           />
+          <FormControlLabel
+            sx={{ ml: 1, mb: 1.5 }}
+            control={
+              <Checkbox
+                size="small"
+                checked={mostrarInactivos}
+                onChange={(e) => setMostrarInactivos(e.target.checked)}
+              />
+            }
+            label={`Mostrar lotes inactivos (${lotesInactivos.length})`}
+          />
+          {inactivosConEnvaseAbierto.length > 0 && (
+            <Alert severity="warning" sx={{ mb: 1.5 }}>
+              {inactivosConEnvaseAbierto.length === 1 ? 'Un lote inactivo tiene' : `${inactivosConEnvaseAbierto.length} lotes inactivos tienen`}{' '}
+              un envase abierto ({inactivosConEnvaseAbierto.map((l) => `${l.insumo_codigo}/${l.codigo_lote}`).join(', ')}).
+              No cuentan en el stock, pero impiden bajar el rendimiento del producto: mostralos y
+              corregí Det. usadas o la cantidad. Editarlos no los reactiva.
+            </Alert>
+          )}
           <TableContainer sx={inventarioTableWrapSx}>
           <Table size="small">
             <TableHead>
@@ -1091,9 +1178,28 @@ const InventarioPage: React.FC = () => {
               {lotesVisibles.map((l) => (
                 <TableRow key={l.id}>
                   <TableCell>
-                    {l.insumo_codigo} — {l.insumo_nombre}
+                    {l.insumo_nombre ? `${l.insumo_nombre} — ${l.insumo_codigo}` : l.insumo_codigo}
                   </TableCell>
-                  <TableCell>{l.codigo_lote}</TableCell>
+                  <TableCell>
+                    {l.codigo_lote}
+                    {!l.activo && (
+                      <Chip
+                        size="small"
+                        label="Inactivo · no cuenta en stock"
+                        sx={{ ml: 1 }}
+                        variant="outlined"
+                      />
+                    )}
+                    {l.activo && l.vencido && (
+                      <Chip
+                        size="small"
+                        color="error"
+                        label="Vencido · no cuenta en stock"
+                        sx={{ ml: 1 }}
+                        variant="outlined"
+                      />
+                    )}
+                  </TableCell>
                   <TableCell align="right">
                     {l.cantidad}
                     {l.determinaciones_disponibles != null
@@ -1247,8 +1353,11 @@ const InventarioPage: React.FC = () => {
                     {c.insumo_nombre} — {c.insumo_codigo} ({c.insumo_unidad})
                   </TableCell>
                   <TableCell align="right">
-                    {Number(c.cantidad_por_determinacion)}{' '}
-                    {c.insumo_determinaciones_por_envase ? 'det.' : c.insumo_unidad}
+                    {consumoPorResultadoDisplay(
+                      c.cantidad_por_determinacion,
+                      c.insumo_unidad,
+                      c.insumo_determinaciones_por_envase
+                    )}
                   </TableCell>
                   <TableCell align="right">
                     <Button size="small" onClick={() => startEditConsumo(c)}>
@@ -1318,120 +1427,7 @@ const InventarioPage: React.FC = () => {
         </Box>
       )}
 
-      {tab === 5 && alertas && (
-        <Box>
-          <TextField
-            size="small"
-            label="Buscar"
-            placeholder="Código, nombre o proveedor…"
-            value={qPedidos}
-            onChange={(e) => setQPedidos(e.target.value)}
-            sx={{ mb: 2, minWidth: 260, maxWidth: 400 }}
-            inputProps={{ 'aria-label': 'Buscar pedidos y alertas' }}
-          />
-          <Typography variant="subtitle1" fontWeight={600} gutterBottom>
-            Reactivos a pedir
-          </Typography>
-          {pedidosReactivos.length === 0 ? (
-            <Alert severity="success" sx={{ mb: 2 }}>
-              Sin pedidos de reactivos.
-            </Alert>
-          ) : (
-            <TableContainer sx={{ ...inventarioTableWrapSx, mb: 3 }}>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Reactivo</TableCell>
-                  <TableCell>Proveedor</TableCell>
-                  <TableCell align="right">Stock</TableCell>
-                  <TableCell align="right">Mín.</TableCell>
-                  <TableCell align="right">Sugerido</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {pedidosReactivos.map((p) => (
-                  <TableRow key={p.insumo_id}>
-                    <TableCell>
-                      {p.codigo} — {p.nombre}
-                    </TableCell>
-                    <TableCell>{p.proveedor || '—'}</TableCell>
-                    <TableCell align="right">
-                      {existenciaDisplay(p.stock_actual, p.unidad, p.determinaciones_disponibles).text}
-                    </TableCell>
-                    <TableCell align="right">{p.stock_min}</TableCell>
-                    <TableCell align="right">{p.cantidad_sugerida}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            </TableContainer>
-          )}
-
-          <Typography variant="subtitle1" fontWeight={600} gutterBottom>
-            Insumos a pedir
-          </Typography>
-          {pedidosInsumos.length === 0 ? (
-            <Alert severity="success" sx={{ mb: 2 }}>
-              Sin pedidos de insumos.
-            </Alert>
-          ) : (
-            <TableContainer sx={{ ...inventarioTableWrapSx, mb: 3 }}>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Insumo</TableCell>
-                  <TableCell align="right">Stock</TableCell>
-                  <TableCell align="right">Mín.</TableCell>
-                  <TableCell align="right">Sugerido</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {pedidosInsumos.map((p) => (
-                  <TableRow key={p.insumo_id}>
-                    <TableCell>
-                      {p.codigo} — {p.nombre}
-                    </TableCell>
-                    <TableCell align="right">
-                      {p.stock_actual} {p.unidad}
-                    </TableCell>
-                    <TableCell align="right">{p.stock_min}</TableCell>
-                    <TableCell align="right">{p.cantidad_sugerida}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            </TableContainer>
-          )}
-
-          {alertas.bajo_minimo
-            .filter((a) => matchesSearch(qPedidos, a.codigo))
-            .map((a) => (
-            <Alert key={`min-${a.insumo_id}`} severity="warning" sx={{ mb: 1 }}>
-              Bajo mínimo: {a.codigo} ({a.stock_actual}/{a.stock_min} {a.unidad})
-            </Alert>
-          ))}
-          {alertas.por_vencer
-            .filter((a) => matchesSearch(qPedidos, a.insumo_codigo, a.codigo_lote))
-            .map((a) => (
-            <Alert key={`v-${a.lote_id}`} severity="error" sx={{ mb: 1 }}>
-              Por vencer: {a.insumo_codigo}/{a.codigo_lote} en {a.dias_restantes} días
-            </Alert>
-          ))}
-          {alertas.bajo_minimo.length === 0 && alertas.por_vencer.length === 0 && (
-            <Alert severity="success">Sin alertas de stock.</Alert>
-          )}
-          {qPedidos.trim() &&
-            alertas.bajo_minimo.length + alertas.por_vencer.length > 0 &&
-            alertas.bajo_minimo.every((a) => !matchesSearch(qPedidos, a.codigo)) &&
-            alertas.por_vencer.every(
-              (a) => !matchesSearch(qPedidos, a.insumo_codigo, a.codigo_lote)
-            ) && (
-              <Typography variant="body2" color="text.secondary">
-                Sin alertas que coincidan con la búsqueda.
-              </Typography>
-            )}
-        </Box>
-      )}
+      {tab === 5 && alertas && <PedidosAlertasPanel alertas={alertas} onCambio={load} />}
     </Box>
   );
 };

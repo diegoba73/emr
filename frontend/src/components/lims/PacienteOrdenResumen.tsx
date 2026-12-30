@@ -13,13 +13,25 @@ type Props = {
   pacienteId: number;
   puedeEditar: boolean;
   clinicosSoloLectura?: boolean;
+  /** Laboratorio y bioquímico: DNI y email de personas sin cuenta en solo lectura. */
+  identidadSinCuentaSoloLectura?: boolean;
   disabled?: boolean;
   /** Ficha releída tras editar; `cambioCobertura` avisa que cambió la obra social. */
   onActualizado: (ficha: Paciente, cambioCobertura: boolean) => void;
+  /**
+   * true desde que se abre la edición hasta que la orden recibe la ficha releída (también
+   * si la relectura falla): mientras tanto la orden no debe emitirse con la cobertura vieja.
+   */
+  onSincronizacionPendiente?: (pendiente: boolean) => void;
+  /**
+   * Primera ficha leída sin edición (o su reintento): la orden la compara con la que tenía
+   * (p. ej. un `pacienteInicial` desactualizado) y corrige la cobertura si difiere.
+   */
+  onFichaLeida?: (ficha: Paciente) => void;
 };
 
 /** Identifica la cobertura vigente para saber si cambió al editar la ficha. */
-function firmaCobertura(p: Paciente | null): string {
+export function firmaCobertura(p: Paciente | null | undefined): string {
   return JSON.stringify([
     p?.obra_social || '',
     p?.numero_afiliado || '',
@@ -32,14 +44,31 @@ const PacienteOrdenResumen: React.FC<Props> = ({
   pacienteId,
   puedeEditar,
   clinicosSoloLectura = false,
+  identidadSinCuentaSoloLectura = false,
   disabled = false,
   onActualizado,
+  onSincronizacionPendiente,
+  onFichaLeida,
 }) => {
   const [ficha, setFicha] = useState<Paciente | null>(null);
   const [error, setError] = useState(false);
   const [editando, setEditando] = useState(false);
+  /** Relectura tras editar en curso: no reabrir el editor (esa segunda edición se perdía). */
+  const [releyendo, setReleyendo] = useState(false);
   // Descarta respuestas de un paciente anterior o de una lectura ya reemplazada.
   const pedido = useRef(0);
+  /** Cobertura que tiene la orden; no null = edición sin entregar todavía a la orden. */
+  const firmaOrden = useRef<string | null>(null);
+  const [pendiente, setPendiente] = useState(false);
+  // Las respuestas llegan después del render que las pidió: usar siempre los callbacks vigentes.
+  const callbacks = useRef({ onActualizado, onSincronizacionPendiente, onFichaLeida });
+  callbacks.current = { onActualizado, onSincronizacionPendiente, onFichaLeida };
+
+  const marcarPendiente = useCallback((firma: string | null) => {
+    firmaOrden.current = firma;
+    setPendiente(firma !== null);
+    callbacks.current.onSincronizacionPendiente?.(firma !== null);
+  }, []);
 
   const leer = useCallback(async (): Promise<Paciente | null> => {
     const n = ++pedido.current;
@@ -55,21 +84,53 @@ const PacienteOrdenResumen: React.FC<Props> = ({
     }
   }, [pacienteId]);
 
+  /** Lectura sin edición pendiente: la orden decide si corrige su cobertura inicial. */
+  const leerInicial = useCallback(async () => {
+    const p = await leer();
+    if (p && firmaOrden.current === null) callbacks.current.onFichaLeida?.(p);
+  }, [leer]);
+
   useEffect(() => {
     setFicha(null);
     setEditando(false);
-    void leer();
+    setReleyendo(false);
+    void leerInicial();
     return () => {
       pedido.current += 1;
+      // Otro paciente (o se cierra la orden): lo pendiente era del anterior.
+      if (firmaOrden.current !== null) marcarPendiente(null);
     };
-  }, [leer]);
+  }, [leerInicial, marcarPendiente]);
+
+  /** Relee la ficha y recién entonces la entrega a la orden (con su cobertura nueva). */
+  const sincronizarOrden = async () => {
+    const antes = firmaOrden.current;
+    if (antes === null) return;
+    setReleyendo(true);
+    const lectura = leer();
+    // `leer` sube `pedido` al llamarla: esa es la generación de esta relectura.
+    const n = pedido.current;
+    const p = await lectura;
+    // Reemplazada (otro paciente u otra lectura): no tocar `releyendo` de la vigente.
+    if (n !== pedido.current) return;
+    setReleyendo(false);
+    // Falló (queda pendiente, se puede reintentar) o la reemplazó otra lectura/paciente.
+    if (!p || firmaOrden.current !== antes) return;
+    callbacks.current.onActualizado(p, firmaCobertura(p) !== antes);
+    marcarPendiente(null);
+  };
+
+  const abrirEdicion = () => {
+    if (releyendo) return;
+    // Si ya había una relectura pendiente se compara contra lo que tiene la orden.
+    if (firmaOrden.current === null) marcarPendiente(firmaCobertura(ficha));
+    setEditando(true);
+  };
 
   // También al cancelar: el editor de afiliaciones guarda cada cambio en el momento.
-  const cerrarEdicion = async () => {
-    const antes = firmaCobertura(ficha);
+  const cerrarEdicion = () => {
     setEditando(false);
-    const p = await leer();
-    if (p) onActualizado(p, firmaCobertura(p) !== antes);
+    void sincronizarOrden();
   };
 
   if (error) {
@@ -78,12 +139,18 @@ const PacienteOrdenResumen: React.FC<Props> = ({
         severity="warning"
         sx={{ py: 0.5 }}
         action={
-          <Button size="small" color="inherit" onClick={() => void leer()}>
+          <Button
+            size="small"
+            color="inherit"
+            onClick={() => void (pendiente ? sincronizarOrden() : leerInicial())}
+          >
             Reintentar
           </Button>
         }
       >
-        No se pudieron cargar los datos del paciente. Podés continuar con la orden.
+        {pendiente
+          ? 'No se pudieron releer los datos del paciente después de editarlos. Reintentá antes de emitir la orden, para no usar la cobertura anterior.'
+          : 'No se pudieron cargar los datos del paciente. Podés continuar con la orden.'}
       </Alert>
     );
   }
@@ -116,7 +183,7 @@ const PacienteOrdenResumen: React.FC<Props> = ({
           {ficha.es_control_ambiental ? 'Sitio de control ambiental' : 'Datos del paciente'}
         </Typography>
         {puedeEditar && (
-          <Button size="small" onClick={() => setEditando(true)} disabled={disabled}>
+          <Button size="small" onClick={abrirEdicion} disabled={disabled || releyendo}>
             Editar datos
           </Button>
         )}
@@ -152,6 +219,7 @@ const PacienteOrdenResumen: React.FC<Props> = ({
           mode="edit"
           paciente={ficha}
           clinicosSoloLectura={clinicosSoloLectura}
+          identidadSinCuentaSoloLectura={identidadSinCuentaSoloLectura}
           onSaved={() => {
             toast.success('Datos del paciente actualizados');
           }}

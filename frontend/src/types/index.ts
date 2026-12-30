@@ -85,6 +85,8 @@ export interface PacienteAfiliacion {
 }
 
 export interface Paciente extends BaseModel {
+  /** Cuenta del portal vinculada (solo en la ficha completa; el listado liviano la omite). */
+  user?: number | null;
   /** Años cumplidos, calculados por la API (solo lectura). */
   edad?: number | null;
   /** Ficha de control ambiental (UCO 4 / BOX), no una persona. */

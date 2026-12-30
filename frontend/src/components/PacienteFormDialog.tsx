@@ -98,6 +98,11 @@ export interface PacienteFormDialogProps {
   puedeConvertir?: boolean;
   /** Muestra antecedentes y observaciones sin permitir editarlos ni enviarlos. */
   clinicosSoloLectura?: boolean;
+  /**
+   * Edición limitada (laboratorio y bioquímico): en personas sin cuenta del portal, DNI y
+   * email quedan visibles pero no se editan ni se envían. Se decide con la ficha completa.
+   */
+  identidadSinCuentaSoloLectura?: boolean;
   onClose: () => void;
   /** Tras guardar: recibe la ficha creada/editada (útil para seleccionarla en agenda). */
   onSaved: (paciente?: Paciente) => void | Promise<void>;
@@ -113,6 +118,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
   paciente,
   puedeConvertir = false,
   clinicosSoloLectura = false,
+  identidadSinCuentaSoloLectura = false,
   onClose,
   onSaved,
   onUseExisting,
@@ -134,6 +140,15 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
   const [esControlAmbiental, setEsControlAmbiental] = useState(false);
   const [confirmarConversion, setConfirmarConversion] = useState(false);
   const [edicionPendiente, setEdicionPendiente] = useState(false);
+  // Sin dato (ficha aún no leída) se asume sin cuenta: es el caso restringido.
+  const [tieneCuentaPortal, setTieneCuentaPortal] = useState(false);
+  // Mutación/recarga de afiliaciones en curso: no guardar ni cerrar hasta que termine.
+  const [afiliacionesOcupado, setAfiliacionesOcupado] = useState(false);
+  // Falló la recarga tras una mutación: obra_social/afiliado/plan del form pueden ser viejos.
+  const [coberturaDesincronizada, setCoberturaDesincronizada] = useState(false);
+  const ocupado = saving || afiliacionesOcupado;
+  const identidadBloqueada =
+    mode === 'edit' && identidadSinCuentaSoloLectura && !esControlAmbiental && !tieneCuentaPortal;
   const mostrarConversion = mode === 'edit' && puedeConvertir && !esControlAmbiental && detailsReady && !loadingDetails;
   const convirtiendo = mostrarConversion && confirmarConversion;
 
@@ -146,6 +161,9 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
     setConfirmDistinct(false);
     setConfirmarConversion(false);
     setEdicionPendiente(false);
+    setTieneCuentaPortal(false);
+    setAfiliacionesOcupado(false);
+    setCoberturaDesincronizada(false);
     setDetailsReady(mode === 'create');
     setEsControlAmbiental(Boolean(mode === 'edit' && paciente?.es_control_ambiental));
     setValues({
@@ -159,6 +177,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
         if (cancelled) return;
         setValues(pacienteToFormValues(full));
         setEsControlAmbiental(Boolean(full.es_control_ambiental));
+        setTieneCuentaPortal(full.user != null);
         setDetailsReady(true);
       }).catch((e: unknown) => {
         if (!cancelled) setError(getSafeApiErrorMessage(e, 'No se pudo cargar la ficha completa. Cerrá y volvé a intentar.'));
@@ -251,7 +270,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
   };
 
   const handleSave = async () => {
-    if (!detailsReady || loadingDetails || saving) return;
+    if (!detailsReady || loadingDetails || saving || afiliacionesOcupado) return;
     setError('');
     if (convirtiendo && paciente && !edicionPendiente) {
       setSaving(true);
@@ -301,6 +320,18 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
         delete payload.antecedentes_familiares;
         delete payload.observaciones;
       }
+      if (identidadBloqueada) {
+        // Omitirlos conserva los guardados (el backend responde 403 si cambian).
+        delete payload.dni;
+        delete payload.email;
+      }
+      if (mode === 'edit' && coberturaDesincronizada) {
+        // Las afiliaciones ya cambiaron en el servidor y no se pudieron releer: reenviar
+        // estos campos pisaría la cobertura nueva con la vieja.
+        delete payload.obra_social;
+        delete payload.numero_afiliado;
+        delete payload.plan_obra_social;
+      }
       let saved: Paciente | undefined;
       if (mode === 'create') {
         saved = await createPaciente(payload as Partial<Paciente>);
@@ -323,7 +354,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
   return (
     <Dialog
       open={open}
-      onClose={saving ? undefined : onClose}
+      onClose={ocupado ? undefined : onClose}
       maxWidth="md"
       fullWidth
       fullScreen={isPhone}
@@ -335,7 +366,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
           <Typography component="h2" sx={{ fontSize: '1.125rem', fontWeight: 600 }}>
             {convirtiendo ? 'Convertir en sitio de control ambiental' : title}
           </Typography>
-          <IconButton onClick={onClose} disabled={saving} aria-label="Cerrar" sx={{ color: 'text.secondary' }}>
+          <IconButton onClick={onClose} disabled={ocupado} aria-label="Cerrar" sx={{ color: 'text.secondary' }}>
             <Close />
           </IconButton>
         </Box>
@@ -416,7 +447,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
               <Box sx={{ mb: 1 }}>
                 <Button
                   variant="outlined"
-                  disabled={saving || edicionPendiente}
+                  disabled={ocupado || edicionPendiente}
                   onClick={() => {
                     setError('');
                     setConfirmarConversion(true);
@@ -463,6 +494,7 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
               hideObraSocial={mode === 'edit'}
               controlAmbiental={esControlAmbiental}
               clinicosSoloLectura={clinicosSoloLectura}
+              identidadSoloLectura={identidadBloqueada}
             />
             {mode === 'edit' && paciente && !esControlAmbiental && (
               <PacienteAfiliacionesEditor
@@ -471,7 +503,15 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
                 numeroAfiliadoForm={values.numero_afiliado}
                 onPrincipalChange={handlePrincipalChange}
                 disabled={saving}
+                onOcupadoChange={setAfiliacionesOcupado}
+                onCoberturaDesincronizada={setCoberturaDesincronizada}
               />
+            )}
+            {mode === 'edit' && coberturaDesincronizada && (
+              <Alert severity="warning" sx={{ mt: 1 }}>
+                No se pudieron releer las afiliaciones. Al guardar no se modificará la obra social;
+                cerrá y volvé a abrir la ficha para verla actualizada.
+              </Alert>
             )}
           </>
         )}
@@ -486,14 +526,14 @@ const PacienteFormDialog: React.FC<PacienteFormDialogProps> = ({
       >
         <Button
           onClick={convirtiendo ? () => { setError(''); setConfirmarConversion(false); } : onClose}
-          disabled={saving}
+          disabled={ocupado}
           variant="outlined"
         >
           {convirtiendo ? 'Volver' : 'Cancelar'}
         </Button>
         <Button
           variant="contained"
-          disabled={saving || loadingDetails || !detailsReady || createBlocked || dupLoading}
+          disabled={ocupado || loadingDetails || !detailsReady || createBlocked || dupLoading}
           onClick={handleSave}
         >
           {convirtiendo ? (saving ? 'Convirtiendo…' : 'Confirmar conversión') : saving

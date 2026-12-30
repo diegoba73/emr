@@ -65,7 +65,8 @@ import {
 import { downloadInformeMicroPdf, listEstudiosMicrobiologia } from '../services/limsMicroApi';
 import type { EstudioMicrobiologia, ResultadoExamenLims, SolicitudExamenLims } from '../types/lims';
 import { useData } from '../contexts/DataContext';
-import { canUpdatePacienteDemographics } from '../utils/permissions';
+import { campoPacienteEditable, canUpdatePacienteDemographics } from '../utils/permissions';
+import { getSafeApiErrorMessage } from '../utils/apiError';
 import { formatFechaDisplay, formatFechaHoraDisplay } from '../utils/dateFieldFormat';
 import {
   canDownloadInformeClinicoPdf,
@@ -316,8 +317,11 @@ const PatientIntegratedView: React.FC<PatientIntegratedViewProps> = ({
     }
   };
 
+  // Laboratorio y bioquímico: observaciones, y DNI/email de personas sin cuenta, solo lectura.
+  const esCampoEditable = (field: string) => campoPacienteEditable(currentUser, paciente, field);
+
   const handleFieldEdit = (field: string) => {
-    if (!canEditDemographics) return;
+    if (!esCampoEditable(field)) return;
     if (!isEditing) {
       setSnackbarMessage('Activa el modo edición para poder editar campos');
       setShowSnackbar(true);
@@ -337,9 +341,8 @@ const PatientIntegratedView: React.FC<PatientIntegratedViewProps> = ({
       setEditingField(null);
       // Actualizar el paciente original
       Object.assign(paciente, editedPaciente);
-    } catch (error: any) {
-      const errorMessage = error.response?.data?.error || error.message || 'Error desconocido';
-      setSnackbarMessage(`Error al actualizar: ${errorMessage}`);
+    } catch (error: unknown) {
+      setSnackbarMessage(getSafeApiErrorMessage(error, 'No se pudo actualizar el campo'));
       setShowSnackbar(true);
     }
   };
@@ -365,8 +368,9 @@ const PatientIntegratedView: React.FC<PatientIntegratedViewProps> = ({
     multiline?: boolean;
   }> = ({ field, label, value, type = 'text', multiline = false }) => {
     const isEditing = editingField === field;
-    
-    if (isEditing) {
+    const editable = esCampoEditable(field);
+
+    if (isEditing && editable) {
       return (
         <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, width: '100%', mt: 0.5 }}>
           <TextField
@@ -407,15 +411,16 @@ const PatientIntegratedView: React.FC<PatientIntegratedViewProps> = ({
       <Box
         component="span"
         sx={{ 
-          cursor: canEditDemographics ? 'pointer' : 'default',
-          '&:hover': canEditDemographics ? { backgroundColor: 'action.hover' } : undefined,
+          cursor: editable ? 'pointer' : 'default',
+          '&:hover': editable ? { backgroundColor: 'action.hover' } : undefined,
           borderRadius: 1,
           p: 0.5,
           display: 'inline-flex',
           alignItems: 'center',
-          opacity: canEditDemographics ? 0.7 : 1,
+          opacity: editable ? 0.7 : 1,
         }}
-        onDoubleClick={() => canEditDemographics && handleFieldEdit(field)}
+        onDoubleClick={() => editable && handleFieldEdit(field)}
+        title={canEditDemographics && !editable ? 'Solo lectura para tu rol' : undefined}
       >
         <Typography component="span" variant="body2">
           {value || 'No especificado'}

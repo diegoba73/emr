@@ -34,6 +34,7 @@ import {
   canCreateMedico,
   canEditDatosClinicosPaciente,
   canUpdatePacienteDemographics,
+  esEdicionLimitadaPaciente,
   isMedicoSoloAmbulatorio,
 } from '../../utils/permissions';
 import { canOperateLims, canSelectMedicoPedidoLims } from '../../utils/limsAccess';
@@ -68,11 +69,13 @@ import type {
   TipoMuestraMicrobiologia,
 } from '../../types/lims';
 import { formatPacienteLabel, formatPacienteObraSocial } from '../../utils/pacienteFormat';
-import PacienteOrdenResumen from './PacienteOrdenResumen';
+import PacienteOrdenResumen, { firmaCobertura } from './PacienteOrdenResumen';
 import UltimosResultadosPaciente from './UltimosResultadosPaciente';
 import { pacienteFichaAnalisisPath } from '../../utils/navBack';
 import ObraSocialPedidoFields, {
+  mismoValorPedido,
   type ObraSocialPedidoValue,
+  valorPedidoDesdePaciente,
 } from './ObraSocialPedidoFields';
 import {
   ORIGEN_SOLICITUD_LIMS_OPTIONS,
@@ -245,8 +248,38 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
     obra_social: '',
     numero_afiliado: '',
   });
-  /** Remonta los campos de OS del pedido cuando se corrige la cobertura en la ficha. */
+  /**
+   * Sube cuando la ficha editada cambia de cobertura (aunque sea el mismo paciente): remonta
+   * los campos de OS del pedido y relee las restricciones de frecuencia.
+   */
   const [coberturaVersion, setCoberturaVersion] = useState(0);
+  /** Edición de la ficha sin releer todavía: no emitir con la cobertura anterior. */
+  const [fichaPendiente, setFichaPendienteState] = useState(false);
+  /** Restricciones/avisos de frecuencia en lectura: no enviar con los de otra cobertura. */
+  const [restriccionesCargando, setRestriccionesCargandoState] = useState(false);
+  // Refs: los confirmes (avisos, merge, sugerencia) llaman al envío desde closures viejas.
+  const fichaPendienteRef = useRef(false);
+  const restriccionesCargandoRef = useRef(false);
+  const setFichaPendiente = useCallback((v: boolean) => {
+    fichaPendienteRef.current = v;
+    setFichaPendienteState(v);
+  }, []);
+  const setRestriccionesCargando = useCallback((v: boolean) => {
+    restriccionesCargandoRef.current = v;
+    setRestriccionesCargandoState(v);
+  }, []);
+  /** Sube cuando cambia la cobertura de la ficha (relee restricciones sin remontar la OS). */
+  const [restriccionesVersion, setRestriccionesVersion] = useState(0);
+  /** Consulta de orden abierta en curso (evita doble envío). */
+  const [verificandoOrden, setVerificandoOrden] = useState(false);
+  const verificandoOrdenRef = useRef(false);
+  /**
+   * Cambia con paciente, ficha, cobertura, datos del pedido, apertura o desmontaje:
+   * invalida un envío que estaba esperando.
+   */
+  const envioTokenRef = useRef(0);
+  const openRef = useRef(open);
+  openRef.current = open;
   const [origenManual, setOrigenManual] = useState<OrigenSolicitudLims>('AMBULATORIO_ICPL');
   const [medicoExterno, setMedicoExterno] = useState('');
   const [medicoExternoMode, setMedicoExternoMode] = useState(false);
@@ -312,8 +345,9 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
     setSugerenciaSelectedIds(new Set());
     setMergeConfirm(null);
     setPendingSubmit(null);
+    setFichaPendiente(false);
     resetSelection();
-  }, [open, pacienteInicial, origenInicial, resetSelection]);
+  }, [open, pacienteInicial, origenInicial, resetSelection, setFichaPendiente]);
 
   // Prefetch ensayos recientes de internación (sugerencia al crear).
   useEffect(() => {
@@ -434,22 +468,31 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
     // Soft avisos (bloqueado=false): se usan al enviar; no impiden tildar.
     if (!open || omiteRestriccionesEnsayos) {
       setRestriccionesEnsayos({});
+      setRestriccionesCargando(false);
       return;
     }
     const pid = paciente?.id ?? pacienteInicial?.id ?? pacienteId ?? null;
     if (!pid) {
       setRestriccionesEnsayos({});
+      setRestriccionesCargando(false);
       return;
     }
     let cancelled = false;
+    // La selección no se toca; las restricciones previas quedan hasta que llegan las nuevas,
+    // pero el envío espera (avisos de otra cobertura no sirven).
+    setRestriccionesCargando(true);
     getRestriccionesEnsayosPaciente(pid, origenParaRestricciones)
       .then((data) => {
         if (!cancelled) setRestriccionesEnsayos(data || {});
       })
       .catch(() => {
         if (!cancelled) setRestriccionesEnsayos({});
+      })
+      .finally(() => {
+        if (!cancelled) setRestriccionesCargando(false);
       });
     return () => {
+      // Descarta respuestas fuera de orden (cambio de paciente, origen o cobertura).
       cancelled = true;
     };
   }, [
@@ -459,6 +502,8 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
     paciente?.id,
     pacienteInicial?.id,
     pacienteId,
+    restriccionesVersion,
+    setRestriccionesCargando,
   ]);
 
   const handleToggleExamen = useCallback(
@@ -689,6 +734,62 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
   }, [medicoQuery, open, lockMedico, draftMode, consultaHcId, usarMedicoExterno]);
 
   const pacienteVisible = paciente ?? pacienteInicial;
+  const pacienteVisibleRef = useRef<Paciente | null | undefined>(undefined);
+  pacienteVisibleRef.current = pacienteVisible;
+  const obraSocialPedidoRef = useRef(obraSocialPedido);
+  obraSocialPedidoRef.current = obraSocialPedido;
+
+  /**
+   * Datos editables que viajan en el envío, como texto (sin identidades de objetos/Sets):
+   * si cambian mientras se consulta la orden abierta, el envío esperando quedaría con los
+   * valores viejos de su closure y se descarta.
+   */
+  const firmaPedido = JSON.stringify([
+    obraSocialPedido.afiliacionId,
+    obraSocialPedido.obra_social,
+    obraSocialPedido.numero_afiliado,
+    Array.from(selectedExamenesIds).sort(),
+    Array.from(selectedPanelesIds).sort(),
+    [...selectedMaterialCodigos].sort(),
+    microItems.map((i) => [i.tipo_cultivo_id, i.tipo_muestra_micro_id]),
+    fechaProgramadaToma,
+    medicoInterno?.id ?? null,
+    medicoExterno,
+    medicoExternoMode,
+    origenManual,
+    observaciones,
+    observacionesMicro,
+    repeticionMode,
+    Array.from(selectedRepeticionIds).sort(),
+  ]);
+
+  useEffect(() => {
+    envioTokenRef.current += 1;
+  }, [open, pacienteVisible?.id, coberturaVersion, restriccionesVersion, fichaPendiente, firmaPedido]);
+
+  useEffect(
+    () => () => {
+      // Desmontado (p. ej. navegación) con un envío esperando: no crear la orden.
+      envioTokenRef.current += 1;
+      openRef.current = false;
+    },
+    []
+  );
+
+  /**
+   * Primera lectura de la ficha: si su cobertura difiere de la que trajo la orden (p. ej.
+   * `pacienteInicial` desactualizado) la corrige, salvo que el operador ya haya cambiado a
+   * mano la OS del pedido. Las restricciones de frecuencia se releen igual.
+   */
+  const corregirCoberturaInicial = (ficha: Paciente) => {
+    const previa = pacienteVisibleRef.current;
+    if (!previa || ficha.id !== previa.id) return;
+    if (firmaCobertura(ficha) === firmaCobertura(previa)) return;
+    const manual = !mismoValorPedido(obraSocialPedidoRef.current, valorPedidoDesdePaciente(previa));
+    setPaciente(ficha);
+    setRestriccionesVersion((v) => v + 1);
+    if (!manual) setCoberturaVersion((v) => v + 1);
+  };
 
   const osPayload = () => {
     const os = obraSocialPedido.obra_social.trim();
@@ -766,7 +867,23 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
     );
   };
 
+  /** true = no enviar aún (también desde los confirmes de avisos, merge y sugerencia). */
+  const envioEnEspera = (): boolean => {
+    if (fichaPendienteRef.current) {
+      setError(
+        'Los datos del paciente se editaron y todavía no se releyeron. Esperá o tocá Reintentar en la ficha antes de emitir la orden.'
+      );
+      return true;
+    }
+    if (restriccionesCargandoRef.current) {
+      setError('Actualizando los avisos de cobertura y frecuencia. Probá de nuevo en un instante.');
+      return true;
+    }
+    return false;
+  };
+
   const executeDraft = () => {
+    if (envioEnEspera()) return;
     if (!fechaProgramadaToma) {
       setError('Indicá el día de la extracción.');
       return;
@@ -830,6 +947,7 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
 
   const executeAgregar = async (extraExamenesIds?: number[]) => {
     if (!agregarAOrdenId) return;
+    if (envioEnEspera()) return;
     const { paneles_ids, examenes_ids } = getSelectionArrays();
     const merged = Array.from(new Set([...examenes_ids, ...(extraExamenesIds || [])]));
     if (merged.length === 0 && paneles_ids.length === 0) {
@@ -855,6 +973,7 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
   };
 
   const executeCreate = async (extraExamenesIds?: number[]) => {
+    if (envioEnEspera()) return;
     if (!paciente?.id) {
       setError('Seleccioná un paciente.');
       return;
@@ -1042,6 +1161,8 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
 
   const handleSubmit = async () => {
     setError('');
+    // Antes de los avisos: se calculan con las restricciones de la cobertura vigente.
+    if (envioEnEspera()) return;
 
     if (agregarAOrdenId) {
       if (!hasSelection) {
@@ -1090,19 +1211,32 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
     if (hasLab && groups.length === 1 && pacienteIdMerge) {
       const mat = (groups[0].material.codigo || '').toUpperCase();
       if (mat && mat !== '_') {
+        // Sin doble envío mientras se consulta; si durante la espera cambia el paciente,
+        // la ficha, la cobertura o se cierra el diálogo, el envío se descarta (también si
+        // el GET falla) y no se ofrece la confirmación de una orden previa ajena.
+        if (verificandoOrdenRef.current) return;
+        const token = envioTokenRef.current;
+        verificandoOrdenRef.current = true;
+        setVerificandoOrden(true);
+        let abierta: Awaited<ReturnType<typeof getOrdenAbiertaPaciente>> | null = null;
         try {
-          const abierta = await getOrdenAbiertaPaciente(
-            pacienteIdMerge,
-            fechaProgramadaToma,
-            mat
-          );
-          if (abierta) {
-            setMergeConfirm({ id: abierta.id, numero: abierta.numero });
-            setPendingSubmit(draftMode ? 'draft' : 'create');
-            return;
-          }
+          abierta = await getOrdenAbiertaPaciente(pacienteIdMerge, fechaProgramadaToma, mat);
         } catch {
           /* si falla el check, seguimos con create */
+        } finally {
+          verificandoOrdenRef.current = false;
+          setVerificandoOrden(false);
+        }
+        if (token !== envioTokenRef.current) {
+          if (openRef.current) {
+            setError('Cambiaron los datos del pedido mientras se verificaba. Revisalos y volvé a enviar.');
+          }
+          return;
+        }
+        if (abierta) {
+          setMergeConfirm({ id: abierta.id, numero: abierta.numero });
+          setPendingSubmit(draftMode ? 'draft' : 'create');
+          return;
         }
       }
     }
@@ -1267,11 +1401,19 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
                 pacienteId={pacienteVisible.id}
                 puedeEditar={canUpdatePacienteDemographics(currentUser)}
                 clinicosSoloLectura={!canEditDatosClinicosPaciente(currentUser)}
+                identidadSinCuentaSoloLectura={esEdicionLimitadaPaciente(currentUser)}
                 disabled={saving}
                 onActualizado={(ficha, cambioCobertura) => {
+                  // Una ficha de otro paciente (respuesta tardía) no entra en esta orden.
+                  if (ficha.id !== pacienteVisibleRef.current?.id) return;
                   setPaciente(ficha);
-                  if (cambioCobertura) setCoberturaVersion((v) => v + 1);
+                  if (cambioCobertura) {
+                    setCoberturaVersion((v) => v + 1);
+                    setRestriccionesVersion((v) => v + 1);
+                  }
                 }}
+                onFichaLeida={corregirCoberturaInicial}
+                onSincronizacionPendiente={setFichaPendiente}
               />
             )}
 
@@ -1585,6 +1727,9 @@ const NuevaOrdenLimsDialog: React.FC<NuevaOrdenLimsDialogProps> = ({
             onClick={handleSubmit}
             disabled={
               saving ||
+              fichaPendiente ||
+              restriccionesCargando ||
+              verificandoOrden ||
               (!repeticionMode && catalogLoading) ||
               (!draftMode && !agregarAOrdenId && !pacienteInicial && !paciente) ||
               (repeticionMode && selectedRepeticionIds.size === 0)

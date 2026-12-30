@@ -5,6 +5,21 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.utils import timezone
+
+# Defaults de reposición: demora del proveedor + seguridad del producto = 14 días.
+DEMORA_DIAS_DEFAULT = 7
+SEGURIDAD_DIAS_DEFAULT = 7
+
+
+def proveedor_display(nombre) -> str:
+    """Nombre del proveedor sin espacios sobrantes (se conserva el caso)."""
+    return " ".join(str(nombre or "").split())
+
+
+def normalizar_proveedor(nombre) -> str:
+    """Clave del proveedor: espacios colapsados y sin distinguir mayúsculas."""
+    return proveedor_display(nombre).casefold()
 
 
 class InsumoLab(models.Model):
@@ -102,6 +117,12 @@ class InsumoLab(models.Model):
         default="",
         help_text="Línea del analizador si aplica (dedicada / abierta).",
     )
+    # db_default (migración 0083): el backend anterior inserta productos sin esta columna.
+    seguridad_dias = models.PositiveIntegerField(
+        default=SEGURIDAD_DIAS_DEFAULT,
+        db_default=SEGURIDAD_DIAS_DEFAULT,
+        help_text="Días de stock de seguridad que se suman a la demora del proveedor.",
+    )
     activo = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -116,15 +137,23 @@ class InsumoLab(models.Model):
 
     @property
     def stock_actual(self) -> int:
-        return sum(lote.cantidad for lote in self.lotes.filter(activo=True))
+        """Envases útiles: lotes activos no vencidos (vencen al terminar su fecha)."""
+        hoy = timezone.localdate()
+        return sum(
+            lote.cantidad
+            for lote in self.lotes.filter(activo=True)
+            if lote.fecha_vencimiento is None or lote.fecha_vencimiento >= hoy
+        )
 
 
 class LoteInsumo(models.Model):
     insumo = models.ForeignKey(InsumoLab, on_delete=models.CASCADE, related_name="lotes")
     codigo_lote = models.CharField(max_length=80)
     cantidad = models.PositiveIntegerField(default=0)
+    # db_default (migración 0082): el código previo a 0081 inserta lotes sin esta columna.
     determinaciones_usadas = models.PositiveIntegerField(
         default=0,
+        db_default=0,
         help_text=(
             "Determinaciones ya consumidas del envase abierto. Solo aplica si el "
             "producto tiene determinaciones_por_envase; el envase abierto sigue "
@@ -227,8 +256,10 @@ class MovimientoStock(models.Model):
     tipo = models.CharField(max_length=20, choices=Tipo.choices)
     lote = models.ForeignKey(LoteInsumo, on_delete=models.PROTECT, related_name="movimientos")
     cantidad = models.PositiveIntegerField()
+    # db_default (migración 0082): el código previo a 0081 inserta movimientos sin esta columna.
     en_determinaciones = models.BooleanField(
         default=False,
+        db_default=False,
         help_text="True si cantidad está en determinaciones y no en unidades de stock.",
     )
     motivo = models.CharField(max_length=255, blank=True, default="")
@@ -256,3 +287,154 @@ class MovimientoStock(models.Model):
 
     def __str__(self):
         return f"{self.tipo} {self.cantidad} lote={self.lote_id}"
+
+
+class ProveedorInventario(models.Model):
+    """Demora de entrega por proveedor (los productos lo referencian por nombre)."""
+
+    nombre = models.CharField(max_length=120)
+    nombre_normalizado = models.CharField(
+        max_length=120,
+        unique=True,
+        help_text="Nombre sin espacios sobrantes ni distinción de mayúsculas.",
+    )
+    demora_dias = models.PositiveIntegerField(
+        default=DEMORA_DIAS_DEFAULT,
+        help_text="Días desde que se pide hasta que llega.",
+    )
+    actualizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="proveedores_inventario_lab",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Proveedor de inventario"
+        verbose_name_plural = "Proveedores de inventario"
+        ordering = ["nombre_normalizado"]
+
+    def save(self, *args, **kwargs):
+        self.nombre = proveedor_display(self.nombre)
+        self.nombre_normalizado = normalizar_proveedor(self.nombre)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.nombre
+
+
+class PedidoCompra(models.Model):
+    """Orden de compra a un proveedor. Se registra y se descarga; no se envía."""
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "PENDIENTE", "Pendiente"
+        RECIBIDO = "RECIBIDO", "Recibido"
+        ANULADO = "ANULADO", "Anulado"
+
+    numero = models.CharField(max_length=20, unique=True, null=True, blank=True)
+    proveedor = models.ForeignKey(
+        ProveedorInventario, on_delete=models.PROTECT, related_name="pedidos"
+    )
+    proveedor_nombre = models.CharField(
+        max_length=120, help_text="Nombre del proveedor al registrar el pedido."
+    )
+    estado = models.CharField(
+        max_length=20, choices=Estado.choices, default=Estado.PENDIENTE, db_index=True
+    )
+    observaciones = models.CharField(max_length=255, blank=True, default="")
+    clave_idempotencia = models.CharField(
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
+        help_text="Clave del cliente: reenviar el mismo pedido no lo duplica.",
+    )
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pedidos_compra_lab_creados",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    recibido_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pedidos_compra_lab_recibidos",
+    )
+    recibido_at = models.DateTimeField(null=True, blank=True)
+    anulado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pedidos_compra_lab_anulados",
+    )
+    anulado_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Pedido de compra de laboratorio"
+        verbose_name_plural = "Pedidos de compra de laboratorio"
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return self.numero or f"Pedido {self.pk}"
+
+
+class PedidoCompraLinea(models.Model):
+    """Producto pedido (copia de sus datos al pedir) y su recepción por lote."""
+
+    pedido = models.ForeignKey(PedidoCompra, on_delete=models.CASCADE, related_name="lineas")
+    insumo = models.ForeignKey(
+        InsumoLab, on_delete=models.PROTECT, related_name="lineas_pedido"
+    )
+    tipo = models.CharField(max_length=20)
+    codigo = models.CharField(max_length=40)
+    ref_comercial = models.CharField(max_length=80, blank=True, default="")
+    nombre = models.CharField(max_length=200)
+    unidad = models.CharField(max_length=40)
+    determinaciones_por_envase = models.PositiveIntegerField(null=True, blank=True)
+    cantidad = models.PositiveIntegerField(
+        validators=[MinValueValidator(1)], help_text="Unidades de compra (envases)."
+    )
+    cantidad_sugerida = models.PositiveIntegerField(
+        null=True, blank=True, help_text="Lo que sugería el sistema al pedir."
+    )
+    codigo_lote = models.CharField(max_length=80, blank=True, default="")
+    fecha_vencimiento = models.DateField(null=True, blank=True)
+    lote = models.ForeignKey(
+        LoteInsumo,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="lineas_pedido",
+    )
+    movimiento = models.OneToOneField(
+        MovimientoStock,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="linea_pedido",
+    )
+
+    class Meta:
+        verbose_name = "Línea de pedido de compra"
+        verbose_name_plural = "Líneas de pedido de compra"
+        ordering = ["pedido_id", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pedido", "insumo"], name="uniq_linea_pedido_insumo"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(cantidad__gte=1), name="linea_pedido_cantidad_positiva"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.pedido_id}: {self.codigo} x{self.cantidad}"

@@ -23,8 +23,10 @@ import {
   canCreateMedico,
   canAccessMedicos,
   canDeletePaciente,
+  campoPacienteEditable,
   canEditDatosClinicosPaciente,
   canUpdatePacienteDemographics,
+  identidadPacienteSoloLectura,
   canDownloadArchivoMedico,
   canWriteArchivoMedico,
   canAccessLims,
@@ -136,6 +138,39 @@ describe('canEditDatosClinicosPaciente', () => {
     expect(canEditDatosClinicosPaciente(user({ rol: 'LABORATORIO' }))).toBe(false);
     expect(canEditDatosClinicosPaciente(user({ rol: 'SECRETARIA_LAB' }))).toBe(true);
     expect(canEditDatosClinicosPaciente(user({ rol: 'MEDICO' }))).toBe(true);
+  });
+});
+
+describe('identidadPacienteSoloLectura / campoPacienteEditable', () => {
+  const sinCuenta = { user: null };
+  const conCuenta = { user: 44 };
+  const sitio = { es_control_ambiental: true };
+  const liviana = {}; // listado liviano: no trae `user`
+
+  it('laboratorio y bioquímico no cambian DNI ni email de personas sin cuenta', () => {
+    (['LABORATORIO', 'BIOQUIMICO'] as const).forEach((rol) => {
+      const u = user({ rol });
+      expect(identidadPacienteSoloLectura(u, sinCuenta)).toBe(true);
+      expect(identidadPacienteSoloLectura(u, liviana)).toBe(true);
+      expect(identidadPacienteSoloLectura(u, conCuenta)).toBe(false);
+      expect(identidadPacienteSoloLectura(u, sitio)).toBe(false);
+      expect(campoPacienteEditable(u, sinCuenta, 'email')).toBe(false);
+      expect(campoPacienteEditable(u, sinCuenta, 'dni')).toBe(false);
+      expect(campoPacienteEditable(u, conCuenta, 'email')).toBe(true);
+      expect(campoPacienteEditable(u, sinCuenta, 'telefono')).toBe(true);
+      expect(campoPacienteEditable(u, conCuenta, 'observaciones')).toBe(false);
+    });
+  });
+
+  it('editores plenos y superuser no tienen esos límites', () => {
+    [user({ rol: 'SECRETARIA' }), user({ rol: 'ADMIN' }), user({ rol: 'LABORATORIO', is_superuser: true })].forEach(
+      (u) => {
+        expect(identidadPacienteSoloLectura(u, sinCuenta)).toBe(false);
+        expect(campoPacienteEditable(u, sinCuenta, 'email')).toBe(true);
+        expect(campoPacienteEditable(u, sinCuenta, 'observaciones')).toBe(true);
+      }
+    );
+    expect(campoPacienteEditable(user({ rol: 'ENFERMERIA' }), conCuenta, 'telefono')).toBe(false);
   });
 });
 

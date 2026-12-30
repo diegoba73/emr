@@ -55,7 +55,14 @@ export interface PacienteDemographicsFormProps {
   controlAmbiental?: boolean;
   /** Antecedentes y observaciones visibles pero no editables (laboratorio y bioquímico). */
   clinicosSoloLectura?: boolean;
+  /**
+   * DNI y email visibles pero no editables: laboratorio y bioquímico sobre una persona sin
+   * cuenta del portal (el autovínculo usa esos datos).
+   */
+  identidadSoloLectura?: boolean;
 }
+
+const AYUDA_IDENTIDAD_SOLO_LECTURA = 'Sin cuenta del portal: lo cambia secretaría o administración';
 
 /** Sección visual del formulario (solo presentación; el orden de campos no cambia). */
 const FormSection: React.FC<{ titulo: string; children: React.ReactNode }> = ({ titulo, children }) => (
@@ -87,6 +94,7 @@ const PacienteDemographicsForm: React.FC<PacienteDemographicsFormProps> = ({
   hideObraSocial = false,
   controlAmbiental = false,
   clinicosSoloLectura = false,
+  identidadSoloLectura = false,
 }) => (
   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, mt: 1 }}>
     <FormSection titulo="Identificación">
@@ -112,10 +120,12 @@ const PacienteDemographicsForm: React.FC<PacienteDemographicsFormProps> = ({
         value={values.dni}
         onChange={(e) => onChange({ dni: e.target.value })}
         required={!controlAmbiental}
-        disabled={dniReadOnly}
+        disabled={dniReadOnly || identidadSoloLectura}
         helperText={
           dniReadOnly
             ? 'El DNI no se modifica desde aquí'
+            : identidadSoloLectura
+              ? AYUDA_IDENTIDAD_SOLO_LECTURA
             : controlAmbiental
               ? 'Opcional: si lo dejás vacío se genera AMB-000001'
               : undefined
@@ -164,6 +174,8 @@ const PacienteDemographicsForm: React.FC<PacienteDemographicsFormProps> = ({
             type="email"
             value={values.email}
             onChange={(e) => onChange({ email: e.target.value })}
+            disabled={identidadSoloLectura}
+            helperText={identidadSoloLectura ? AYUDA_IDENTIDAD_SOLO_LECTURA : undefined}
             sx={{ flex: '1 1 260px' }}
           />
           <TextField
