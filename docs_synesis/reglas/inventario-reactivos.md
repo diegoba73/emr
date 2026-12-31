@@ -76,6 +76,16 @@ Un **vínculo nuevo** (alta, otro reactivo, otro ensayo aunque se omita el react
 
 ---
 
+## Catálogo Wiener CM260
+
+Datos en `laboratorio/reactivos_wiener_cm260.py` (planilla del laboratorio, dic 2026: 25 REF dedicadas y 4 abiertas). El stock se cuenta por **cartucho** (un juego R1 + R2); Det. / envase es el rendimiento de un juego, sin la fracción sobrante, y `unidades_por_caja` son los juegos del kit.
+
+`python manage.py actualizar_reactivos_wiener_cm260` simula; con `--apply` escribe. Reconoce el producto por código `R-<REF>` o por REF, y conserva nombre, código, mínimo y proveedor. No toca lotes, movimientos, vínculos ni QC. No escribe (conflicto) si la REF está repetida, la unidad no es cartucho, el producto es de otro equipo, el envase abierto no encaja o hay pedidos pendientes con otro rendimiento. Los Wiener del CM260 que no están en la planilla se informan y no se modifican.
+
+Un reactivo **ya vinculado** que pasa de no tener rendimiento a tenerlo empieza a descontar determinaciones en lugar de cartuchos enteros. HDL, magnesio y UIBC tienen dos REF: vincular solo la que esté en uso, porque dos vínculos activos descuentan de ambas.
+
+---
+
 ## Contenido y línea
 
 `composicion` (solo A / A+B) y `canal_analizador` (dedicada / abierta) van en el formulario de alta, siempre visibles. No son exclusivos de un solo equipo.
