@@ -98,11 +98,40 @@ def test_ref_duplicada_es_conflicto(glucosa, equipo):
     assert glucosa.determinaciones_por_envase is None
 
 
-def test_otra_unidad_es_conflicto(glucosa):
+def test_otra_unidad_con_lotes_es_conflicto(glucosa):
     InsumoLab.objects.filter(pk=glucosa.pk).update(unidad="kit", determinaciones_por_envase=822)
+    LoteInsumo.objects.create(insumo=glucosa, codigo_lote="L1", cantidad=0)
     assert "conflictos: 1" in correr("--apply")
     glucosa.refresh_from_db()
     assert (glucosa.unidad, glucosa.determinaciones_por_envase) == ("kit", 822)
+
+
+def test_otra_unidad_con_pedido_es_conflicto(glucosa):
+    InsumoLab.objects.filter(pk=glucosa.pk).update(unidad="kit")
+    proveedor = ProveedorInventario.objects.create(nombre="Wiener", nombre_normalizado="wiener")
+    pedido = PedidoCompra.objects.create(
+        proveedor=proveedor, clave_idempotencia="k2", estado=PedidoCompra.Estado.ANULADO
+    )
+    PedidoCompraLinea.objects.create(
+        pedido=pedido, insumo=glucosa, cantidad=1, tipo="REACTIVO", unidad="kit"
+    )
+    assert "conflictos: 1" in correr("--apply")
+    glucosa.refresh_from_db()
+    assert glucosa.unidad == "kit"
+
+
+def test_otra_unidad_sin_lotes_ni_pedidos_pasa_a_cartucho(glucosa):
+    InsumoLab.objects.filter(pk=glucosa.pk).update(unidad="kit")
+    assert "unidad: kit → cartucho" in correr("--apply")
+    glucosa.refresh_from_db()
+    assert (glucosa.unidad, glucosa.determinaciones_por_envase) == ("cartucho", 137)
+
+
+def test_unidad_con_mayusculas_no_se_reescribe(glucosa):
+    InsumoLab.objects.filter(pk=glucosa.pk).update(unidad="Cartucho")
+    correr("--apply")
+    glucosa.refresh_from_db()
+    assert (glucosa.unidad, glucosa.determinaciones_por_envase) == ("Cartucho", 137)
 
 
 def test_envase_abierto_incompatible_es_conflicto(glucosa):

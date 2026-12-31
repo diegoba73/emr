@@ -52,7 +52,10 @@ def _buscar(item: ReactivoWiener) -> tuple[InsumoLab | None, str | None]:
         ).order_by("id")
     )
     if por_sku and por_sku.ref_comercial.strip() not in ("", item.ref):
-        return None, f"el código {item.sku} ya tiene otra REF ({por_sku.ref_comercial})"
+        return None, (
+            f"el código {item.sku} ya se usa para la REF {por_sku.ref_comercial} "
+            "(otra presentación): no se crea"
+        )
     candidatos = {i.pk: i for i in [*por_ref, *([por_sku] if por_sku else [])]}
     if len(candidatos) > 1:
         codigos = ", ".join(sorted(i.codigo for i in candidatos.values()))
@@ -60,13 +63,21 @@ def _buscar(item: ReactivoWiener) -> tuple[InsumoLab | None, str | None]:
     return next(iter(candidatos.values()), None), None
 
 
+def _sin_existencia(insumo: InsumoLab) -> bool:
+    """Sin lotes ni pedidos: cambiar la unidad no reinterpreta ninguna cantidad."""
+    return not insumo.lotes.exists() and not insumo.lineas_pedido.exists()
+
+
 def _conflicto(insumo: InsumoLab, item: ReactivoWiener, equipo: EquipoAnalizador) -> str | None:
     if insumo.tipo != InsumoLab.Tipo.REACTIVO:
         return f"no es un reactivo ({insumo.tipo})"
     if insumo.equipo_id not in (None, equipo.pk):
         return "está asignado a otro equipo"
-    if normalizar_unidad(insumo.unidad) != UNIDAD:
-        return f"se cuenta en «{insumo.unidad}» y no en {UNIDAD}: recontar y cambiar a mano"
+    if normalizar_unidad(insumo.unidad) != UNIDAD and not _sin_existencia(insumo):
+        return (
+            f"se cuenta en «{insumo.unidad}» y tiene lotes o pedidos: recontar en "
+            f"{UNIDAD} y cambiar a mano"
+        )
     if insumo.determinaciones_por_envase == item.det_por_cartucho:
         return None
     lotes = lotes_incompatibles_con_rendimiento(insumo.pk, item.det_por_cartucho)
@@ -89,6 +100,7 @@ def _conflicto(insumo: InsumoLab, item: ReactivoWiener, equipo: EquipoAnalizador
 
 def _cambios(insumo: InsumoLab, item: ReactivoWiener, equipo: EquipoAnalizador) -> dict:
     deseado = {
+        "unidad": UNIDAD,
         "determinaciones_por_envase": item.det_por_cartucho,
         "unidades_por_caja": item.juegos,
         "composicion": item.composicion,
@@ -98,7 +110,10 @@ def _cambios(insumo: InsumoLab, item: ReactivoWiener, equipo: EquipoAnalizador) 
     }
     if not insumo.proveedor.strip():
         deseado["proveedor"] = PROVEEDOR
-    return {k: v for k, v in deseado.items() if getattr(insumo, k) != v}
+    cambios = {k: v for k, v in deseado.items() if getattr(insumo, k) != v}
+    if normalizar_unidad(insumo.unidad) == UNIDAD:
+        cambios.pop("unidad", None)  # «Cartucho» o « cartucho » ya es la misma unidad
+    return cambios
 
 
 def _uso(insumo: InsumoLab) -> str:
