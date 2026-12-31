@@ -820,7 +820,7 @@ const ExamenesCatalogo: React.FC = () => {
               value={form.rango_referencia_texto}
               onChange={(ev) => patchForm({ rango_referencia_texto: ev.target.value })}
               sx={{ gridColumn: '1 / -1' }}
-              helperText="Rango lineal clásico. Si usás tabla de interpretación, podés dejarlo vacío."
+              helperText="Es el texto que se muestra en resultados e informes (tiene prioridad sobre mín/máx). Si cambiás mín/máx, actualizalo también. Con tabla de interpretación podés dejarlo vacío."
             />
             <TextField
               label="Rango mínimo"

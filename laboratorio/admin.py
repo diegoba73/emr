@@ -118,6 +118,22 @@ class TipoExamenAdmin(admin.ModelAdmin):
     autocomplete_fields = ('tipo_muestra_requerida', 'tipo_contenedor')
     ordering = ('nombre',)
 
+    def save_model(self, request, obj, form, change):
+        from laboratorio.resultados_clinicos import (
+            CAMPOS_REFERENCIA_TIPO_EXAMEN,
+            referencias_tipo_examen_cambiaron,
+            refrescar_snapshots_resultados_no_validados,
+        )
+
+        refs_antes = None
+        if change and obj.pk:
+            prev = TipoExamen.objects.filter(pk=obj.pk).first()
+            if prev is not None:
+                refs_antes = {c: getattr(prev, c, None) for c in CAMPOS_REFERENCIA_TIPO_EXAMEN}
+        super().save_model(request, obj, form, change)
+        if refs_antes is not None and referencias_tipo_examen_cambiaron(refs_antes, obj):
+            refrescar_snapshots_resultados_no_validados(obj)
+
 
 @admin.register(PanelExamen)
 class PanelExamenAdmin(admin.ModelAdmin):

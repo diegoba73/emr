@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import OrdenesLims from './OrdenesLims';
 import Solicitudes from '../Solicitudes';
+import { getListadoOrdenesDiaPdfBlob } from '../../services/limsApi';
 import { ListadoLimsRetornoProvider } from '../../components/lims/ListadoLimsRetornoProvider';
 
 const mockListLab = jest.fn();
@@ -139,6 +140,31 @@ describe('Órdenes LIMS: filtro de estado sobre microbiología', () => {
       'Prueba LISTO_PARA_VALIDAR',
     ]);
     expect(screen.getByRole('combobox', { name: /Estado/ })).not.toHaveTextContent('Finalizado');
+  });
+});
+
+describe('Órdenes LIMS: impresión sin canceladas', () => {
+  it('el listado impreso omite las canceladas que se ven en pantalla', async () => {
+    mockListMicro.mockImplementation(async () => [micro(1, 'RECIBIDO'), micro(5, 'CANCELADO')]);
+    renderizar(<OrdenesLims />);
+    userEvent.click(screen.getByRole('tab', { name: /Búsqueda/ }));
+    fireEvent.change(screen.getByLabelText(/número/i), { target: { value: 'LAB-2026-00001' } });
+    await esperarFilas(['Prueba RECIBIDO', 'Prueba CANCELADO']);
+    userEvent.click(screen.getByRole('button', { name: 'Imprimir listado' }));
+    await waitFor(() =>
+      expect(getListadoOrdenesDiaPdfBlob).toHaveBeenCalledWith(
+        [{ tipo: 'MICROBIOLOGIA', id: 1 }],
+        expect.any(String)
+      )
+    );
+  });
+
+  it('con solo canceladas a la vista no hay nada para imprimir', async () => {
+    renderizar(<OrdenesLims />);
+    await elegirEstado('Cancelado');
+    await esperarFilas(['Prueba CANCELADO']);
+    expect(screen.getByRole('button', { name: 'Imprimir listado' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Imprimir pedidos' })).toBeDisabled();
   });
 });
 

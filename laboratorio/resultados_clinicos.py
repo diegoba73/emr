@@ -4,7 +4,8 @@ B4.1 — Resultados clínicos estructurados: unidades, rangos, críticos y snaps
 Reglas básicas (sin edad/sexo ni Westgard):
 - ``valor_obtenido`` sigue siendo el valor principal compatible (pendiente si vacío).
 - ``valor_numerico`` opcional para interpretación estructurada.
-- Snapshots copian referencia del catálogo al momento de la carga.
+- Snapshots copian referencia del catálogo al momento de la carga; si después se edita el
+  catálogo se refrescan solo en resultados sin validar.
 - ``es_patologico`` / ``es_critico`` se calculan si hay datos suficientes; si no, respeta payload explícito.
 """
 from __future__ import annotations
@@ -13,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 
 from laboratorio.entrada_resultados import (
     aplicar_valor_ticket_si_corresponde,
@@ -209,3 +211,112 @@ def aplicar_carga_estructurada(resultado, tipo_examen, item: dict[str, Any]) -> 
     audit["es_patologico_nuevo"] = resultado.es_patologico
     audit["es_critico_nuevo"] = resultado.es_critico
     return audit
+
+
+CAMPOS_REFERENCIA_TIPO_EXAMEN = (
+    "rango_referencia_texto",
+    "rango_min",
+    "rango_max",
+    "valor_critico_min",
+    "valor_critico_max",
+    "campos_detalle",
+    "tabla_interpretacion",
+)
+
+_CAMPOS_SNAPSHOT_RESULTADO = (
+    "rango_referencia_snapshot",
+    "rango_min_snapshot",
+    "rango_max_snapshot",
+    "valor_critico_min_snapshot",
+    "valor_critico_max_snapshot",
+    "campos_detalle_snapshot",
+    "tabla_interpretacion_snapshot",
+    "es_patologico",
+    "es_critico",
+)
+
+
+def referencias_tipo_examen_cambiaron(before: dict[str, Any], tipo_examen) -> bool:
+    """True si cambió algún campo del catálogo que se copia al resultado."""
+    for campo in CAMPOS_REFERENCIA_TIPO_EXAMEN:
+        if before.get(campo) != getattr(tipo_examen, campo, None):
+            return True
+    return False
+
+
+def _unidad_compatible(resultado, tipo_examen) -> bool:
+    """False si el resultado se cargó en otra unidad que la vigente del catálogo."""
+    def norm(u) -> str:
+        return "".join((u or "").split()).lower()
+
+    unidad = norm(resultado.unidad)
+    if not unidad:
+        return True
+    vigentes = {norm(tipo_examen.unidad_default), norm(get_sysmex_unidad(tipo_examen.codigo))}
+    vigentes.discard("")
+    return not vigentes or unidad in vigentes
+
+
+def _recalcular_bandera(actual: bool, antes: bool | None, ahora: bool | None) -> bool:
+    """Bandera con el rango nuevo; sin rango nuevo se quita solo si la había puesto el anterior."""
+    if ahora is not None:
+        return ahora
+    return False if antes is not None else actual
+
+
+def refrescar_snapshots_resultados_no_validados(tipo_examen) -> int:
+    """
+    Re-copia rangos/críticos/detalle del catálogo a los resultados con valor
+    cargado que todavía no fueron validados, y recalcula fuera de rango/crítico.
+
+    Los resultados validados (o de órdenes finalizadas/canceladas) conservan el
+    rango con el que se informaron. Los resultados sin valor no tienen snapshot
+    y ya muestran el catálogo vigente. Los cargados en otra unidad tampoco se
+    tocan: su valor no es comparable con el rango nuevo (no hay conversión).
+
+    Retorna la cantidad de resultados actualizados.
+    """
+    from laboratorio.models import ResultadoExamen
+
+    actualizados = []
+    with transaction.atomic():
+        # Bloqueados hasta guardar: una carga o validación simultánea no se pisa.
+        qs = (
+            ResultadoExamen.objects.select_for_update(of=("self",))
+            .filter(
+                tipo_examen=tipo_examen,
+                validado_por__isnull=True,
+                fecha_validacion__isnull=True,
+            )
+            .exclude(valor_obtenido="")
+            .exclude(solicitud__estado__in=("FINALIZADO", "CANCELADO"))
+            .order_by("pk")
+        )
+        for resultado in qs:
+            if not _unidad_compatible(resultado, tipo_examen):
+                continue
+            pat_antes, crit_antes = _banderas_calculadas(resultado)
+            aplicar_snapshots_desde_tipo_examen(resultado, tipo_examen)
+            pat, crit = _banderas_calculadas(resultado)
+            resultado.es_patologico = _recalcular_bandera(resultado.es_patologico, pat_antes, pat)
+            resultado.es_critico = _recalcular_bandera(resultado.es_critico, crit_antes, crit)
+            actualizados.append(resultado)
+        if actualizados:
+            ResultadoExamen.objects.bulk_update(
+                actualizados, list(_CAMPOS_SNAPSHOT_RESULTADO), batch_size=500
+            )
+    return len(actualizados)
+
+
+def _banderas_calculadas(resultado) -> tuple[bool | None, bool | None]:
+    """(fuera de rango, crítico) según los snapshots actuales del resultado."""
+    return (
+        calcular_es_patologico(
+            resultado.valor_numerico, resultado.rango_min_snapshot, resultado.rango_max_snapshot
+        ),
+        calcular_es_critico(
+            resultado.valor_numerico,
+            resultado.valor_critico_min_snapshot,
+            resultado.valor_critico_max_snapshot,
+        ),
+    )

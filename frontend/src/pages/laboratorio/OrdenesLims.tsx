@@ -440,17 +440,22 @@ const OrdenesLims: React.FC = () => {
   }, [load]);
 
   const filtradas = rows;
+  // Las canceladas se ven en pantalla pero no se imprimen.
+  const filasParaImprimir = useMemo(
+    () => filtradas.filter((r) => r.estado !== 'CANCELADO'),
+    [filtradas]
+  );
 
   const etiquetaVista = modoBusqueda
     ? 'Búsqueda'
     : labelDiaOrden(diaSeleccionado);
 
   const imprimirListado = async () => {
-    if (!filtradas.length) return;
+    if (!filasParaImprimir.length) return;
     setImprimiendoListado(true);
     try {
       const blob = await getListadoOrdenesDiaPdfBlob(
-        filtradas.map((r) => ({ tipo: r.tipo, id: r.id })),
+        filasParaImprimir.map((r) => ({ tipo: r.tipo, id: r.id })),
         modoBusqueda ? formatFechaLocal(startOfLocalDay()) : fechaApi
       );
       await printPdfBlob(blob);
@@ -569,7 +574,7 @@ const OrdenesLims: React.FC = () => {
               <Button
                 variant="outlined"
                 onClick={imprimirListado}
-                disabled={loading || imprimiendoListado || filtradas.length === 0}
+                disabled={loading || imprimiendoListado || filasParaImprimir.length === 0}
                 startIcon={
                   imprimiendoListado ? <CircularProgress size={16} /> : <PrintOutlined fontSize="small" />
                 }
@@ -580,7 +585,7 @@ const OrdenesLims: React.FC = () => {
                 variant="contained"
                 disableElevation
                 onClick={() => setDialogPedidosOpen(true)}
-                disabled={loading || filtradas.length === 0}
+                disabled={loading || filasParaImprimir.length === 0}
                 startIcon={<LibraryBooksOutlined fontSize="small" />}
               >
                 Imprimir pedidos
@@ -789,7 +794,7 @@ const OrdenesLims: React.FC = () => {
       <ImprimirPedidosDialog
         open={dialogPedidosOpen}
         onClose={() => setDialogPedidosOpen(false)}
-        rows={filtradas}
+        rows={filasParaImprimir}
         diaLabel={etiquetaVista}
       />
 

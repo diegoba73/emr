@@ -301,3 +301,123 @@ class TestResultadosClinicosAPI(APITestCase):
             self.assertNotIn(forbidden, meta)
         self.assertTrue(meta.get("valor_presente"))
         self.assertTrue(meta.get("valor_nuevo_presente"))
+
+
+@pytest.mark.django_db
+class TestRefrescoRangosAlEditarCatalogo(APITestCase):
+    """Editar el rango de un examen impacta resultados sin validar, no validados."""
+
+    setUp = TestResultadosClinicosAPI.setUp
+    _sol_y_res = TestResultadosClinicosAPI._sol_y_res
+
+    def _cargar(self, sol, res, valor):
+        r = self.client.post(
+            f"/api/lab/solicitudes/{sol.pk}/cargar-resultados/",
+            {"resultados": [{"id": res.pk, "valor": str(valor), "valor_numerico": valor}]},
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK)
+        res.refresh_from_db()
+
+    def _patch_rango(self, **data):
+        r = self.client.patch(
+            f"/api/lab/examenes/{self.tipo_examen.pk}/", data, format="json"
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.content)
+
+    def test_resultado_sin_validar_toma_rango_nuevo(self):
+        sol, res = self._sol_y_res()
+        self._cargar(sol, res, 105)
+        self.assertFalse(res.es_patologico)
+        self.assertEqual(res.rango_referencia_snapshot, "70-110 mg/dL")
+
+        self._patch_rango(rango_max="100", rango_referencia_texto="70-100 mg/dL")
+
+        res.refresh_from_db()
+        self.assertEqual(res.rango_referencia_snapshot, "70-100 mg/dL")
+        self.assertEqual(res.rango_max_snapshot, Decimal("100"))
+        self.assertTrue(res.es_patologico)
+
+    def test_resultado_validado_conserva_rango_informado(self):
+        from django.utils import timezone
+
+        sol, res = self._sol_y_res()
+        self._cargar(sol, res, 105)
+        ResultadoExamen.objects.filter(pk=res.pk).update(
+            validado_por=self.user_lab, fecha_validacion=timezone.now()
+        )
+
+        self._patch_rango(rango_max="100", rango_referencia_texto="70-100 mg/dL")
+
+        res.refresh_from_db()
+        self.assertEqual(res.rango_referencia_snapshot, "70-110 mg/dL")
+        self.assertEqual(res.rango_max_snapshot, Decimal("110"))
+        self.assertFalse(res.es_patologico)
+
+    def test_resultado_pendiente_sigue_sin_snapshot(self):
+        sol, res = self._sol_y_res()
+        self._patch_rango(rango_max="100", rango_referencia_texto="70-100 mg/dL")
+        res.refresh_from_db()
+        self.assertEqual(res.rango_referencia_snapshot, "")
+
+    def test_orden_cerrada_no_cambia(self):
+        for estado in ("FINALIZADO", "CANCELADO"):
+            with self.subTest(estado=estado):
+                sol, res = self._sol_y_res()
+                self._cargar(sol, res, 105)
+                SolicitudExamen.objects.filter(pk=sol.pk).update(estado=estado)
+                self._patch_rango(rango_max="100")
+                res.refresh_from_db()
+                self.assertEqual(res.rango_max_snapshot, Decimal("110"))
+                self.assertFalse(res.es_patologico)
+                self._patch_rango(rango_max="110")
+
+    def test_critico_se_recalcula(self):
+        sol, res = self._sol_y_res()
+        self._cargar(sol, res, 300)
+        self.assertFalse(res.es_critico)
+        self._patch_rango(valor_critico_max="250")
+        res.refresh_from_db()
+        self.assertTrue(res.es_critico)
+
+    def test_resultado_en_otra_unidad_no_se_compara_con_el_rango_nuevo(self):
+        """100 mg/dL no es comparable con un rango en mmol/L: conserva el suyo."""
+        sol, res = self._sol_y_res()
+        self._cargar(sol, res, 100)
+        self._patch_rango(unidad_default="mmol/L")
+        self._patch_rango(
+            rango_min="3.9", rango_max="6.1", rango_referencia_texto="3,9-6,1 mmol/L",
+            valor_critico_min="2.2", valor_critico_max="22",
+        )
+        res.refresh_from_db()
+        self.assertEqual(res.unidad, "mg/dL")
+        self.assertEqual(res.rango_referencia_snapshot, "70-110 mg/dL")
+        self.assertFalse(res.es_patologico)
+        self.assertFalse(res.es_critico)
+
+    def test_quitar_el_rango_quita_la_marca(self):
+        sol, res = self._sol_y_res()
+        self._cargar(sol, res, 120)
+        self.assertTrue(res.es_patologico)
+        self._patch_rango(rango_min=None, rango_max=None, rango_referencia_texto="")
+        res.refresh_from_db()
+        self.assertIsNone(res.rango_max_snapshot)
+        self.assertFalse(res.es_patologico)
+
+    def test_marca_manual_sin_rango_se_conserva(self):
+        TipoExamen.objects.filter(pk=self.tipo_examen.pk).update(rango_min=None, rango_max=None)
+        sol, res = self._sol_y_res()
+        self._cargar(sol, res, 120)
+        ResultadoExamen.objects.filter(pk=res.pk).update(es_patologico=True)
+        self._patch_rango(rango_referencia_texto="Según contexto")
+        res.refresh_from_db()
+        self.assertEqual(res.rango_referencia_snapshot, "Según contexto")
+        self.assertTrue(res.es_patologico)
+
+    def test_editar_otro_dato_no_toca_resultados(self):
+        sol, res = self._sol_y_res()
+        self._cargar(sol, res, 105)
+        ResultadoExamen.objects.filter(pk=res.pk).update(rango_referencia_snapshot="previo")
+        self._patch_rango(nombre="Glucemia")
+        res.refresh_from_db()
+        self.assertEqual(res.rango_referencia_snapshot, "previo")
