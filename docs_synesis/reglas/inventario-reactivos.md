@@ -80,7 +80,18 @@ Un **vínculo nuevo** (alta, otro reactivo, otro ensayo aunque se omita el react
 
 Datos en `laboratorio/reactivos_wiener_cm260.py` (planilla del laboratorio, dic 2026: 25 REF dedicadas y 4 abiertas). El stock se cuenta por **cartucho** (un juego R1 + R2); Det. / envase es el rendimiento de un juego, sin la fracción sobrante, y `unidades_por_caja` son los juegos del kit.
 
-`python manage.py actualizar_reactivos_wiener_cm260` simula; con `--apply` escribe. Reconoce el producto por código `R-<REF>` o por REF, y conserva nombre, código, mínimo y proveedor. No toca lotes, movimientos, vínculos ni QC. No escribe (conflicto) si la REF está repetida, la unidad no es cartucho y el producto tiene lotes o pedidos (sin ellos la pasa a cartucho), el producto es de otro equipo, el envase abierto no encaja o hay pedidos pendientes con otro rendimiento. Los Wiener del CM260 que no están en la planilla se informan y no se modifican.
+`python manage.py actualizar_reactivos_wiener_cm260` simula; con `--apply` escribe. Reconoce el producto por código `R-<REF>` (salvo las tres excepciones de abajo) o por REF, y conserva nombre, código, mínimo y proveedor. No toca lotes, movimientos, vínculos ni QC. No escribe (conflicto) si la REF está repetida, la unidad no es cartucho y el producto tiene lotes o pedidos (sin ellos la pasa a cartucho), el producto es de otro equipo, el envase abierto no encaja o hay pedidos pendientes con otro rendimiento. Los Wiener del CM260 que no están en la planilla se informan y no se modifican.
+
+**Tres excepciones de código.** El código `R-<REF>` de estas REF dedicadas ya identifica a otra presentación, así que usan siempre `W-CM260-<REF>`, aunque `R-<REF>` esté libre:
+
+| REF nueva | Código y nombre al crear | Ficha preservada (código → REF) |
+|-----------|--------------------------|---------------------------------|
+| 1009804 | `W-CM260-1009804` · Wiener HDL Fast dedicado CM260 (2 juegos, 90 det./cartucho) | `R-1009804` → 1008102 |
+| 1008145 | `W-CM260-1008145` · Wiener Magnesio dedicado CM260 (1 juego, 123 det./cartucho) | `R-1008145` → 1580001 |
+| 1008123 | `W-CM260-1008123` · Wiener UIBC dedicado CM260 (1 juego, 140 det./cartucho) | `R-1008123` → 1492361 |
+
+- El código y el nombre de la tabla se usan solo al crear: si la REF nueva ya está cargada con otro código, se reutiliza esa ficha y conserva los suyos. Si el código `W-CM260-<REF>` ya existe con otra REF o sin REF, es conflicto.
+- Las fichas preservadas se reconocen solo si coinciden **código y REF**. No se escribe ningún campo, tampoco con `--apply`: cuentan como «sin cambios» y se informa en qué difieren de la planilla.
 
 Un reactivo **ya vinculado** que pasa de no tener rendimiento a tenerlo empieza a descontar determinaciones en lugar de cartuchos enteros. HDL, magnesio y UIBC tienen dos REF: vincular solo la que esté en uso, porque dos vínculos activos descuentan de ambas.
 

@@ -15,6 +15,17 @@ UNIDAD = "cartucho"
 DEDICADO = "DEDICADO"
 ABIERTO = "ABIERTO"
 
+# El código R-<REF> de estas REF dedicadas ya identifica a otra presentación (ver
+# FICHAS_PRESERVADAS): usan siempre W-CM260-<REF>, aunque R-<REF> esté libre.
+REFS_SKU_CM260 = frozenset({"1009804", "1008145", "1008123"})
+
+# Código → REF de fichas del laboratorio que se reconocen pero nunca se escriben.
+FICHAS_PRESERVADAS = {
+    "R-1009804": "1008102",
+    "R-1008145": "1580001",
+    "R-1008123": "1492361",
+}
+
 
 @dataclass(frozen=True)
 class ReactivoWiener:
@@ -30,8 +41,12 @@ class ReactivoWiener:
     nota: str = ""
 
     @property
+    def sku_alternativo(self) -> bool:
+        return self.ref in REFS_SKU_CM260
+
+    @property
     def sku(self) -> str:
-        return f"R-{self.ref}"
+        return f"W-CM260-{self.ref}" if self.sku_alternativo else f"R-{self.ref}"
 
     @property
     def composicion(self) -> str:
@@ -67,12 +82,24 @@ REACTIVOS_WIENER_CM260: tuple[ReactivoWiener, ...] = (
     ReactivoWiener("1008111", "Wiener GOT", 20, 160, 40, 4, 36, 9),
     ReactivoWiener("1008112", "Wiener GPT", 20, 160, 40, 4, 36, 9),
     ReactivoWiener("1008102", "Wiener HDL Fast (3 juegos)", 4, 300, 100, 3, 30, 10),
-    ReactivoWiener("1009804", "Wiener HDL Fast (2 juegos)", 4, 300, 100, 2, 27, 9),
+    ReactivoWiener(
+        "1009804",
+        "Wiener HDL Fast dedicado CM260 (2 juegos, 90 det./cartucho)",
+        4, 300, 100, 2, 27, 9,
+    ),
     ReactivoWiener("1008114", "Wiener LDH-P", 5, 160, 40, 2, 36, 9),
-    ReactivoWiener("1008145", "Wiener Magnesio", 3, 300, 0, 1, 37, 0),
+    ReactivoWiener(
+        "1008145",
+        "Wiener Magnesio dedicado CM260 (1 juego, 123 det./cartucho)",
+        3, 300, 0, 1, 37, 0,
+    ),
     ReactivoWiener("1008159", "Wiener Proteínas totales", 5, 250, 0, 3, 40, 0),
     ReactivoWiener("1008160", "Wiener Triglicéridos", 3, 300, 0, 6, 55, 0),
-    ReactivoWiener("1008123", "Wiener UIBC", 19, 250, 50, 1, 35, 7),
+    ReactivoWiener(
+        "1008123",
+        "Wiener UIBC dedicado CM260 (1 juego, 140 det./cartucho)",
+        19, 250, 50, 1, 35, 7,
+    ),
     ReactivoWiener("1008108", "Wiener Urea", 4, 200, 50, 4, 36, 9),
     ReactivoWiener("1008109", "Wiener Ácido úrico", 4, 160, 40, 4, 36, 9),
     ReactivoWiener("1260360", "Wiener Creatinina Jaffé", 20, 160, 40, 2, 100, 25, ABIERTO),

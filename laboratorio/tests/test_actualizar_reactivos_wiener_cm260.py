@@ -169,3 +169,110 @@ def test_fuera_de_planilla_se_informa_y_no_se_toca(equipo):
     assert "? R-1008149" in correr("--apply")
     viejo.refresh_from_db()
     assert viejo.activo and viejo.updated_at == antes
+
+
+# REF nueva, REF de la ficha existente R-<REF nueva>, nombre de la ficha, juegos y det.
+COLISIONES = [
+    ("1009804", "1008102", "Wiener HDL Cholesterol fast", 2, 90),
+    ("1008145", "1580001", "Wiener Mg-color AA", 1, 123),
+    ("1008123", "1492361", "Wiener UIBC/TIBC AA líquida", 1, 140),
+]
+REFS_NUEVAS = [c[0] for c in COLISIONES]
+
+
+def foto():
+    """Todas las columnas de los productos, para comprobar que no se escribió nada."""
+    return {fila["codigo"]: fila for fila in InsumoLab.objects.values()}
+
+
+def crear_insumo(codigo, ref, **extra):
+    datos = {"nombre": codigo, "tipo": "REACTIVO", "unidad": "cartucho", "proveedor": "Wiener"}
+    return InsumoLab.objects.create(codigo=codigo, ref_comercial=ref, **{**datos, **extra})
+
+
+def test_solo_las_tres_ref_usan_sku_alternativo():
+    for item in REACTIVOS_WIENER_CM260:
+        prefijo = "W-CM260-" if item.ref in REFS_NUEVAS else "R-"
+        assert item.sku == f"{prefijo}{item.ref}"
+    assert len({i.nombre for i in REACTIVOS_WIENER_CM260}) == len(REACTIVOS_WIENER_CM260)
+
+
+@pytest.mark.parametrize("ref,_ref_vieja,_nombre,juegos,det", COLISIONES)
+def test_nombre_nuevo_informa_presentacion(ref, _ref_vieja, _nombre, juegos, det):
+    item = next(i for i in REACTIVOS_WIENER_CM260 if i.ref == ref)
+    plural = "s" if juegos > 1 else ""
+    assert (item.juegos, item.det_por_cartucho) == (juegos, det)
+    assert item.nombre.endswith(
+        f"dedicado CM260 ({juegos} juego{plural}, {det} det./cartucho)"
+    )
+
+
+def test_colisiones_crean_sku_nuevo_y_preservan_fichas(equipo):
+    for ref, ref_vieja, nombre, *_ in COLISIONES:
+        ficha = crear_insumo(f"R-{ref}", ref_vieja, nombre=nombre, equipo=equipo, stock_min=3)
+        LoteInsumo.objects.create(insumo=ficha, codigo_lote="L1", cantidad=4)
+    antes = foto()
+    lotes = list(LoteInsumo.objects.order_by("pk").values())
+
+    assert "conflictos: 0" in correr()
+    assert foto() == antes
+
+    salida = correr("--apply")
+    assert "nuevos: 26 · actualizados: 0 · sin cambios: 3 · conflictos: 0" in salida
+    assert salida.count("ficha preservada") == 3
+    despues = foto()
+    assert {codigo: despues[codigo] for codigo in antes} == antes
+    for ref, _ref_vieja, _nombre, juegos, det in COLISIONES:
+        nuevo = InsumoLab.objects.get(ref_comercial=ref)
+        assert nuevo.codigo == f"W-CM260-{ref}"
+        assert (nuevo.unidades_por_caja, nuevo.determinaciones_por_envase) == (juegos, det)
+        assert (nuevo.canal_analizador, nuevo.equipo_id) == ("DEDICADO", equipo.pk)
+    assert list(LoteInsumo.objects.order_by("pk").values()) == lotes
+    assert not MovimientoStock.objects.exists()
+    assert not ConsumoInsumoExamen.objects.exists()
+
+    assert "nuevos: 0 · actualizados: 0 · sin cambios: 29 · conflictos: 0" in correr("--apply")
+    assert foto() == despues
+
+
+@pytest.mark.parametrize("ref", REFS_NUEVAS)
+def test_sku_alternativo_aunque_el_habitual_este_libre(equipo, ref):
+    correr("--apply")
+    assert InsumoLab.objects.get(ref_comercial=ref).codigo == f"W-CM260-{ref}"
+    assert not InsumoLab.objects.filter(codigo=f"R-{ref}").exists()
+
+
+@pytest.mark.parametrize("ref", REFS_NUEVAS)
+@pytest.mark.parametrize(
+    "ref_ocupante,mensaje", [("9999999", "ya se usa para la REF"), ("", "ya existe sin REF")]
+)
+def test_sku_alternativo_ocupado_es_conflicto(equipo, ref, ref_ocupante, mensaje):
+    sku = f"W-CM260-{ref}"
+    crear_insumo(sku, ref_ocupante)
+    antes = foto()[sku]
+    salida = correr("--apply")
+    assert mensaje in salida and "conflictos: 1" in salida
+    assert foto()[sku] == antes
+    assert not InsumoLab.objects.filter(ref_comercial=ref).exists()
+
+
+@pytest.mark.parametrize("ref", REFS_NUEVAS)
+def test_ref_nueva_duplicada_es_conflicto(equipo, ref):
+    crear_insumo(f"W-CM260-{ref}", ref)
+    crear_insumo("OTRO", ref)
+    antes = foto()
+    salida = correr("--apply")
+    assert "más de un producto" in salida and "conflictos: 1" in salida
+    despues = foto()
+    assert {codigo: despues[codigo] for codigo in antes} == antes
+
+
+@pytest.mark.parametrize("ref", REFS_NUEVAS)
+@pytest.mark.parametrize("patron", ["R-{}", "PROPIO-{}"])
+def test_ref_nueva_ya_cargada_se_reutiliza(equipo, ref, patron):
+    ficha = crear_insumo(patron.format(ref), ref, nombre="Nombre del lab")
+    assert "conflictos: 0" in correr("--apply")
+    ficha.refresh_from_db()
+    assert (ficha.codigo, ficha.nombre) == (patron.format(ref), "Nombre del lab")
+    assert ficha.determinaciones_por_envase == POR_JUEGO[ref]
+    assert not InsumoLab.objects.filter(codigo=f"W-CM260-{ref}").exists()

@@ -25,6 +25,7 @@ from laboratorio.models_inventario import (
 from laboratorio.models_qc import EquipoAnalizador
 from laboratorio.reactivos_wiener_cm260 import (
     EQUIPO_CODIGO,
+    FICHAS_PRESERVADAS,
     PROVEEDOR,
     REACTIVOS_WIENER_CM260,
     UNIDAD,
@@ -56,11 +57,17 @@ def _buscar(item: ReactivoWiener) -> tuple[InsumoLab | None, str | None]:
             f"el código {item.sku} ya se usa para la REF {por_sku.ref_comercial} "
             "(otra presentación): no se crea"
         )
+    if por_sku and item.sku_alternativo and not por_sku.ref_comercial.strip():
+        return None, f"el código {item.sku} ya existe sin REF: revisar la ficha a mano"
     candidatos = {i.pk: i for i in [*por_ref, *([por_sku] if por_sku else [])]}
     if len(candidatos) > 1:
         codigos = ", ".join(sorted(i.codigo for i in candidatos.values()))
         return None, f"la REF está en más de un producto: {codigos}"
     return next(iter(candidatos.values()), None), None
+
+
+def _preservada(insumo: InsumoLab) -> bool:
+    return FICHAS_PRESERVADAS.get(insumo.codigo) == insumo.ref_comercial.strip()
 
 
 def _sin_existencia(insumo: InsumoLab) -> bool:
@@ -155,6 +162,11 @@ class Command(BaseCommand):
 
     def _procesar(self, item: ReactivoWiener, equipo: EquipoAnalizador, aplicar: bool) -> str:
         insumo, problema = _buscar(item)
+        if insumo is not None and _preservada(insumo):
+            difiere = ", ".join(_cambios(insumo, item, equipo))
+            detalle = f" (difiere de la planilla en: {difiere})" if difiere else ""
+            self.stdout.write(f"  = {insumo.codigo} {insumo.nombre}: ficha preservada{detalle}")
+            return "sin cambios"
         if insumo is not None:
             bloquear_lotes_insumo(insumo.pk)
             problema = _conflicto(insumo, item, equipo)
