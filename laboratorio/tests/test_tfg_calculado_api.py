@@ -21,7 +21,7 @@ def tfg_orden(db):
         nombre="Prueba",
         apellido="TFG",
         sexo="F",
-        fecha_nacimiento=date(1976, 1, 1),  # ~50 años en 2026
+        fecha_nacimiento=date(1976, 1, 1),  # 50 años a la extracción fija
     )
     actor = User.objects.create_user(username="prueba-tfg", rol="bioquimico")
     client = APIClient()
@@ -30,6 +30,7 @@ def tfg_orden(db):
         paciente=paciente,
         estado="EN_PROCESO",
         origen_solicitud="AMBULATORIO_CEHTA",
+        fecha_programada_toma=date(2026, 6, 15),
     )
     TipoExamen.objects.filter(codigo="CREATI").update(requiere_muestra=False)
     rows = {
