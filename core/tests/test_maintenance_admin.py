@@ -4,6 +4,7 @@ from django.test import RequestFactory
 
 from auditoria.models import AuditEvent
 from auditoria.tests.compat import capture_on_commit_callbacks
+from catalogos.models import EdicionCIE10
 from core.maintenance_admin import maintenance_site
 from internacion.models import Cama, Sector
 from laboratorio.models import TipoExamen, TipoMuestra
@@ -84,10 +85,11 @@ def test_borrado_configuracion_sin_referencias(client, admin_user):
 
 
 @pytest.mark.django_db
-def test_auditoria_permanece_solo_lectura(admin_user):
+@pytest.mark.parametrize('model', [AuditEvent, EdicionCIE10])
+def test_auditoria_permanece_solo_lectura(admin_user, model):
     request = RequestFactory().get('/api/administracion/')
     request.user = admin_user
-    model_admin = maintenance_site._registry[AuditEvent]
+    model_admin = maintenance_site._registry[model]
     assert model_admin.has_view_permission(request)
     assert not model_admin.has_add_permission(request)
     assert not model_admin.has_change_permission(request)
@@ -99,10 +101,10 @@ def test_formularios_de_todos_los_modulos_accesibles(client, admin_user):
     client.force_login(admin_user)
     for model in maintenance_site._registry:
         meta = model._meta
-        if meta.app_label == 'auditoria':
-            continue
+        # Explícito, sin consultar solo_lectura(): otro modelo bloqueado debe fallar acá.
+        es_solo_lectura = meta.app_label == 'auditoria' or model is EdicionCIE10
         response = client.get(f'/api/administracion/{meta.app_label}/{meta.model_name}/add/')
-        assert response.status_code == 200, meta.label
+        assert response.status_code == (403 if es_solo_lectura else 200), meta.label
 
 
 @pytest.mark.django_db
