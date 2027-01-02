@@ -2,9 +2,13 @@ import csv
 import os
 import requests
 import io
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
-from catalogos.models import DiagnosticoCIE10
+from catalogos.models import (
+    CatalogoCIE10Protegido,
+    DiagnosticoCIE10,
+    catalogo_cie10_versionado,
+)
 from django.db import transaction
 
 
@@ -32,6 +36,9 @@ class Command(BaseCommand):
         csv_file = options.get('csv_file')
         clear_existing = options.get('clear', False)
         url = options.get('url')
+
+        if catalogo_cie10_versionado():
+            raise CommandError(str(CatalogoCIE10Protegido()))
 
         # Limpiar datos existentes si se solicita
         if clear_existing:

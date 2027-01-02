@@ -1,4 +1,5 @@
 from django.contrib import admin
+from catalogos.cie10_seleccion import SeleccionCIE10AdminForm
 from .models import (
     BalanceHidrico,
     Cama,
@@ -36,6 +37,8 @@ class TipoDietaAdmin(admin.ModelAdmin):
 
 @admin.register(Internacion)
 class InternacionAdmin(admin.ModelAdmin):
+    form = SeleccionCIE10AdminForm
+    raw_id_fields = ['diagnostico_cie']
     list_display = ['paciente', 'cama', 'medico', 'tipo_dieta', 'fecha_ingreso', 'fecha_alta', 'activo']
     list_filter = ['activo', 'cama__sector', 'tipo_dieta', 'fecha_ingreso']
     search_fields = ['paciente__nombre', 'paciente__apellido', 'diagnostico_ingreso']

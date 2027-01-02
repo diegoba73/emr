@@ -145,6 +145,7 @@ api/              # agregación de rutas DRF + vistas legacy voluminosas (views.
 ## Comandos custom
 
 - Bajo `catalogos/management/commands/` (cargas CIE-10, datos de ejemplo, etc.) — ver carpeta para lista exacta.
+- `actualizar_cie10_es2026`: simula, aplica o revierte la edición CIE-10-ES 2026 (`DOC_CIE10_VERSIONADO.md`).
 
 **Pendiente de confirmar:** inventario completo ejecutando `python manage.py help`.
 

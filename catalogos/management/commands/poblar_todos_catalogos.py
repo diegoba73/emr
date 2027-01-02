@@ -8,6 +8,8 @@ tipos de dieta de internación y catálogos de microbiología
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
 
+from catalogos.models import catalogo_cie10_versionado
+
 
 class Command(BaseCommand):
     help = (
@@ -30,7 +32,11 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         clear = ['--clear'] if options['clear'] else []
         steps = []
-        if not options['skip_cie10']:
+        if options['skip_cie10']:
+            pass
+        elif catalogo_cie10_versionado():
+            self.stdout.write(self.style.WARNING('CIE-10 omitido: el catálogo está versionado.'))
+        else:
             steps.append(('poblar_cie10', 'CIE-10 diagnósticos'))
         steps.extend(
             [

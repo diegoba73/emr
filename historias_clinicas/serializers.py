@@ -13,7 +13,8 @@ from .models import (
     Prescripcion,
     Sintoma,
 )
-from catalogos.models import DiagnosticoCIE10, Medicamento
+from catalogos.cie10_seleccion import SeleccionCIE10Field
+from catalogos.models import Medicamento
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +33,7 @@ class DiagnosticoSerializer(serializers.ModelSerializer):
         source='diagnostico_cie.descripcion',
         read_only=True
     )
-    diagnostico_cie_id = serializers.PrimaryKeyRelatedField(
-        queryset=DiagnosticoCIE10.objects.all(),
+    diagnostico_cie_id = SeleccionCIE10Field(
         source='diagnostico_cie',
         write_only=True,
         required=False,

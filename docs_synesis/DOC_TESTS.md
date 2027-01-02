@@ -225,6 +225,7 @@ bash scripts/smoke_local.sh
 | `usuarios/tests/` | `test_models.py`, `test_health.py`, **`test_laboratorio_rol.py`** (rol `laboratorio`, login/current-user/JWT) |
 | `api/tests.py` | app api |
 | `catalogos/tests.py` | app catalogos |
+| `catalogos/tests/test_cie10_versionado.py` | ediciones CIE-10 sintéticas: aplicar, revertir, protección, selección e historial en las cuatro relaciones |
 | `backend/tests/test_registro_paciente.py` | registro paciente |
 | `pacientes/tests.py`, `medicos/tests.py`, `solicitudes/tests.py`, `archivos_medicos/tests.py`, `internacion/tests.py`, `historias_clinicas/tests.py` | ficheros legacy `tests.py` |
 

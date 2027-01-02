@@ -1087,6 +1087,8 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
         """Corrección auditada del snapshot de diagnóstico de la orden (no evoluciona al paciente)."""
         from auditoria.audit_service import log_update
         from auditoria.snapshot import safe_model_snapshot
+        from catalogos.cie10_seleccion import MENSAJE_CIE10_INACTIVO, cie10_seleccionable
+        from catalogos.models import DiagnosticoCIE10
 
         user = request.user
         rol = (getattr(user, 'rol', '') or '').lower()
@@ -1113,15 +1115,27 @@ class SolicitudExamenViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        cie_id = request.data.get('diagnostico_cie_orden_id', None)
+        cie = None
+        if cie_id not in (None, ''):
+            try:
+                cie = DiagnosticoCIE10.objects.get(pk=int(cie_id))
+            except (DiagnosticoCIE10.DoesNotExist, TypeError, ValueError):
+                return Response(
+                    {'detail': 'diagnostico_cie_orden_id inválido.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not cie10_seleccionable(cie, solicitud.diagnostico_cie_orden_id):
+                return Response(
+                    {'detail': MENSAJE_CIE10_INACTIVO},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         before = safe_model_snapshot(solicitud)
         solicitud.diagnostico_orden = texto
-        cie_id = request.data.get('diagnostico_cie_orden_id', None)
         update_fields = ['diagnostico_orden']
         if cie_id is not None:
-            if cie_id in ('', None):
-                solicitud.diagnostico_cie_orden_id = None
-            else:
-                solicitud.diagnostico_cie_orden_id = int(cie_id)
+            solicitud.diagnostico_cie_orden = cie
             update_fields.append('diagnostico_cie_orden')
         solicitud.save(update_fields=update_fields)
         try:

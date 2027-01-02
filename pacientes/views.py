@@ -28,7 +28,12 @@ from .afiliaciones import sync_paciente_desde_principal
 from .duplicados import clasificar_candidatos, tiene_bloqueo_dni
 from .fusion import FusionPacienteError, ejecutar_fusion, grupos_sospechosos, planificar_fusion
 from .models import ObraSocial, Paciente, PacienteAfiliacion, ProblemaClinico
-from .problemas import actualizar_problema, crear_problema, establecer_principal_desde_texto
+from .problemas import (
+    actualizar_problema,
+    crear_problema,
+    establecer_principal_desde_texto,
+    problema_principal_activo,
+)
 from .serializers import (
     ObraSocialSerializer,
     PacienteAfiliacionSerializer,
@@ -320,6 +325,7 @@ class PacienteViewSet(viewsets.ModelViewSet):
         cie_id = request.data.get("diagnostico_cie_id", None)
         cie = None
         if cie_id not in (None, ""):
+            from catalogos.cie10_seleccion import MENSAJE_CIE10_INACTIVO, cie10_seleccionable
             from catalogos.models import DiagnosticoCIE10
 
             try:
@@ -327,6 +333,12 @@ class PacienteViewSet(viewsets.ModelViewSet):
             except (DiagnosticoCIE10.DoesNotExist, TypeError, ValueError):
                 return Response(
                     {"detail": "diagnostico_cie_id inválido."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            actual = problema_principal_activo(paciente.pk)
+            if not cie10_seleccionable(cie, getattr(actual, "diagnostico_cie_id", None)):
+                return Response(
+                    {"detail": MENSAJE_CIE10_INACTIVO},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
         try:

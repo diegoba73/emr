@@ -386,6 +386,8 @@ class InternacionViewSet(viewsets.ModelViewSet):
             internacion.save()
 
         # Continuar ambulatorio post-alta con el dx de egreso como principal.
+        # La FK a CIE-10 es copia literal de la internación, no una elección nueva: se
+        # conserva aunque la ficha haya quedado inactiva y no se cambia por otra edición.
         try:
             from pacientes.problemas import establecer_principal_desde_texto
 

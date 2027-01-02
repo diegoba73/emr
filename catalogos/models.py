@@ -1,9 +1,82 @@
-from django.db import models
+from contextlib import contextmanager
+
+from django.core.exceptions import ValidationError
+from django.db import connection, models, transaction
+
+
+class CatalogoCIE10Protegido(Exception):
+    """Escritura ajena al comando de ediciones sobre un catálogo CIE-10 ya versionado."""
+
+    def __init__(self):
+        super().__init__(
+            'El catálogo CIE-10 está versionado y es de solo lectura. '
+            'Se modifica únicamente con el comando de actualización de ediciones.'
+        )
+
+
+def catalogo_cie10_versionado() -> bool:
+    """True desde la primera aplicación de una edición, aunque después se haya revertido."""
+    return EdicionCIE10.objects.exists()
+
+
+@contextmanager
+def escritura_catalogo_cie10():
+    """
+    Permite una escritura común solo mientras el catálogo no esté versionado.
+
+    En PostgreSQL toma antes el bloqueo de tabla: si el comando de ediciones está
+    corriendo, espera a que termine y recién entonces decide.
+    """
+    with transaction.atomic():
+        if connection.vendor == 'postgresql':
+            tabla = connection.ops.quote_name(DiagnosticoCIE10._meta.db_table)
+            with connection.cursor() as cursor:
+                cursor.execute(f'LOCK TABLE {tabla} IN ROW EXCLUSIVE MODE')
+        if catalogo_cie10_versionado():
+            raise CatalogoCIE10Protegido()
+        yield
+
+
+class DiagnosticoCIE10QuerySet(models.QuerySet):
+    """Las operaciones masivas respetan la misma protección que ``save`` y ``delete``."""
+
+    def update(self, **kwargs):
+        with escritura_catalogo_cie10():
+            return super().update(**kwargs)
+    update.alters_data = True
+
+    def delete(self):
+        with escritura_catalogo_cie10():
+            return super().delete()
+    delete.alters_data = True
+    delete.queryset_only = True
+
+    def bulk_create(self, objs, *args, **kwargs):
+        with escritura_catalogo_cie10():
+            return super().bulk_create(objs, *args, **kwargs)
+
+    def bulk_update(self, objs, fields, *args, **kwargs):
+        with escritura_catalogo_cie10():
+            return super().bulk_update(objs, fields, *args, **kwargs)
+    bulk_update.alters_data = True
 
 
 class DiagnosticoCIE10(models.Model):
-    """Diagnósticos CIE-10 estandarizados"""
-    codigo = models.CharField(max_length=10, unique=True, verbose_name="Código CIE-10")
+    """
+    Diagnósticos CIE-10 estandarizados.
+
+    Con el catálogo versionado, el contenido de cada ficha es inmutable: una edición
+    agrega filas y desactiva las reemplazadas, que los registros clínicos siguen usando.
+    """
+    codigo = models.CharField(max_length=10, verbose_name="Código CIE-10")
+    version = models.CharField(
+        max_length=20,
+        blank=True,
+        default='',
+        editable=False,
+        verbose_name="Edición",
+        help_text="Edición que incorporó la ficha. Vacío: catálogo anterior al versionado.",
+    )
     descripcion = models.TextField(verbose_name="Descripción")
     categoria = models.CharField(max_length=100, verbose_name="Categoría")
     # Nuevos campos del CSV
@@ -12,6 +85,8 @@ class DiagnosticoCIE10(models.Model):
     tipo_enfermedad = models.CharField(max_length=200, verbose_name="Tipo de Enfermedad", blank=True, null=True)
     activo = models.BooleanField(default=True, verbose_name="Activo")
 
+    objects = DiagnosticoCIE10QuerySet.as_manager()
+
     class Meta:
         verbose_name = "Diagnóstico CIE-10"
         verbose_name_plural = "Diagnósticos CIE-10"
@@ -19,9 +94,81 @@ class DiagnosticoCIE10(models.Model):
         indexes = [
             models.Index(fields=['descripcion'], name='cie10_descripcion_idx'),
         ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['codigo', 'version'], name='cie10_codigo_version_uniq'
+            ),
+            models.UniqueConstraint(
+                fields=['codigo'],
+                condition=models.Q(activo=True),
+                name='cie10_codigo_activo_uniq',
+            ),
+        ]
 
     def __str__(self):
         return f"{self.codigo} - {self.descripcion[:50]}"
+
+    def clean(self):
+        super().clean()
+        # Los formularios excluyen ``version`` y con ella esa restricción única.
+        iguales = DiagnosticoCIE10.objects.filter(codigo=self.codigo, version=self.version)
+        if iguales.exclude(pk=self.pk).exists():
+            raise ValidationError('Ya existe un diagnóstico CIE-10 con este código.')
+
+    def save(self, *args, **kwargs):
+        with escritura_catalogo_cie10():
+            return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        with escritura_catalogo_cie10():
+            return super().delete(*args, **kwargs)
+
+
+class EdicionCIE10QuerySet(models.QuerySet):
+    def delete(self):
+        raise CatalogoCIE10Protegido()
+    delete.alters_data = True
+    delete.queryset_only = True
+
+
+class EdicionCIE10(models.Model):
+    """Registro de una edición aplicada: fuente, hashes, balance e historial."""
+
+    ESTADO_APLICADA = 'APLICADA'
+    ESTADO_REVERTIDA = 'REVERTIDA'
+    ESTADO_CHOICES = [
+        (ESTADO_APLICADA, 'Aplicada'),
+        (ESTADO_REVERTIDA, 'Revertida'),
+    ]
+
+    version = models.CharField(max_length=20, unique=True, verbose_name="Edición")
+    version_base = models.CharField(max_length=20, verbose_name="Edición base")
+    estado = models.CharField(max_length=10, choices=ESTADO_CHOICES, verbose_name="Estado")
+    fuente_url = models.URLField(max_length=500, verbose_name="Fuente")
+    fuente_version = models.CharField(max_length=20, verbose_name="Versión del documento")
+    fuente_fecha = models.DateField(verbose_name="Fecha del documento")
+    hoja = models.CharField(max_length=100, verbose_name="Hoja")
+    archivo_sha256 = models.CharField(max_length=64, verbose_name="SHA-256 del archivo")
+    base_sha256 = models.CharField(max_length=64, verbose_name="SHA-256 del archivo base")
+    huella_base = models.CharField(max_length=64, verbose_name="Huella del catálogo base")
+    huella_final = models.CharField(max_length=64, verbose_name="Huella del catálogo final")
+    balance = models.JSONField(verbose_name="Balance")
+    historial = models.JSONField(default=list, verbose_name="Historial")
+    aplicada_en = models.DateTimeField(verbose_name="Última aplicación")
+    revertida_en = models.DateTimeField(blank=True, null=True, verbose_name="Última reversión")
+
+    objects = EdicionCIE10QuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "Edición CIE-10"
+        verbose_name_plural = "Ediciones CIE-10"
+        ordering = ['-aplicada_en']
+
+    def __str__(self):
+        return f"{self.version} ({self.get_estado_display()})"
+
+    def delete(self, *args, **kwargs):
+        raise CatalogoCIE10Protegido()
 
 
 class Medicamento(models.Model):

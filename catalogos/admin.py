@@ -10,16 +10,42 @@ from .models import (
     CentroAtencion,
     CentroFisico,
     TipoAtencion,
+    EdicionCIE10,
+    catalogo_cie10_versionado,
 )
 
 
 @admin.register(DiagnosticoCIE10)
 class DiagnosticoCIE10Admin(admin.ModelAdmin):
-    list_display = ['codigo', 'descripcion', 'capitulo', 'enfermedad', 'categoria', 'activo']
-    list_filter = ['capitulo', 'enfermedad', 'categoria', 'activo']
+    list_display = ['codigo', 'version', 'descripcion', 'capitulo', 'enfermedad', 'categoria', 'activo']
+    list_filter = ['activo', 'version', 'capitulo', 'enfermedad', 'categoria']
     search_fields = ['codigo', 'descripcion', 'enfermedad', 'capitulo']
     ordering = ['codigo']
-    readonly_fields = ['codigo']  # El código no se debe editar manualmente
+    readonly_fields = ['codigo', 'version']  # El código no se debe editar manualmente
+
+    def has_add_permission(self, request):
+        return not catalogo_cie10_versionado() and super().has_add_permission(request)
+
+    def has_change_permission(self, request, obj=None):
+        return not catalogo_cie10_versionado() and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return not catalogo_cie10_versionado() and super().has_delete_permission(request, obj)
+
+
+@admin.register(EdicionCIE10)
+class EdicionCIE10Admin(admin.ModelAdmin):
+    """Registro histórico: lo escribe solo el comando de ediciones."""
+    list_display = ['version', 'estado', 'fuente_fecha', 'aplicada_en', 'revertida_en']
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Medicamento)

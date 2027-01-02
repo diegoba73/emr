@@ -83,7 +83,7 @@ Registros `router.register` (recurso → ViewSet). Convención DRF:
 | `excepciones` | `api.views.ExcepcionMedicoViewSet` | — | — |
 | `feriados` | `api.views.FeriadoViewSet` | CRUD feriados institucionales; `GET …/turnos-pendientes/` | `CanManageAgendaMedica` |
 | `diagnosticos` | `api.views.DiagnosticoViewSet` | — | — |
-| `diagnosticos-cie10` | `api.views.DiagnosticoCIE10ViewSet` | — | — |
+| `diagnosticos-cie10` | `api.views.DiagnosticoCIE10ViewSet` | Incluye `version` (solo lectura). `buscar/` devuelve solo activos; el listado, todos. Con el catálogo versionado, POST/PUT/PATCH/DELETE → 409 (`DOC_CIE10_VERSIONADO.md`) | — |
 | `prescripciones` | `api.views.PrescripcionViewSet` | — | — |
 | `medicamentos` | `api.views.MedicamentoViewSet` | — | — |
 | `internaciones` | `api.views.InternacionViewSet` | (modelo historias_clinicas.Internacion típico) | — |

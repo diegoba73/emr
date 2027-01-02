@@ -1,6 +1,7 @@
 import os
 
 from rest_framework import serializers
+from rest_framework.validators import UniqueValidator
 from usuarios.roles import ROLES_SECRETARIA_EMR
 from django.contrib.auth import get_user_model
 from pacientes.models import Paciente
@@ -11,6 +12,7 @@ from medicos.models import DisponibilidadMedico, ExcepcionMedico, Feriado, Licen
 User = get_user_model()
 # from laboratorio.models import TipoExamen, PanelExamen, SolicitudExamen, ResultadoExamen
 from historias_clinicas.models import HistoriaClinica, Consulta, Diagnostico, Prescripcion, Internacion
+from catalogos.cie10_seleccion import SeleccionCIE10Field
 from catalogos.models import DiagnosticoCIE10, Medicamento
 from turnos.models import (
     Turno, Recurso, Atencion, ConsultaAmbulatoria, EvolucionInternacion,
@@ -28,9 +30,19 @@ from emr.models import SignosVitales, Documento
 
 class DiagnosticoCIE10Serializer(serializers.ModelSerializer):
     """Serializer para diagnósticos CIE-10"""
+    version = serializers.CharField(read_only=True)
+
     class Meta:
         model = DiagnosticoCIE10
-        fields = ['id', 'codigo', 'descripcion', 'categoria', 'capitulo', 'enfermedad', 'tipo_enfermedad', 'activo']
+        fields = [
+            'id', 'codigo', 'version', 'descripcion', 'categoria', 'capitulo', 'enfermedad',
+            'tipo_enfermedad', 'activo',
+        ]
+        # Alta y edición manual solo existen antes del versionado: código único, como siempre.
+        extra_kwargs = {
+            'codigo': {'validators': [UniqueValidator(queryset=DiagnosticoCIE10.objects.all())]},
+        }
+        validators = []
 
 
 class PacienteSerializer(serializers.ModelSerializer):
@@ -484,11 +496,7 @@ class ConsultaSerializer(serializers.ModelSerializer):
 
 
 class DiagnosticoSerializer(serializers.ModelSerializer):
-    diagnostico_cie = serializers.PrimaryKeyRelatedField(
-        queryset=DiagnosticoCIE10.objects.all(),
-        required=False,
-        allow_null=True
-    )
+    diagnostico_cie = SeleccionCIE10Field(required=False, allow_null=True)
     
     class Meta:
         model = Diagnostico

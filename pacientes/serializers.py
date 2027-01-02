@@ -6,7 +6,7 @@ paciente. No mueve campos hacia ``User`` ni hacia ``UserProfile``.
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
-from catalogos.models import DiagnosticoCIE10
+from catalogos.cie10_seleccion import SeleccionCIE10Field
 
 from .models import ObraSocial, Paciente, PacienteAfiliacion, ProblemaClinico
 from .texto import normalizar_texto_paciente
@@ -113,9 +113,8 @@ class PacienteAfiliacionSerializer(serializers.ModelSerializer):
 
 
 class ProblemaClinicoSerializer(serializers.ModelSerializer):
-    diagnostico_cie_id = serializers.PrimaryKeyRelatedField(
+    diagnostico_cie_id = SeleccionCIE10Field(
         source="diagnostico_cie",
-        queryset=DiagnosticoCIE10.objects.all(),
         allow_null=True,
         required=False,
     )

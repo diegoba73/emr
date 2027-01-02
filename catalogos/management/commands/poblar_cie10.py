@@ -11,10 +11,14 @@ from pathlib import Path
 
 import requests
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from catalogos.models import DiagnosticoCIE10
+from catalogos.models import (
+    CatalogoCIE10Protegido,
+    DiagnosticoCIE10,
+    catalogo_cie10_versionado,
+)
 
 DEFAULT_XLSX_URL = (
     'https://www.sanidad.gob.es/estadEstudios/estadisticas/normalizacion/CIE10/2024/'
@@ -64,6 +68,10 @@ class Command(BaseCommand):
             raise SystemExit(
                 'Falta openpyxl. Instalá con: pip install openpyxl'
             ) from exc
+
+        # Antes de descargar: la descarga reemplaza el XLSX 2024 que sirve de base.
+        if not options['dry_run'] and catalogo_cie10_versionado():
+            raise CommandError(str(CatalogoCIE10Protegido()))
 
         xlsx_path = options.get('xlsx_file')
         if xlsx_path:

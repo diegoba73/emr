@@ -9,6 +9,7 @@ from .models import Sector, Cama, Internacion, TipoDieta
 from core.administracion import cambiar_vigencia, es_admin_sistema
 from pacientes.models import Paciente
 from medicos.models import Medico
+from catalogos.cie10_seleccion import SeleccionCIE10Field
 from catalogos.models import DiagnosticoCIE10
 from internacion.serializers_hc import MedicacionHabitualInternacionSerializer
 
@@ -71,8 +72,7 @@ class InternacionSerializer(serializers.ModelSerializer):
     )
     dias_internacion = serializers.ReadOnlyField()
     diagnostico_cie = DiagnosticoCIESerializer(read_only=True)
-    diagnostico_cie_id = serializers.PrimaryKeyRelatedField(
-        queryset=DiagnosticoCIE10.objects.all(),
+    diagnostico_cie_id = SeleccionCIE10Field(
         source='diagnostico_cie',
         write_only=True,
         required=False,

@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from catalogos.cie10_seleccion import SeleccionCIE10AdminForm
+
 from .models import ObraSocial, Paciente, PacienteAfiliacion, ProblemaClinico
 
 
@@ -93,8 +95,10 @@ class PacienteAfiliacionInline(admin.TabularInline):
 
 class ProblemaClinicoInline(admin.TabularInline):
     model = ProblemaClinico
+    form = SeleccionCIE10AdminForm
     extra = 0
     fields = ("texto", "diagnostico_cie", "estado", "es_principal", "notas")
+    raw_id_fields = ("diagnostico_cie",)
     readonly_fields = ()
     show_change_link = True
 
@@ -119,6 +123,7 @@ class PacienteAfiliacionAdmin(admin.ModelAdmin):
 
 @admin.register(ProblemaClinico)
 class ProblemaClinicoAdmin(admin.ModelAdmin):
+    form = SeleccionCIE10AdminForm
     list_display = ("paciente", "texto", "estado", "es_principal", "actualizado_en")
     list_filter = ("estado", "es_principal")
     search_fields = ("texto", "paciente__dni", "paciente__apellido")

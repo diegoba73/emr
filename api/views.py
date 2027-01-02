@@ -64,7 +64,12 @@ from medicos.models import (
 )
 # from laboratorio.models import TipoExamen, PanelExamen, SolicitudExamen, ResultadoExamen
 from historias_clinicas.models import Consulta, Diagnostico, Prescripcion, HistoriaClinica, Internacion
-from catalogos.models import Medicamento, DiagnosticoCIE10
+from catalogos.models import (
+    CatalogoCIE10Protegido,
+    DiagnosticoCIE10,
+    Medicamento,
+    escritura_catalogo_cie10,
+)
 from turnos.models import Turno, Recurso, Atencion, ConsultaAmbulatoria, RegistroProcedimiento, RegistroQuirurgico
 from turnos.services import AtencionService, BusinessLogicError, resolve_tipo_intervencion_from_recurso
 from catalogos.models import (
@@ -995,6 +1000,23 @@ class DiagnosticoCIE10ViewSet(viewsets.ModelViewSet):
         if self.request.method in SAFE_METHODS:
             return [IsAuthenticated(), IsInternacionStaff()]
         return [IsAuthenticated(), IsMedicoOrEnfermeriaOrAdmin()]
+
+    def _escribir(self, accion, request, *args, **kwargs):
+        """Con el catálogo versionado las fichas son de solo lectura también por API."""
+        try:
+            with escritura_catalogo_cie10():
+                return accion(request, *args, **kwargs)
+        except CatalogoCIE10Protegido as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_409_CONFLICT)
+
+    def create(self, request, *args, **kwargs):
+        return self._escribir(super().create, request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        return self._escribir(super().update, request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        return self._escribir(super().destroy, request, *args, **kwargs)
 
     @action(detail=False, methods=['get'])
     def buscar(self, request):

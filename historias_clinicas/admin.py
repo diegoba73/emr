@@ -1,10 +1,13 @@
 from django.contrib import admin
 from django import forms
+from catalogos.cie10_seleccion import SeleccionCIE10AdminForm
 from .models import HistoriaClinica, Consulta, Sintoma, Diagnostico, Tratamiento, Prescripcion
 
 # --- INLINE ADMINS (PARA ANIDAR EN CONSULTA) ---
 class DiagnosticoInline(admin.TabularInline): # O admin.TabularInline para un formato de tabla
     model = Diagnostico
+    form = SeleccionCIE10AdminForm
+    raw_id_fields = ['diagnostico_cie']
     extra = 0
     fields = ['diagnostico_cie', 'nombre_diagnostico', 'descripcion_diagnostico', 'sintomas_asociados']
 
@@ -80,6 +83,8 @@ class SintomaAdmin(admin.ModelAdmin):
 
 @admin.register(Diagnostico)
 class DiagnosticoAdmin(admin.ModelAdmin):
+    form = SeleccionCIE10AdminForm
+    raw_id_fields = ['diagnostico_cie']
     list_display = ['consulta', 'diagnostico_cie', 'nombre_diagnostico', 'fecha_diagnostico']
     list_filter = ['fecha_diagnostico', 'diagnostico_cie__capitulo']
     search_fields = ['nombre_diagnostico', 'diagnostico_cie__codigo', 'diagnostico_cie__descripcion']

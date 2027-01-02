@@ -1,8 +1,12 @@
 import csv
 import os
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
-from catalogos.models import DiagnosticoCIE10
+from catalogos.models import (
+    CatalogoCIE10Protegido,
+    DiagnosticoCIE10,
+    catalogo_cie10_versionado,
+)
 
 
 class Command(BaseCommand):
@@ -23,6 +27,9 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         csv_file = options['csv_file']
         clear_existing = options['clear']
+
+        if catalogo_cie10_versionado():
+            raise CommandError(str(CatalogoCIE10Protegido()))
 
         # Verificar que el archivo existe
         if not os.path.exists(csv_file):

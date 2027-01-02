@@ -88,7 +88,8 @@
 
 | Modelo | Notas clave |
 |--------|-------------|
-| DiagnosticoCIE10 | codigo unique; índice descripción |
+| DiagnosticoCIE10 | **unique** codigo+version y codigo entre activas; índice descripción; solo lectura una vez versionado (`DOC_CIE10_VERSIONADO.md`) |
+| EdicionCIE10 | version unique; fuente, hashes, balance, estado e historial; solo la escribe el comando de ediciones |
 | Medicamento | catálogo fármacos |
 | Procedimiento | FK Especialidad |
 | CentroAtencion | tipo centro |

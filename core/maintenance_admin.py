@@ -9,6 +9,8 @@ from django.db import models, transaction
 
 from auditoria.audit_service import log_create, log_event, log_update
 from auditoria.snapshot import safe_model_snapshot
+from catalogos.cie10_seleccion import SeleccionCIE10AdminForm
+from catalogos.models import catalogo_cie10_versionado
 from core.administracion import cambiar_vigencia, es_admin_sistema
 from usuarios.admin import _CambioClaveCierraSesionesMovilesForm
 
@@ -33,6 +35,13 @@ def campo_vigencia(model):
         return None
     return next((f.name for f in model._meta.fields
                  if f.name in ('activo', 'activa') and isinstance(f, models.BooleanField)), None)
+
+
+def solo_lectura(model):
+    """Auditoría siempre; CIE-10 desde que tiene una edición registrada."""
+    label = model._meta.label_lower
+    return (model._meta.app_label == 'auditoria' or label == 'catalogos.edicioncie10' or
+            (label == 'catalogos.diagnosticocie10' and catalogo_cie10_versionado()))
 
 
 def tiene_referencias(obj):
@@ -71,7 +80,7 @@ class MaintenancePermissions:
         return es_admin_sistema(request.user)
 
     def has_add_permission(self, request):
-        return es_admin_sistema(request.user) and self.model._meta.app_label != 'auditoria'
+        return es_admin_sistema(request.user) and not solo_lectura(self.model)
 
     def has_change_permission(self, request, obj=None):
         return self.has_add_permission(request)
@@ -83,7 +92,7 @@ class MaintenancePermissions:
     def get_actions(self, request):
         actions = super().get_actions(request)
         actions.pop('delete_selected', None)
-        if not campo_vigencia(self.model):
+        if not campo_vigencia(self.model) or solo_lectura(self.model):
             actions.pop('retirar', None)
             actions.pop('recuperar', None)
         return actions
@@ -120,6 +129,7 @@ class MaintenancePermissions:
 
 
 class MaintenanceModelAdmin(MaintenancePermissions, admin.ModelAdmin):
+    form = SeleccionCIE10AdminForm
     list_per_page = 50
     actions = ['retirar', 'recuperar']
 
